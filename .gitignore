@@ -62,7 +62,7 @@ frontend/npm-debug.log*
 frontend/yarn-debug.log*
 frontend/yarn-error.log*
 frontend/pnpm-debug.log*
-
+frontend/google-services.json
 # Generated analysis artifacts
 graphify-out/
 
