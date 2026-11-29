@@ -48,21 +48,21 @@ const screens = [
   ["owner-exits-today", "DigestMoveOuts", "Nobody moving out today"],
 ];
 
-test("Dashboard Billing uses the same theme-coloured vector icon treatment as the other insights rows", () => {
+test("Dashboard rows wear colour vector drawings (user, 2026-11-22)", () => {
   const source = read("app/(tabs)/index.tsx");
   const sf = ts.createSourceFile("index.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const rows = [];
   function scan(node) {
     if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(sf) === "AnalyticsRowCard") {
       const props = Object.fromEntries(node.attributes.properties.filter(ts.isJsxAttribute).map((prop) => [prop.name.getText(sf), prop.initializer]));
-      rows.push({ label: props.label?.text, icon: props.icon?.expression?.getText(sf) });
+      rows.push({ label: props.label?.text, icon: props.art?.expression?.getText(sf) });
     }
     ts.forEachChild(node, scan);
   }
   scan(sf);
   assert.deepEqual(rows, [
-    { label: "Billing", icon: "RupeeBanknoteIcon" }, { label: "Finance", icon: "ChartPie" },
-    { label: "Tenancy", icon: "Users" }, { label: "Leads", icon: "LeadsInsightsIcon" }, { label: "Concerns", icon: "MessageSquareWarning" },
+    { label: "Billing", icon: "BillingDivisionArt" }, { label: "Finance", icon: "FinanceDivisionArt" },
+    { label: "Tenancy", icon: "OccupiedBedArt" }, { label: "Leads", icon: "LeadsArt" }, { label: "Concerns", icon: "DigestConcernsColorIcon" },
   ]);
 });
 
@@ -81,7 +81,8 @@ test("Leads has a person-and-magnifier vector and the requested Dashboard descri
   assert.equal(nodes(tree, "Path").length, 2);
   assert.equal(nodes(tree, "Image").length, 0);
   assert.equal(nodes(tree, "Text").length, 0);
-  assert.match(read("app/(tabs)/index.tsx"), /caption="Moved in from listing views this month"\s+icon=\{LeadsInsightsIcon\}\s+label="Leads"/);
+  // The Dashboard row now wears the Leads colour drawing (user, 2026-11-22).
+  assert.match(read("app/(tabs)/index.tsx"), /caption="From listing views to move-ins"\s+art=\{LeadsArt\}\s+label="Leads"/);
 });
 
 test("Billing's banknote contains a vector rupee and inherits the Dashboard icon colour and size", () => {

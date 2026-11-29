@@ -20,6 +20,7 @@ import com.khatiyan.c_shared.identity.UserPrincipal;
 import com.khatiyan.d_modules.notification.api.dto.NotificationDeviceTokenResponse;
 import com.khatiyan.d_modules.notification.api.dto.NotificationResponse;
 import com.khatiyan.d_modules.notification.api.dto.RegisterNotificationDeviceRequest;
+import com.khatiyan.d_modules.notification.api.dto.ReleaseNotificationDeviceRequest;
 import com.khatiyan.d_modules.notification.service.NotificationService;
 
 import jakarta.validation.Valid;
@@ -58,8 +59,10 @@ public class NotificationController {
     @GetMapping("/me/feed/recent")
     public List<NotificationResponse> listMyRecentFeed(
             @AuthenticationPrincipal UserPrincipal user,
-            @RequestParam(required = false) String account) {
-        return notificationService.listMyRecentNotifications(user.userId(), account, user.role());
+            @RequestParam(required = false) String account,
+            @RequestParam(required = false) UUID propertyId) {
+        // P3.10 (2026-11-27): management's feed for the property in view.
+        return notificationService.listMyRecentNotifications(user.userId(), account, user.role(), propertyId);
     }
 
     /**
@@ -70,8 +73,10 @@ public class NotificationController {
     @GetMapping("/me/feed/older")
     public List<NotificationResponse> listMyOlderFeed(
             @AuthenticationPrincipal UserPrincipal user,
-            @RequestParam(required = false) String account) {
-        return notificationService.listMyOlderNotifications(user.userId(), account, user.role());
+            @RequestParam(required = false) String account,
+            @RequestParam(required = false) UUID propertyId) {
+        // P3.10 (2026-11-27): management's feed for the property in view.
+        return notificationService.listMyOlderNotifications(user.userId(), account, user.role(), propertyId);
     }
 
     /**
@@ -81,8 +86,10 @@ public class NotificationController {
     @GetMapping("/me/feed/unread-count")
     public long countMyCurrentUnread(
             @AuthenticationPrincipal UserPrincipal user,
-            @RequestParam(required = false) String account) {
-        return notificationService.countMyCurrentUnreadNotifications(user.userId(), account, user.role());
+            @RequestParam(required = false) String account,
+            @RequestParam(required = false) UUID propertyId) {
+        // P3.10 (2026-11-27): management's feed for the property in view.
+        return notificationService.countMyCurrentUnreadNotifications(user.userId(), account, user.role(), propertyId);
     }
 
     @PatchMapping("/{recipientId}/read")
@@ -116,6 +123,18 @@ public class NotificationController {
             @AuthenticationPrincipal UserPrincipal user,
             @Valid @RequestBody RegisterNotificationDeviceRequest request) {
         return RetryOnConflict.once(() -> notificationService.registerDevice(user.userId(), request));
+    }
+
+    /**
+     * Called at sign-out with the phone's own token. Without it the phone keeps
+     * the signed-out person's notifications until someone else turns push on.
+     */
+    @PostMapping("/devices/release")
+    public ResponseEntity<Void> releaseDevice(
+            @AuthenticationPrincipal UserPrincipal user,
+            @Valid @RequestBody ReleaseNotificationDeviceRequest request) {
+        notificationService.releaseDevice(user.userId(), request);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/devices")

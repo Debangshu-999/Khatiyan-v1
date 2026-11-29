@@ -169,7 +169,17 @@ export function DiscoverySearchCard({
 
   return (
     // Direct, not the Card's own: a tab's card shadow is one phones do not draw.
-    <Card style={cardShadow(colors.shadow)}>
+    <Card style={aiAvailable && aiOn ? { ...cardShadow(colors.shadow), borderColor: "transparent" } : cardShadow(colors.shadow)}>
+      {/* Smart search on: the whole card takes the gradient its box is edged in, the box
+          itself stays white (user, 2026-11-21). Its own rounding, so the card keeps its shadow. */}
+      {aiAvailable && aiOn ? (
+        <View
+          pointerEvents="none"
+          style={{ borderCurve: "continuous", borderRadius: radii.card, bottom: -1, left: -1, overflow: "hidden", position: "absolute", right: -1, top: -1 }}
+        >
+          <AiGradient />
+        </View>
+      ) : null}
       {aiAvailable ? (
         // The AI's card, as on the meal reviews (user, 2026-11-02): a soft grey card edged in its
         // gradient, on or off. The toggle says which.
@@ -481,8 +491,9 @@ export function DiscoverySearchCard({
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
       <DiscoveryButton
         disabled={aiBusy || (aiOn && aiQuery.trim().length === 0)}
-        aiGradient={aiOn}
-        icon={aiOn ? <AiSearchIcon color="#FFFFFF" searching={aiBusy} /> : undefined}
+        // On the card's gradient it is white with gradient lettering, so it does not sink into it.
+        onAiGradient={aiAvailable && aiOn}
+        icon={aiOn ? <AiSearchIcon color={AI_INK} searching={aiBusy} /> : undefined}
         label="Search"
         onPress={onSearch}
         // Not dimmed while it works. The moving glass is the signal, and a
@@ -490,7 +501,7 @@ export function DiscoverySearchCard({
         style={aiBusy ? { borderRadius: 999, flex: 1, opacity: 1 } : { borderRadius: 999, flex: 1 }}
       />
       {showAiClear && aiOn ? (
-        <DiscoveryButton aiGradient label="Clear" onPress={onAiClear} style={{ borderRadius: 999, paddingHorizontal: spacing.lg }} />
+        <DiscoveryButton label="Clear" onAiGradient onPress={onAiClear} style={{ borderRadius: 999, paddingHorizontal: spacing.lg }} />
       ) : null}
       </View>
 

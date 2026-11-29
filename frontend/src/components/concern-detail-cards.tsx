@@ -1,3 +1,4 @@
+import { escalationLabel } from "@/lib/concern-escalation";
 import { Text, View } from "react-native";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { Card } from "@/components/card";
@@ -62,8 +63,8 @@ export function ConcernDataCard({ concern }: { concern: ConcernSummary }) {
           <FactTile
             label="Escalation"
             icon="sitemap"
-            tone={concern.escalationLevel === "NONE" ? "neutral" : "danger"}
-            value={humanizeToken(concern.escalationLevel)}
+            tone={escalationTone(concern.escalationLevel)}
+            value={escalationLabel(concern.escalationLevel)}
           />
         </View>
 
@@ -169,8 +170,9 @@ function statusTone(status: ConcernStatus): BadgeTone {
 
 function escalationTone(escalationLevel: string): BadgeTone {
   if (escalationLevel === "CRITICAL") return "danger";
-  if (escalationLevel === "ESCALATED") return "warning";
-  if (escalationLevel === "ATTENTION") return "primary";
+  // Same colours as the list band (2026-11-27): red for Urgent, amber for Attention.
+  if (escalationLevel === "ESCALATED") return "danger";
+  if (escalationLevel === "ATTENTION") return "warning";
   return "neutral";
 }
 

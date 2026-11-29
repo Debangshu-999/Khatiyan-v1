@@ -9,8 +9,8 @@ export function SubheadingDash() {
 }
 
 /**
- * The app's subheading (user, 2026-11-14, from Account settings): the title as
- * plain display text with a thick blue dash before it, no band behind it.
+ * The app's subheading: the title in Sora SemiBold followed by a fine rule to the
+ * right edge (user, 2026-11-28, replacing the thick blue dash of 2026-11-14).
  * `bleed` is kept for callers written for the old full-width band; it no longer
  * does anything.
  */
@@ -24,14 +24,18 @@ export function SectionHeading({ dash = true, title, trailing, leading, trailing
   bleed?: number;
 }) {
   const { colors, fonts } = useTheme();
+  // Sora SemiBold, smaller and pale, set in a little from the edge, no rule (user,
+  // 2026-11-28). Anything trailing sits at the right end.
+  const rule = <View style={{ flex: 1 }} />;
   return (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: 10, justifyContent: trailingInline ? "flex-start" : "space-between" }}>
-      {dash ? <SubheadingDash /> : null}
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 10 }}>
       {leading}
-      <Text accessibilityRole="header" style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18, lineHeight: 24, ...(!trailingInline ? { flex: 1 } : { flexShrink: 1 }) }}>
+      <Text accessibilityRole="header" style={{ color: colors.inkSoft, flexShrink: 1, fontFamily: fonts.subheading, fontSize: 14.5, lineHeight: 20, marginLeft: 4 }}>
         {title}
       </Text>
-      {trailing}
+      {trailingInline ? trailing : null}
+      {rule}
+      {trailingInline ? null : trailing}
     </View>
   );
 }

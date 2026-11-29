@@ -1,15 +1,17 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { CalendarPlus, LockKeyhole, type LucideProps } from "lucide-react-native";
+import { CalendarPlus, ChevronRight, LockKeyhole, type LucideProps } from "lucide-react-native";
+import { FitText } from "@/components/fit-text";
+import { cardShadow } from "@/theme/shadows";
 
 import { LoadFailed } from "@/components/load-failed";
 import { AddRecordCard } from "@/components/add-record-card";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
-import { PaymentSetupIcon } from "@/components/billing-vector-icons";
-import { BookingConfirmedListIcon, BookingHistoryIcon, BookingTokenAmountIcon } from "@/components/booking-vector-icons";
+// The four doors in colour, as the other module cards (user, 2026-11-22).
+import { BookingHistoryArt, BookingPaymentSetupArt, ConfirmedBookingsArt, TokenRecordArt } from "@/components/control-art";
 import { EmptyState } from "@/components/empty-state";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
@@ -22,7 +24,7 @@ import { ActionButton, NoticeBar } from "@/features/owner/owner-ui";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import { useAppDispatch } from "@/store/hooks";
 import { bookingApi, useGetBookingSettingsQuery } from "@/store/services/booking-api";
-import { spacing } from "@/theme/spacing";
+import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
 export default function OwnerBookingsScreen() {
@@ -92,9 +94,14 @@ function BookingWorkspace({ propertyId, propertyName, owner, attention }: { prop
     {/* Someone who booked in person or by phone, saved as confirmed. Under the four cards, the
         same card as Record external visit (user, 2026-10-19). */}
     <AddRecordCard icon={CalendarPlus} label="Create external booking" onPress={() => router.push("/owner-external-booking")} />
-    <Section title={attention ? BOOKING_ATTENTION[attention] : "Booking requests"}>
+    {/* No "Booking requests" heading over the list (user, 2026-11-22); an action-centre link keeps its own. */}
+    {attention ? (
+      <Section title={BOOKING_ATTENTION[attention]}>
+        <BookingRequestList propertyId={propertyId} filter="OPEN" owner={owner} attention={attention} loadMoreRef={loadMore} onOpen={(item) => router.push({ pathname: "/owner-booking-detail", params: { propertyId, requestId: item.id } })} />
+      </Section>
+    ) : (
       <BookingRequestList propertyId={propertyId} filter="OPEN" owner={owner} attention={attention} loadMoreRef={loadMore} onOpen={(item) => router.push({ pathname: "/owner-booking-detail", params: { propertyId, requestId: item.id } })} />
-    </Section>
+    )}
     </View>
   </ScreenScrollView>;
 }
@@ -107,21 +114,49 @@ function BookingWorkspace({ propertyId, propertyName, owner, attention }: { prop
  */
 const DOOR_CARD = { flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0 } as const;
 
+/**
+ * A door to one part of bookings, made as Home's Service balance and Leads tiles
+ * are (user, 2026-11-22): the colour art and an arrow on top, then the name in
+ * bold and one line under it.
+ */
+function DoorTile({ artwork, label, note, onPress }: { artwork: ReactNode; label: string; note: string; onPress: () => void }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <AnimatedPressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={DOOR_CARD}>
+      <View
+        style={{
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderCurve: "continuous",
+          borderRadius: radii.card,
+          borderWidth: 1,
+          flex: 1,
+          gap: spacing.sm,
+          minHeight: 120,
+          padding: spacing.md,
+          ...cardShadow(colors.shadow),
+        }}
+      >
+        <View style={{ alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" }}>
+          {artwork}
+          <ChevronRight color={colors.muted} size={18} strokeWidth={2.2} />
+        </View>
+        <View style={{ flex: 1, gap: 2, justifyContent: "flex-end" }}>
+          <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 15, lineHeight: 20 }}>{label}</FitText>
+          <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12, lineHeight: 16 }}>{note}</Text>
+        </View>
+      </View>
+    </AnimatedPressable>
+  );
+}
+
 /** The same gear, shaped like a lucide icon so a button can carry it. */
 function SettingsGear({ color, size }: LucideProps) {
   return <Ionicons color={color} name="settings" size={Number(size ?? 22)} />;
 }
 
 function BookingPaymentSetupCard({ onPress }: { onPress: () => void }) {
-  const { colors, type } = useTheme();
-  return <AnimatedPressable accessibilityLabel="Payment setup" accessibilityRole="button" onPress={onPress} style={DOOR_CARD}>
-    <Card style={{ flex: 1, justifyContent: "center", minHeight: 100, padding: spacing.md }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <PaymentSetupIcon size={38} />
-        <Text style={[type.display, { color: colors.ink, flex: 1, fontSize: 16, lineHeight: 21 }]}>Payment setup</Text>
-      </View>
-    </Card>
-  </AnimatedPressable>;
+  return <DoorTile artwork={<BookingPaymentSetupArt size={42} />} label="Payment setup" note="How bookers pay tokens" onPress={onPress} />;
 }
 
 /**
@@ -131,15 +166,7 @@ function BookingPaymentSetupCard({ onPress }: { onPress: () => void }) {
  * 2026-10-11). It used to carry the total under another name.
  */
 function BookingTokenRecordCard({ onPress }: { onPress: () => void }) {
-  const { colors, type } = useTheme();
-  return <AnimatedPressable accessibilityLabel="Token record" accessibilityRole="button" onPress={onPress} style={DOOR_CARD}>
-    <Card style={{ flex: 1, justifyContent: "center", minHeight: 100, padding: spacing.md }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <BookingTokenAmountIcon color={colors.primary} size={38} />
-        <Text style={[type.display, { color: colors.ink, flex: 1, fontSize: 16, lineHeight: 21 }]}>Token record</Text>
-      </View>
-    </Card>
-  </AnimatedPressable>;
+  return <DoorTile artwork={<TokenRecordArt size={42} />} label="Token record" note="Every token collected" onPress={onPress} />;
 }
 
 /**
@@ -148,15 +175,7 @@ function BookingTokenRecordCard({ onPress }: { onPress: () => void }) {
  * was a full card with a line of description and a button of its own.
  */
 function BookingHistoryCard({ onPress }: { onPress: () => void }) {
-  const { colors, type } = useTheme();
-  return <AnimatedPressable accessibilityLabel="Booking history" accessibilityRole="button" onPress={onPress} style={DOOR_CARD}>
-    <Card style={{ flex: 1, justifyContent: "center", minHeight: 100, padding: spacing.md }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <BookingHistoryIcon size={38} />
-        <Text style={[type.display, { color: colors.ink, flex: 1, fontSize: 16, lineHeight: 21 }]}>Booking history</Text>
-      </View>
-    </Card>
-  </AnimatedPressable>;
+  return <DoorTile artwork={<BookingHistoryArt size={42} />} label="Booking history" note="Cancelled, expired, moved in" onPress={onPress} />;
 }
 
 /**
@@ -164,13 +183,5 @@ function BookingHistoryCard({ onPress }: { onPress: () => void }) {
  * history card's pair: the same drawing, with a tick where the clock is.
  */
 function BookingConfirmedCard({ onPress }: { onPress: () => void }) {
-  const { colors, type } = useTheme();
-  return <AnimatedPressable accessibilityLabel="Confirmed bookings" accessibilityRole="button" onPress={onPress} style={DOOR_CARD}>
-    <Card style={{ flex: 1, justifyContent: "center", minHeight: 100, padding: spacing.md }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <BookingConfirmedListIcon size={38} />
-        <Text style={[type.display, { color: colors.ink, flex: 1, fontSize: 16, lineHeight: 21 }]}>Confirmed bookings</Text>
-      </View>
-    </Card>
-  </AnimatedPressable>;
+  return <DoorTile artwork={<ConfirmedBookingsArt size={42} />} label="Confirmed bookings" note="Waiting to move in" onPress={onPress} />;
 }

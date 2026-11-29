@@ -11,7 +11,7 @@ import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Platform, Scr
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { useFocusEffect, useRouter } from "expo-router";
-import { ArrowLeft, ArrowLeftRight, Banknote, BriefcaseBusiness, Building2, CalendarCheck, ChevronDown, ChevronRight, ChevronUp, CirclePlus, Clock3, Filter, Pencil, Plus, ReceiptText, Search, ShieldCheck, UsersRound, X } from "lucide-react-native";
+import { ArrowLeft, ArrowLeftRight, Banknote, BriefcaseBusiness, Building2, CalendarCheck, CalendarClock, CalendarX2, ChevronDown, ChevronRight, ChevronUp, CirclePlus, Clock3, Filter, Pencil, Plus, ReceiptText, Search, ShieldCheck, UsersRound, X } from "lucide-react-native";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 
 import { AlertModal } from "@/components/alert-modal";
@@ -34,6 +34,11 @@ import {
   OwnerStaffProfileSkeleton,
 } from "@/components/skeletons/owner";
 import { TabSwitcher } from "@/components/tab-switcher";
+import { cardShadow } from "@/theme/shadows";
+import { EmploymentPill, InitialsAvatar, LockedField, PersonHeroCard, SheetFactRow, SheetSection, StaffRecordRow, TeamCardHeader, categoryColors } from "@/features/owner/staff-sheet-parts";
+import { AppMarkArt, BriefcaseArt, GiftArt, PayHistoryArt, HandsetArt, IdCardArt, MapPinArt, ShieldKeyArt, TeamArt, WalletArt } from "@/features/account/settings-art";
+import { ColorCalendarIcon } from "@/components/color-calendar-icon";
+import { LinearGradient } from "expo-linear-gradient";
 import { ActionButton, ChoiceButton, ConfirmDialog, FormInput, IconButton, NoticeBar, ViewOnlyChip, formatMoneyPaise, humanizeToken, paiseToRupees, rupeesToPaise } from "@/features/owner/owner-ui";
 import { OptionPicker, SingleOptionPicker } from "@/components/option-picker";
 import { PaymentMethodIcon } from "@/features/billing/payment-method-toggle";
@@ -102,7 +107,7 @@ import { useTheme } from "@/theme/use-theme";
 
 const NO_SALARY_ILLUSTRATION = require("../../../assets/empty-states/No-Salary_1_512x512.png");
 
-const NO_PERSON_ILLUSTRATION = require("../../../assets/empty-states/No-Person_512x512.png");
+export const NO_PERSON_ILLUSTRATION = require("../../../assets/empty-states/No-Person_512x512.png");
 
 const NO_BILL_ILLUSTRATION = require("../../../assets/empty-states/No-Bill_512x436.png");
 
@@ -114,11 +119,11 @@ type PersonTarget =
   | { kind: "MANAGER"; person: ManagerEmployment }
   | { kind: "STAFF_MEMBER"; person: StaffMember };
 
-type ManagerDirectoryEntry = {
+export type ManagerDirectoryEntry = {
   assignment: PropertyManager;
   employment: ManagerEmployment | null;
 };
-type EndTarget = {
+export type EndTarget = {
   kind: "STAFF" | "MANAGER";
   /** The person's record version as shown (2026-09-29). */
   version: number;
@@ -149,51 +154,24 @@ function StaffHeader({ propertyName, viewOnly = false }: { propertyName?: string
 
 function StaffGroupCard({
   actionLabel,
+  art,
   headerAccessory,
   children,
   onAction,
   title,
 }: {
   actionLabel?: string;
+  art: React.ComponentType<{ size?: number | string }>;
   headerAccessory?: ReactNode;
   children: React.ReactNode;
   onAction?: () => void;
   title: string;
 }) {
-  const { colors, type } = useTheme();
-
+  // Its art and title, a borderless add, and a full-width rule under the title
+  // (user, 2026-11-27).
   return (
     <Card style={{ padding: spacing.md }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <FitText numberOfLines={1} style={[type.display, { color: colors.ink, flex: 1, fontSize: 18, lineHeight: 23 }]}>
-          {title}
-        </FitText>
-        {headerAccessory}
-        {actionLabel && onAction ? (
-          <AnimatedPressable
-            accessibilityLabel={actionLabel}
-            accessibilityRole="button"
-            onPress={onAction}
-            style={{
-              alignItems: "center",
-              borderColor: colors.primary,
-              borderRadius: 11,
-              borderWidth: 1,
-              flexDirection: "row",
-              gap: 4,
-              minHeight: 34,
-              paddingHorizontal: spacing.sm,
-            }}
-          >
-            <Plus color={colors.primary} size={15} strokeWidth={2.1} />
-            {/* Plain text: the button sizes to its label, so a shrink-to-fit label
-                measured itself into nothing and showed only "Add" (2026-10-28). */}
-            <Text numberOfLines={1} style={[type.caption, { color: colors.primary, fontSize: 12, fontWeight: "700" }]}>
-              {actionLabel}
-            </Text>
-          </AnimatedPressable>
-        ) : null}
-      </View>
+      <TeamCardHeader accessory={headerAccessory} actionLabel={actionLabel} art={art} onAction={onAction} title={title} />
       {children}
     </Card>
   );
@@ -295,8 +273,8 @@ export function StaffWorkspace() {
           active={tab}
           onChange={setTab}
           options={[
-            { icon: UsersRound, label: "Team", value: "TEAM" },
-            { icon: Banknote, label: "Payroll", value: "SALARY" },
+            { icon: OutlinePeopleTabIcon, label: "Team", selectedIcon: FilledPeopleTabIcon, value: "TEAM" },
+            { icon: OutlineCashTabIcon, label: "Payroll", selectedIcon: FilledCashTabIcon, value: "SALARY" },
           ]}
         />
       </View>
@@ -424,21 +402,15 @@ function TeamDirectory({ property }: { property: OwnerProperty }) {
    */
   const managersLoading = assignmentsQuery.isLoading || managerEmploymentQuery.isLoading;
   const membersLoading = membersQuery.isLoading;
-  const allProperties = useListMyPropertiesQuery().data ?? [];
   const currentUserId = useAppSelector((state) => state.auth.user?.id) ?? null;
   const [deactivateCategory] = useDeactivateStaffCategoryMutation();
-  const [shiftManager] = useShiftPropertyManagerMutation();
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
   const [pendingAccess, setPendingAccess] = useState<{ managerUserId: string; name: string } | null>(null);
-  const [memberEditor, setMemberEditor] = useState<StaffMember | null | "NEW">(null);
-  useQuickActionIntent({ "add-staff": () => setMemberEditor("NEW") }, Boolean(currentUserId === property.ownerId && !membersLoading));
-  const [managerEditor, setManagerEditor] = useState<ManagerEmployment | null>(null);
-  const [managerDetail, setManagerDetail] = useState<ManagerDirectoryEntry | null>(null);
-  const [endTarget, setEndTarget] = useState<EndTarget | null>(null);
-  // Null while the chooser is up; set once a path is picked.
-  const [endMode, setEndMode] = useState<EndMode | null>(null);
-  const [pendingShift, setPendingShift] = useState<{ entry: ManagerDirectoryEntry; target: OwnerProperty } | null>(null);
+  useQuickActionIntent(
+    { "add-staff": () => router.push({ params: { propertyId: property.id }, pathname: "/owner-staff-member" }) },
+    Boolean(currentUserId === property.ownerId && !membersLoading),
+  );
   const [pendingDeleteCategory, setPendingDeleteCategory] = useState<StaffCategory | null>(null);
 
   const managersByPhone = useMemo(
@@ -452,7 +424,6 @@ function TeamDirectory({ property }: { property: OwnerProperty }) {
   const filteredMembers = selectedCategory
     ? members.filter((member) => member.categoryName === selectedCategory)
     : members;
-  const shiftTargets = allProperties.filter((candidate) => candidate.ownerId === currentUserId && candidate.id !== property.id);
 
   async function confirmDeleteCategory() {
     const category = pendingDeleteCategory;
@@ -468,32 +439,21 @@ function TeamDirectory({ property }: { property: OwnerProperty }) {
       opErrors.failFromServer(errorMessage(error, `"${category.name}" still has staff members, so it cannot be deleted.`));
     }
   }
-  async function confirmShift() {
-    if (!pendingShift) return;
-    try {
-      await shiftManager({
-        propertyId: property.id,
-        managerUserId: pendingShift.entry.assignment.managerUserId,
-        targetPropertyId: pendingShift.target.id,
-        version: pendingShift.entry.assignment.version,
-      }).unwrap();
-      setPendingShift(null);
-      toast.show("Manager transferred successfully.");
-    } catch (error) {
-      opErrors.failFromServer(errorMessage(error, "Could not transfer the manager."));
-    }
-  }
 
   return (
     <View style={{ gap: spacing.lg }}>
 
-      <StaffGroupCard actionLabel="Add manager" onAction={() => router.push("/owner-add-manager")} title="Managers">
+      <StaffGroupCard actionLabel="Add manager" art={BriefcaseArt} onAction={() => router.push("/owner-add-manager")} title="Managers">
         {managersLoading ? (
           <OwnerStaffListSkeleton rows={2} />
         ) : managerEntries.length ? (
           <PersonScroller count={managerEntries.length} divided>
             {managerEntries.map((entry) => (
-              <ManagerCard entry={entry} key={entry.assignment.id} onOpen={() => setManagerDetail(entry)} />
+              <ManagerCard
+                entry={entry}
+                key={entry.assignment.id}
+                onOpen={() => router.push({ params: { managerUserId: entry.assignment.managerUserId, propertyId: property.id }, pathname: "/owner-manager-details" })}
+              />
             ))}
           </PersonScroller>
         ) : (
@@ -501,7 +461,7 @@ function TeamDirectory({ property }: { property: OwnerProperty }) {
         )}
       </StaffGroupCard>
 
-      <StaffGroupCard actionLabel="Add member" onAction={() => setMemberEditor("NEW")} title="Tracked staff">
+      <StaffGroupCard actionLabel="Add member" art={TeamArt} onAction={() => router.push({ params: { propertyId: property.id }, pathname: "/owner-staff-member" })} title="Tracked staff">
         {/* One control instead of a wall of chips. Categories grow without
             limit, and every chip carried its own delete button — wrapped over
             three or four rows that read as clutter rather than as a filter. The
@@ -518,16 +478,15 @@ function TeamDirectory({ property }: { property: OwnerProperty }) {
         ) : filteredMembers.length ? (
           <PersonScroller count={filteredMembers.length} divided>
             {filteredMembers.map((member) => (
-              <PersonCard
-                divided
-                key={member.referenceCode}
-                icon={UsersRound}
-                meta={member.referenceCode}
+              <StaffRecordRow
                 category={humanizeToken(member.categoryName)}
-                title={member.fullName}
-                salary={salaryRateLabel(member.salaryStructure, member.salaryRatePaise)}
+                code={member.referenceCode}
+                key={member.referenceCode}
+                name={cardName(member.fullName)}
+                onPress={() => router.push({ params: { propertyId: property.id, referenceCode: member.referenceCode }, pathname: "/owner-staff-member" })}
+                pay={salaryRateLabel(member.salaryStructure, member.salaryRatePaise)}
                 status={employmentStatus(member)}
-                onPress={() => setMemberEditor(member)}
+                tone={{ staffCategory: member.categoryName }}
               />
             ))}
           </PersonScroller>
@@ -540,84 +499,6 @@ function TeamDirectory({ property }: { property: OwnerProperty }) {
       {pendingAccess ? (
         <ManagerAccessModal manager={pendingAccess} onClose={() => setPendingAccess(null)} propertyId={property.id} />
       ) : null}
-      {memberEditor ? (
-        <StaffMemberModal
-          categories={categories}
-          member={memberEditor === "NEW" ? null : memberEditor}
-          onClose={() => setMemberEditor(null)}
-          onEnd={
-            memberEditor !== "NEW"
-              ? () => {
-                  const target = memberEditor;
-                  setMemberEditor(null);
-                  setEndTarget({ kind: "STAFF", name: target.fullName, referenceCode: target.referenceCode, salaryStructure: target.salaryStructure, version: target.version });
-                }
-              : undefined
-          }
-          propertyId={property.id}
-        />
-      ) : null}
-      {managerEditor ? <ManagerEmploymentModal manager={managerEditor} onClose={() => setManagerEditor(null)} propertyId={property.id} /> : null}
-      {managerDetail ? (
-        <ManagerDetailModal
-          entry={managerDetail}
-          onClose={() => setManagerDetail(null)}
-          onEdit={() => {
-            if (!managerDetail.employment) {
-              toast.show("Employment details are still loading. Pull down to refresh.");
-              return;
-            }
-            setManagerDetail(null);
-            setManagerEditor(managerDetail.employment);
-          }}
-          onPermissions={() => {
-            const assignment = managerDetail.assignment;
-            setManagerDetail(null);
-            router.push({
-              pathname: "/owner-manager-permissions",
-              params: {
-                managerName: assignment.managerFullName,
-                managerUserId: assignment.managerUserId,
-                propertyId: property.id,
-              },
-            });
-          }}
-          onRemove={() => {
-            const entry = managerDetail;
-            if (!entry.employment) {
-              toast.show("Employment details are still loading. Pull down to refresh.");
-              return;
-            }
-            setManagerDetail(null);
-            setEndTarget({ kind: "MANAGER", name: entry.assignment.managerFullName, referenceCode: entry.employment.referenceCode, salaryStructure: entry.employment.salaryStructure, version: entry.employment.version });
-          }}
-          onShift={(target) => {
-            const entry = managerDetail;
-            setManagerDetail(null);
-            setPendingShift({ entry, target });
-          }}
-          shiftTargets={shiftTargets}
-        />
-      ) : null}
-      {endTarget && !endMode ? (
-        <EndEmploymentChoiceSheet
-          name={endTarget.name}
-          onClose={() => setEndTarget(null)}
-          onPick={setEndMode}
-        />
-      ) : null}
-      {endTarget && endMode ? (
-        <EndEmploymentSheet
-          mode={endMode}
-          onClose={() => {
-            setEndTarget(null);
-            setEndMode(null);
-          }}
-          propertyId={property.id}
-          target={endTarget}
-        />
-      ) : null}
-      {pendingShift ? <ConfirmDialog confirmLabel="Transfer" message={`Transfer ${pendingShift.entry.assignment.managerFullName} to ${pendingShift.target.name}?`} onCancel={() => setPendingShift(null)} onConfirm={() => void confirmShift()} title="Transfer manager?" /> : null}
       {opErrors.serverError ? <AlertModal message={opErrors.serverError} onClose={opErrors.dismissServerError} /> : null}
       {pendingDeleteCategory ? <ConfirmDialog confirmLabel="Delete" destructive message={`Delete the "${pendingDeleteCategory.name}" category? This only works if no staff are assigned to it.`} onCancel={() => setPendingDeleteCategory(null)} onConfirm={() => void confirmDeleteCategory()} title="Delete category?" /> : null}
     </View>
@@ -706,7 +587,7 @@ function SalaryTracker({ property }: { property: OwnerProperty }) {
 
   return (
     <View style={{ gap: spacing.lg }}>
-      <StaffGroupCard title="Salary accounts" headerAccessory={!selected ? (
+      <StaffGroupCard art={WalletArt} title="Salary accounts" headerAccessory={!selected ? (
         <View style={{ zIndex: 10 }}>
           <AnimatedPressable accessibilityRole="button" accessibilityLabel="Filter salary accounts" onPress={() => setFilterOpen(!filterOpen)} style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.primarySoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Text style={{ color: colors.primary, fontWeight: "700", fontSize: 12 }}>{filter === "ALL" ? "All" : filter === "MANAGER" ? "Managers" : "Other staff"}</Text>
@@ -734,19 +615,16 @@ function SalaryTracker({ property }: { property: OwnerProperty }) {
             const account = accountByHolder.get(target.person.referenceCode);
             const isSelected = selected?.account.holderReferenceCode === target.person.referenceCode;
             return (
-              <PersonCard
+              // The Team tab's row (user, 2026-11-27).
+              <StaffRecordRow
+                category={target.kind === "MANAGER" ? null : humanizeToken(target.person.categoryName)}
+                code={target.person.referenceCode}
                 key={`${target.kind}-${target.person.referenceCode}`}
-                icon={target.kind === "MANAGER" ? BriefcaseBusiness : UsersRound}
-                meta={target.kind === "MANAGER" ? "Manager" : target.person.categoryName}
-                payStructure="Monthly"
-                title={target.person.fullName}
-                divided
-                subtitle={salaryRateLabel(target.person.salaryStructure, target.person.salaryRatePaise)}
-                // A chip, like every other status on these rows. Appended to the
-                // subtitle it was a fact hiding inside a sentence about pay.
-                compact
-                status={account ? "Account open" : undefined}
+                name={cardName(target.person.fullName)}
                 onPress={() => (isSelected ? setSelected(null) : void selectPerson(target))}
+                pay={salaryRateLabel(target.person.salaryStructure, target.person.salaryRatePaise)}
+                status={account ? "Account open" : null}
+                tone={target.kind === "MANAGER" ? "manager" : { staffCategory: target.person.categoryName }}
               />
             );
           })}
@@ -877,10 +755,11 @@ function SalaryAccountDetailCard({
           <AmountMetric label="Gross to date" value={formatMoneyPaise(account.grossPayToDatePaise)} />
           <AmountMetric label="Paid to date" value={formatMoneyPaise(account.paidToDatePaise)} />
         </View>
+        {currentMonth ? <SalaryPayslips months={[currentMonth]} readOnly={readOnly} onEditAdjustment={onEditAdjustment} onDeleteAdjustment={onDeleteAdjustment} /> : null}
         {!readOnly ? (
+          // Under the month's payslip (user, 2026-11-27); the totals stay above it.
           // Record pay is the action of the three, so it gets its own full-width
-          // row. The two setup actions share the row above at compact size —
-          // three across could not hold "Month opened" without wrapping.
+          // row. The two setup actions share the row above at compact size.
           <View style={{ gap: spacing.sm }}>
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <ActionButton
@@ -910,26 +789,29 @@ function SalaryAccountDetailCard({
         ) : null}
       </View>
 
-      <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-        {currentMonth ? <SalaryPayslips months={[currentMonth]} readOnly={readOnly} onEditAdjustment={onEditAdjustment} onDeleteAdjustment={onDeleteAdjustment} /> : null}
-      </View>
     </Card>
-    <Card>
+    {/* A card of its own (user, 2026-11-27): the calendar art, what it holds, and
+        how many months, opening every payslip in the sheet below. */}
+    <Card style={{ padding: spacing.md }}>
         <AnimatedPressable
+          accessibilityLabel={`Pay history, ${historyMonths.length} ${historyMonths.length === 1 ? "month" : "months"}`}
           accessibilityRole="button"
           accessibilityState={{ expanded: payHistoryOpen }}
           onPress={() => { setPayHistoryShown(6); setPayHistoryOpen(true); }}
-          style={{
-            alignItems: "center",
-            flexDirection: "row",
-            gap: spacing.sm,
-          }}
+          style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}
         >
-          <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 13.5 }}>
-            Pay history
-          </Text>
-          <Text style={[type.caption, { color: colors.muted }]}>{historyMonths.length}</Text>
-          <ChevronRight color={colors.inkSoft} size={18} strokeWidth={2.2} />
+          {/* Its own art (user, 2026-11-27): the payslip card above already wears the calendar. */}
+          <PayHistoryArt size={40} />
+          <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 16 }}>Pay history</Text>
+            <FitText numberOfLines={1} style={[type.description, { color: colors.muted }]}>
+              Every month's payslip for {cardName(account.holderName)}
+            </FitText>
+          </View>
+          <View style={{ backgroundColor: colors.neutralSoft, borderRadius: 999, minWidth: 28, paddingHorizontal: 8, paddingVertical: 3 }}>
+            <Text style={{ color: colors.neutralText, fontFamily: fonts.sansBold, fontSize: 12, textAlign: "center" }}>{historyMonths.length}</Text>
+          </View>
+          <ChevronRight color={colors.muted} size={18} strokeWidth={2.2} />
         </AnimatedPressable>
     </Card>
     {payHistoryOpen ? <SheetShell size="tall" onClose={() => setPayHistoryOpen(false)} title="Pay history" onEndReached={() => setPayHistoryShown((current) => Math.min(historyMonths.length, current + 6))}>
@@ -953,6 +835,9 @@ function SalaryPayslips({ months, readOnly, onEditAdjustment, onDeleteAdjustment
           const editable = !readOnly && month.paidAmountPaise === 0;
           const lastPayment = month.paymentStatus === "PAID" ? latestPayment(month) : null;
           return (
+            // Redesigned like the payslip cards (user, 2026-11-27): the month with
+            // its calendar and status, a rule, net pay beside the wallet, the
+            // receipt lines, then when it opened and was paid as chips.
             <View
               key={month.payrollMonth}
               style={{
@@ -961,39 +846,41 @@ function SalaryPayslips({ months, readOnly, onEditAdjustment, onDeleteAdjustment
                 borderCurve: "continuous",
                 borderRadius: radii.card,
                 borderWidth: 1,
-                gap: spacing.md,
-                padding: spacing.lg,
+                gap: spacing.sm,
+                padding: spacing.md,
+                ...cardShadow(colors.shadow),
               }}
             >
-              <View style={{ flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-                <View style={{ gap: 6, flex: 1 }}>
-                  <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 17 }}>
-                    {formatMonth(month.payrollMonth)}
-                  </Text>
-                </View>
-                <View style={{ alignItems: "flex-end", gap: 2 }}>
-                  <SalaryPaymentStatus month={month} />
-                </View>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+                <CalendarArt size={28} />
+                <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>{formatMonth(month.payrollMonth)}</Text>
+                <SalaryPaymentStatus month={month} />
               </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                <View style={{ alignItems: "center", flexDirection: "row", gap: 5, backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5 }}>
-                  <CalendarCheck color={colors.muted} size={13} strokeWidth={2.2} />
-                  {/* One string, one line, never shrunk: on a phone the measured width came
-                      up short and the month ("Nov") was dropped (user, 2026-11-08). */}
-                  <Text numberOfLines={1} style={[type.caption, { color: colors.muted, flexShrink: 0, fontSize: 11 }]} textBreakStrategy="simple">{`Opened ${formatDayMonth(month.openedOn)}`}</Text>
+              <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.md }} />
+              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+                <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                  <Text style={[type.caption, { color: colors.muted }]}>Net pay</Text>
+                  <FitText minimumFontScale={0.6} numberOfLines={1} style={[type.metric, { color: colors.ink, fontSize: 24, lineHeight: 28 }]}>
+                    {formatMoneyPaise(month.netAmountPaise)}
+                  </FitText>
                 </View>
-                {lastPayment ? <View style={{ alignItems: "center", flexDirection: "row", gap: 5, backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 5 }}>
-                  <Clock3 color={colors.muted} size={13} strokeWidth={2.2} />
-                  <Text numberOfLines={1} style={[type.caption, { color: colors.muted, flexShrink: 0, fontSize: 11 }]} textBreakStrategy="simple">{`Paid ${paidDateTimeParts(lastPayment).date} · ${paidDateTimeParts(lastPayment).time}`}</Text>
-                </View> : null}
+                <WalletArt size={36} />
               </View>
-
               {/* A receipt, not three tiles. Gross, what was added, what was
-                  taken off, then the line they total to — read down, the
-                  arithmetic is visible. Side by side the three numbers looked
-                  like three unrelated facts and left "why is net not gross?"
-                  unanswered. */}
+                  taken off — read down, the arithmetic to the net above is visible. */}
               <PayReceipt month={month} />
+              {/* Both on one line, always (user, 2026-11-27): no year on the paid date,
+                  since the card's own heading names the month, and each chip may shrink. */}
+              <View style={{ flexDirection: "row", gap: spacing.xs }}>
+                <PayslipChip fit icon={CalendarCheck} label={`Opened ${formatDayMonth(month.openedOn)}`} />
+                {lastPayment ? (
+                  <PayslipChip
+                    fit
+                    icon={Clock3}
+                    label={`Paid ${paidDateTimeParts(lastPayment).date.replace(/\s\d{4}$/, "")} · ${paidDateTimeParts(lastPayment).time}`}
+                  />
+                ) : null}
+              </View>
               {month.adjustments.map((adjustment) => (
                 <View key={adjustment.id} style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
                   <Text style={[type.caption, { color: colors.muted, flex: 1 }]}>
@@ -1022,10 +909,14 @@ function SalaryPayslips({ months, readOnly, onEditAdjustment, onDeleteAdjustment
 function SalaryPaymentStatus({ month }: { month: SalaryMonth }) {
   const { colors, fonts } = useTheme();
   const paid = month.paymentStatus === "PAID";
-  return <View style={{ alignItems: "center", flexDirection: "row", gap: 4, backgroundColor: paid ? colors.successSoft : colors.warningSoft, borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 5 }}>
-        {paid ? <CheckCircle2 color={colors.successText} size={13} strokeWidth={2.3} /> : <Clock3 color={colors.warningText} size={13} strokeWidth={2.3} />}
-        <Text style={{ color: paid ? colors.successText : colors.warningText, fontFamily: fonts.sansBold, fontSize: 11 }}>{month.paymentStatus.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</Text>
-      </View>;
+  // A tint and caps label, like the payslips' method pill (user, 2026-11-27).
+  return (
+    <View style={{ backgroundColor: paid ? colors.successSoft : colors.warningSoft, borderRadius: 999, flexShrink: 0, paddingHorizontal: 9, paddingVertical: 4 }}>
+      <Text style={{ color: paid ? colors.successText : colors.warningText, fontFamily: fonts.sansBold, fontSize: 10.5, letterSpacing: 0.4 }}>
+        {month.paymentStatus.replaceAll("_", " ").toUpperCase()}
+      </Text>
+    </View>
+  );
 }
 
 function PayStructurePill({ label }: { label: "Daily" | "Monthly" }) {
@@ -1036,41 +927,26 @@ function PayStructurePill({ label }: { label: "Daily" | "Monthly" }) {
 }
 
 function DailyPayableCard({ kind, person }: { kind: "MANAGER" | "STAFF_MEMBER"; person: ManagerEmployment | StaffMember }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   // Managers have no weekday pattern yet, so they bill every day of the month.
   const mask = kind === "STAFF_MEMBER" ? (person as StaffMember).workingDaysMask : ALL_DAYS_MASK;
   const days = workingDaysInCurrentMonth(mask);
   const payablePaise = days * person.salaryRatePaise;
-  const Icon = kind === "MANAGER" ? BriefcaseBusiness : UserRoundCog;
-  const meta = kind === "MANAGER" ? "Manager" : "Staff";
+  // The Team tab's row (user, 2026-11-27), with this month's payable at the right.
   return (
-    <View style={[PERSON_ROW_STYLE, { paddingTop: 2, paddingBottom: 8, flexWrap: "wrap" }]}>
-      <View style={{ alignItems: "center", borderCurve: "continuous", borderRadius: 13, height: 46, justifyContent: "center", width: 46 }}>
-        <Icon color={colors.primary} size={28} strokeWidth={2.1} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-          <FitText style={[type.eyebrow, { color: colors.kicker }]} numberOfLines={1}>{meta}</FitText>
-          <PayStructurePill label="Daily" />
+    <StaffRecordRow
+      category={kind === "STAFF_MEMBER" ? humanizeToken((person as StaffMember).categoryName) : null}
+      code={person.referenceCode}
+      name={cardName(person.fullName)}
+      pay={`${formatMoneyPaise(person.salaryRatePaise)} / day × ${days} days`}
+      tone={kind === "MANAGER" ? "manager" : { staffCategory: (person as StaffMember).categoryName }}
+      trailing={
+        <View style={{ alignItems: "flex-end", gap: 2 }}>
+          <Text style={[type.eyebrow, { color: colors.kicker }]}>Payable</Text>
+          <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, fontVariant: ["tabular-nums"] }}>{formatMoneyPaise(payablePaise)}</Text>
         </View>
-        <FitText style={[type.bodyStrong, { color: colors.ink }]} numberOfLines={1}>{cardName(person.fullName)}</FitText>
-        <FitText style={[type.caption, { color: colors.muted }]} numberOfLines={1}>{formatMoneyPaise(person.salaryRatePaise)} / day × {days} days</FitText>
-      </View>
-      <View style={{ alignItems: "flex-end", gap: 2 }}>
-        <Text style={[type.eyebrow, { color: colors.kicker }]}>Payable</Text>
-        <Text style={[type.bodyStrong, { color: colors.ink, fontVariant: ["tabular-nums"] }]}>{formatMoneyPaise(payablePaise)}</Text>
-      </View>
-      <View style={{ width: "100%", paddingLeft: 46 + spacing.sm, flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-        {kind === "STAFF_MEMBER" ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 }}>
-          <Folder color={colors.muted} size={12} />
-          <Text style={[type.caption, { color: colors.muted, fontSize: 11 }]}>{(person as StaffMember).categoryName}</Text>
-        </View> : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 }}>
-          <CalendarDays color={colors.muted} size={12} />
-          <Text style={[type.caption, { color: colors.muted, fontSize: 11 }]}>{compactWeekdaysLabel(mask)}</Text>
-        </View>
-      </View>
-    </View>
+      }
+    />
   );
 }
 
@@ -1079,8 +955,8 @@ function DailyPayableCard({ kind, person }: { kind: "MANAGER" | "STAFF_MEMBER"; 
  * occupying a tab — most visits to this screen are about who works here now.
  */
 function TeamHistoryCard({ property }: { property: OwnerProperty }) {
+  const router = useRouter();
   const { colors, type } = useTheme();
-  const [open, setOpen] = useState(false);
   const query = useListEmployeeHistoryQuery({ page: 0, propertyId: property.id, size: 1 });
   const total = query.data?.totalElements ?? 0;
 
@@ -1103,7 +979,8 @@ function TeamHistoryCard({ property }: { property: OwnerProperty }) {
         </View>
         <AnimatedPressable
           accessibilityRole="button"
-          onPress={() => setOpen(true)}
+          // A screen of its own now (user, 2026-11-27).
+          onPress={() => router.push({ params: { propertyId: property.id }, pathname: "/owner-team-history" })}
           style={{
             alignItems: "center",
             borderColor: colors.primary,
@@ -1124,11 +1001,6 @@ function TeamHistoryCard({ property }: { property: OwnerProperty }) {
         </AnimatedPressable>
       </Card>
 
-      {open ? (
-        <SheetShell size="tall" onClose={() => setOpen(false)} title="Team history">
-          <EmployeeHistory property={property} />
-        </SheetShell>
-      ) : null}
     </>
   );
 }
@@ -1231,7 +1103,7 @@ function PayslipsSheet({
 }
 
 const PAYSLIPS_PER_PAGE = 10;
-const HISTORY_PER_PAGE = 10;
+export const HISTORY_PER_PAGE = 10;
 // One month per page. Six at a time made the section a long scroll inside a
 // card, and the arrows already exist — stepping through them one at a time is
 // what the pager is for, and it keeps each month's receipt readable in full.
@@ -1275,27 +1147,57 @@ function PayslipList({
   return (
     <View style={{ gap: spacing.sm }}>
       {visible.map((payslip) => (
-        <Card key={payslip.id} tone="sunken">
-          <View style={{ gap: spacing.xs }}>
-            <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-              <Text style={[type.eyebrow, { color: colors.kicker }]}>{monthLabel(payslip.payrollMonth)}</Text>
-              <Text style={[type.caption, { color: colors.muted }]}>{humanizeToken(payslip.paymentMethod)}</Text>
+        // Redesigned (user, 2026-11-27): the month with its calendar and the way
+        // it was paid, a rule, the amount beside the wallet, then the date and
+        // reference as chips.
+        <View
+          key={payslip.id}
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderCurve: "continuous",
+            borderRadius: radii.card,
+            borderWidth: 1,
+            gap: spacing.sm,
+            padding: spacing.md,
+            ...cardShadow(colors.shadow),
+          }}
+        >
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+            <CalendarArt size={28} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{monthLabel(payslip.payrollMonth)}</Text>
+              {showHolder ? <FitText numberOfLines={1} style={[type.description, { color: colors.muted }]}>{payslip.holderName}</FitText> : null}
             </View>
-            {showHolder ? <Text style={[type.bodyStrong, { color: colors.ink }]}>{payslip.holderName}</Text> : null}
-            <FitText
-              minimumFontScale={0.6}
-              numberOfLines={1}
-              style={[type.metric, { color: colors.ink, fontSize: 22, lineHeight: 26 }]}
-            >
-              {formatMoneyPaise(payslip.amountPaise)}
-            </FitText>
-            <Text style={[type.caption, { color: colors.muted }]}>
-              Paid {formatDate(payslip.paidOn)}
-              {payslip.referenceText ? `  ·  ${payslip.referenceText}` : ""}
-            </Text>
-            {payslip.notes ? <Text style={[type.description, { color: colors.muted }]}>{payslip.notes}</Text> : null}
+            <PaymentMethodPill method={payslip.paymentMethod} />
           </View>
-        </Card>
+          <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.md }} />
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+            <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+              <Text style={[type.caption, { color: colors.muted }]}>Amount paid</Text>
+              <FitText minimumFontScale={0.6} numberOfLines={1} style={[type.metric, { color: colors.ink, fontSize: 24, lineHeight: 28 }]}>
+                {formatMoneyPaise(payslip.amountPaise)}
+              </FitText>
+            </View>
+            <WalletArt size={36} />
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+            <PayslipChip icon={CalendarCheck} label={`Paid ${formatDate(payslip.paidOn)}`} />
+            {payslip.referenceText ? <PayslipChip icon={ReceiptText} label={payslip.referenceText} /> : null}
+          </View>
+          {/* The note typed when the payment was recorded (user, 2026-11-27): a bare
+              "Paid" under the card read as a stray status, so it says it is a note. */}
+          {payslip.notes ? (
+            // In a box of its own, "Note:" first (user, 2026-11-27).
+            <View style={{ alignItems: "flex-start", backgroundColor: colors.surfaceSunken, borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, flexDirection: "row", gap: 4, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs + 2 }}>
+              <StickyNote color={colors.muted} size={14} strokeWidth={2.2} style={{ marginTop: 2 }} />
+              <Text style={[type.description, { color: colors.muted, flex: 1 }]}>
+                <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansBold }}>Note: </Text>
+                {payslip.notes}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       ))}
 
       {/* The list's foot either way: more to come, or the total. Without it
@@ -1308,9 +1210,6 @@ function PayslipList({
           onPress={() => setShown((current) => current + PAYSLIPS_PER_PAGE)}
           style={{
             alignItems: "center",
-            borderColor: colors.border,
-            borderRadius: 12,
-            borderWidth: 1,
             justifyContent: "center",
             minHeight: 44,
           }}
@@ -1323,6 +1222,37 @@ function PayslipList({
         <Text style={[type.caption, { color: colors.kicker, textAlign: "center" }]}>
           {payslips.length === 1 ? "1 payslip" : `${payslips.length} payslips`}
         </Text>
+      )}
+    </View>
+  );
+}
+
+/** How a salary was paid, as a tinted caps pill. */
+function PaymentMethodPill({ method }: { method: string }) {
+  const { colors, fonts } = useTheme();
+  const label = method === "UPI" ? "UPI" : method === "BANK_TRANSFER" ? "Bank transfer" : method === "CASH" ? "Cash" : humanizeToken(method);
+  const tone = method === "CASH"
+    ? { background: colors.successSoft, ink: colors.successText }
+    : method === "UPI"
+      ? { background: "#F3E8FF", ink: "#6D28D9" }
+      : { background: colors.neutralSoft, ink: colors.neutralText };
+  return (
+    <View style={{ backgroundColor: tone.background, borderRadius: 999, flexShrink: 0, paddingHorizontal: 9, paddingVertical: 4 }}>
+      <Text style={{ color: tone.ink, fontFamily: fonts.sansBold, fontSize: 10.5, letterSpacing: 0.4 }}>{label.toUpperCase()}</Text>
+    </View>
+  );
+}
+
+/** A small outlined fact under a payslip's amount. */
+function PayslipChip({ fit = false, icon: Icon, label }: { fit?: boolean; icon: typeof CalendarCheck; label: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ alignItems: "center", borderColor: colors.border, borderRadius: 999, borderWidth: 1, flexDirection: "row", flexShrink: fit ? 1 : 0, gap: 5, minWidth: 0, paddingHorizontal: 9, paddingVertical: 4 }}>
+      <Icon color={colors.muted} size={13} strokeWidth={2.3} />
+      {fit ? (
+        <FitText minimumFontScale={0.75} numberOfLines={1} style={{ color: colors.inkSoft, flexShrink: 1, fontFamily: fonts.sansMedium, fontSize: 12 }}>{label}</FitText>
+      ) : (
+        <Text numberOfLines={1} style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 12 }}>{label}</Text>
       )}
     </View>
   );
@@ -1346,9 +1276,6 @@ function ListMoreButton({ busy = false, label, onPress }: { busy?: boolean; labe
       onPress={onPress}
       style={{
         alignItems: "center",
-        borderColor: colors.border,
-        borderRadius: 12,
-        borderWidth: 1,
         justifyContent: "center",
         minHeight: 44,
       }}
@@ -1442,105 +1369,36 @@ function monthLabel(iso: string) {
   return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
 }
 
-function EmployeeHistory({ property }: { property: OwnerProperty }) {
-  const { colors, type } = useTheme();
-  const [page, setPage] = useState(0);
-  // 10 a page, matching the payslip list — 20 made a single wall of cards.
-  const query = useListEmployeeHistoryQuery({ page, propertyId: property.id, size: HISTORY_PER_PAGE });
-  const pageData = query.data;
 
-  /**
-   * Every page seen so far, appended.
-   *
-   * <p>The query returns one page keyed on its number, so reading `data` alone
-   * shows page three and nothing before it. Page 0 REPLACES rather than
-   * appends — that is what a refetch produces, and appending there would list
-   * the same people twice.
-   */
-  const [loadedItems, setLoadedItems] = useState<EmployeeHistoryItem[]>([]);
-
-  useEffect(() => {
-    if (!pageData) {
-      return;
-    }
-    setLoadedItems((current) => {
-      if (pageData.page === 0) {
-        return pageData.items;
-      }
-      const seen = new Set(current.map((item) => `${item.holderType}-${item.referenceCode}`));
-      return [...current, ...pageData.items.filter((item) => !seen.has(`${item.holderType}-${item.referenceCode}`))];
-    });
-  }, [pageData]);
-
-  const items = loadedItems;
-  // isLoading is only true on the FIRST fetch. Re-opening the sheet after the
-  // cache is invalidated leaves isLoading false with no data yet, which rendered
-  // "No past employees" for a frame before the rows arrived. Anything in flight
-  // with nothing to show is loading, whichever fetch it is.
-  const loading = query.isFetching && items.length === 0;
-  const knownTotal = pageData?.totalElements;
-
-  return (
-    <View style={{ gap: spacing.lg }}>
-      <Section
-        title={knownTotal === undefined ? "Loading…" : `${knownTotal} record${knownTotal === 1 ? "" : "s"}`}
-      >
-        {loading ? (
-          <OwnerStaffListSkeleton />
-        ) : items.length ? (
-          <View style={{ gap: spacing.sm }}>
-            {items.map((item) => (
-              <HistoryCard item={item} key={`${item.holderType}-${item.referenceCode}`} propertyId={property.id} />
-            ))}
-          </View>
-        ) : (
-          <EmptyState description="Employees you end will appear here with their service span, settlement, and exit review." artwork={NO_PERSON_ILLUSTRATION} title="No past employees yet" />
-        )}
-        {/* The list extends rather than pages. A record of past employees is
-            read downwards, and arrows made the reader carry which page they
-            were on. */}
-        {items.length > 0 ? (
-          pageData?.hasNext ? (
-            <ListMoreButton
-              busy={query.isFetching}
-              label={`Show ${HISTORY_PER_PAGE} more`}
-              onPress={() => setPage((current) => current + 1)}
-            />
-          ) : (
-            <Text style={[type.caption, { color: colors.kicker, textAlign: "center" }]}>
-              {items.length === 1 ? "1 record" : `${items.length} records`}
-            </Text>
-          )
-        ) : null}
-      </Section>
-    </View>
-  );
-}
-
-function HistoryCard({ item, propertyId }: { item: EmployeeHistoryItem; propertyId: string }) {
-  const { colors, type } = useTheme();
+export function HistoryCard({ item, propertyId }: { item: EmployeeHistoryItem; propertyId: string }) {
+  const { colors, fonts, type } = useTheme();
   const [payslipsOpen, setPayslipsOpen] = useState(false);
-  const Icon = item.holderType === "MANAGER" ? BriefcaseBusiness : UsersRound;
+  // Redesigned (user, 2026-11-27): the grey disc, name and role, a rule, then
+  // each fact with its art.
   return (
     <Card>
       <View style={{ gap: spacing.md }}>
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-          <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderCurve: "continuous", borderRadius: 14, height: 48, justifyContent: "center", width: 48 }}>
-            <Icon color={colors.muted} size={22} strokeWidth={2.1} />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <FitText style={[type.eyebrow, { color: colors.kicker }]} numberOfLines={1}>{item.holderType === "MANAGER" ? "Manager" : item.categoryName}</FitText>
-            <FitText style={[type.bodyStrong, { color: colors.ink, fontSize: 18 }]}>{cardName(item.fullName)}</FitText>
-            <FitText style={[type.caption, { color: colors.muted }]} numberOfLines={1}>{item.referenceCode}  ·  {salaryRateLabel(item.salaryStructure, item.salaryRatePaise)}</FitText>
+          <InitialsAvatar name={item.fullName} size={48} tone="past" />
+          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
+              <FitText numberOfLines={1} style={[type.eyebrow, { color: colors.kicker, flexShrink: 1 }]}>{item.referenceCode}</FitText>
+              <EmploymentPill label="Ended" />
+            </View>
+            <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 17 }}>{cardName(item.fullName)}</FitText>
+            <FitText numberOfLines={1} style={[type.description, { color: colors.muted }]}>
+              {item.holderType === "MANAGER" ? "Manager" : humanizeToken(item.categoryName ?? "Staff")}  ·  {salaryRateLabel(item.salaryStructure, item.salaryRatePaise)}
+            </FitText>
           </View>
         </View>
+        <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.lg }} />
         <View style={{ gap: spacing.sm }}>
-          <DetailRow label="Service" value={serviceDuration(item.employmentStartDate, item.employmentEndDate)} />
-          <DetailRow label="Start date" value={item.employmentStartDate ? formatDate(item.employmentStartDate) : "—"} />
-          <DetailRow label="End date" value={item.employmentEndDate ? formatDate(item.employmentEndDate) : "—"} />
-          {item.settledOn ? <DetailRow label="Settled on" value={formatDate(item.settledOn)} /> : null}
-          {item.settlementAmountPaise ? <DetailRow label="Settlement" value={formatMoneyPaise(item.settlementAmountPaise)} /> : null}
-          {item.totalPaidPaise ? <DetailRow label="Total paid" value={formatMoneyPaise(item.totalPaidPaise)} /> : null}
+          <SheetFactRow art={BriefcaseArt} first label="Service" value={serviceDuration(item.employmentStartDate, item.employmentEndDate)} />
+          <SheetFactRow art={CalendarArt} label="Started" value={item.employmentStartDate ? formatDate(item.employmentStartDate) : "Not recorded"} />
+          <SheetFactRow art={CalendarArt} label="Ended" value={item.employmentEndDate ? formatDate(item.employmentEndDate) : "Not recorded"} />
+          {item.settlementAmountPaise ? <SheetFactRow art={WalletArt} label="Settlement" value={formatMoneyPaise(item.settlementAmountPaise)} /> : null}
+          {item.settledOn ? <SheetFactRow art={CalendarArt} label="Settled on" value={formatDate(item.settledOn)} /> : null}
+          {item.totalPaidPaise ? <SheetFactRow art={WalletArt} label="Total paid" value={formatMoneyPaise(item.totalPaidPaise)} /> : null}
         </View>
         {item.employmentEndReason ? <HistoryNote label="Reason for leaving" value={item.employmentEndReason} /> : null}
         {item.employmentReview ? <HistoryNote label="Exit review" value={item.employmentReview} /> : null}
@@ -1552,7 +1410,7 @@ function HistoryCard({ item, propertyId }: { item: EmployeeHistoryItem; property
           icon={ReceiptText}
           label="View payslips"
           onPress={() => setPayslipsOpen(true)}
-          variant="secondary"
+          variant="gradient"
         />
       </View>
 
@@ -1641,8 +1499,21 @@ function CategoryFilterBar({
 
       {open ? (
         <SheetShell size="short" onClose={() => setOpen(false)} title="Filter by category">
-          <View style={{ gap: spacing.xs }}>
+          {/* One card of rows, each with its category's colour (user, 2026-11-27). */}
+          <View style={{ gap: spacing.md }}>
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderCurve: "continuous",
+              borderRadius: radii.card,
+              borderWidth: 1,
+              overflow: "hidden",
+              ...cardShadow(colors.shadow),
+            }}
+          >
             <CategoryRow
+              first
               active={!selected}
               label="All staff"
               onPress={() => {
@@ -1662,6 +1533,7 @@ function CategoryFilterBar({
                 }}
               />
             ))}
+          </View>
             <ActionButton
               icon={Plus}
               label="New category"
@@ -1689,42 +1561,20 @@ function CategoryFilterBar({
  * different from a tap in the middle.
  */
 function ManagerCard({ entry, onOpen }: { entry: ManagerDirectoryEntry; onOpen: () => void }) {
-  const { colors, type } = useTheme();
   const { assignment, employment } = entry;
+  // The same row as tracked staff (user, 2026-11-27), on the navy disc.
   return (
-    <AnimatedPressable
-      accessibilityLabel={`Open ${assignment.managerFullName}`}
-      accessibilityRole="button"
+    <StaffRecordRow
+      code={employment?.referenceCode ?? "Manager"}
+      name={cardName(assignment.managerFullName)}
       onPress={onOpen}
-      style={PERSON_ROW_STYLE}
-    >
-      <BriefcaseBusiness color={colors.primary} size={30} strokeWidth={2} />
-      <View style={{ flex: 1, gap: 3 }}>
-        <FitText style={[type.eyebrow, { color: colors.kicker }]} numberOfLines={1}>{employment?.referenceCode ?? "Manager"}</FitText>
-        <FitText style={[type.bodyStrong, { color: colors.ink, fontSize: 16 }]} numberOfLines={1}>{assignment.managerFullName}</FitText>
-        {/* The same line staff carry: what they are paid, then where they are
-            in their employment. A manager whose start date has not arrived is
-            assigned but not yet working, and nothing on the row said so. */}
-        {employment ? (
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-            <FitText style={[type.caption, { color: colors.muted, flexShrink: 1 }]} numberOfLines={1}>
-              {salaryRateLabel(employment.salaryStructure, employment.salaryRatePaise)}
-            </FitText>
-            <PersonStatusChip label={employmentStatus(employment)} />
-          </View>
-        ) : (
-          <FitText style={[type.caption, { color: colors.muted }]} numberOfLines={1}>
-            {formatIndianPhone(assignment.managerPhone)}
-          </FitText>
-        )}
-      </View>
-      <View style={staffRoundButtonStyle(colors)}>
-        <ChevronRight color={colors.ink} size={18} strokeWidth={2.2} />
-      </View>
-    </AnimatedPressable>
+      pay={employment ? salaryRateLabel(employment.salaryStructure, employment.salaryRatePaise) : formatIndianPhone(assignment.managerPhone)}
+      status={employment ? employmentStatus(employment) : null}
+      tone="manager"
+    />
   );
 }
-function ManagerDetailModal({ entry, onClose, onEdit, onPermissions, onRemove, onShift, shiftTargets }: {
+export function ManagerDetailModal({ entry, onClose, onEdit, onPermissions, onRemove, onShift, shiftTargets }: {
   entry: ManagerDirectoryEntry;
   onClose: () => void;
   onEdit: () => void;
@@ -1736,57 +1586,65 @@ function ManagerDetailModal({ entry, onClose, onEdit, onPermissions, onRemove, o
   const { colors, type } = useTheme();
   const { assignment, employment } = entry;
   return (
-    <Sheet onClose={onClose} title="Manager details">
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-        <View style={{ alignItems: "center", borderRadius: 30, height: 60, justifyContent: "center", width: 60 }}>
-          <BriefcaseBusiness color={colors.ink} size={28} strokeWidth={2.1} />
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[type.bodyStrong, { color: colors.ink, fontSize: 22 }]}>{assignment.managerFullName}</Text>
-          <Text style={[type.caption, { color: colors.muted }]}>{formatIndianPhone(assignment.managerPhone)}</Text>
-          <Text style={[type.caption, { color: colors.kicker }]}>{employment?.referenceCode ?? "Employment record loading"}</Text>
-        </View>
-      </View>
-      <Card>
-        <View style={{ gap: spacing.sm }}>
-          <Text style={[type.eyebrow, { color: colors.kicker }]}>Account</Text>
-          <DetailRow label="Phone verified" value={assignment.phoneVerified ? "Verified" : "Not verified"} />
-          <DetailRow label="Profile" value={assignment.profileCompleted ? "Completed" : "Incomplete"} />
-          <DetailRow label="Account status" value={assignment.accountActive ? "Active" : "Inactive"} />
-          <DetailRow label="Assigned on" value={formatDate(assignment.createdAt)} />
-        </View>
-      </Card>
+    <StaffPage
+      // Remove and Edit held at the bottom, Edit on the right (user, 2026-11-27).
+      footer={
+        <>
+          <ActionButton icon={WhiteTrash} label="Remove" onPress={onRemove} variant="dangerFilled" />
+          <ActionButton icon={Pencil} label="Edit" onPress={onEdit} variant="primary" />
+        </>
+      }
+      onClose={onClose}
+      title="Manager details"
+    >
+      {/* Redesigned (user, 2026-11-27): the person in a navy hero card, then a
+          card each for the account and the employment with an art per row. */}
+      <PersonHeroCard
+        code={employment?.referenceCode ?? "Manager"}
+        name={cardName(assignment.managerFullName)}
+        phone={formatIndianPhone(assignment.managerPhone)}
+        status={employment ? employmentStatus(employment) : null}
+      />
+      <SheetSection art={ShieldKeyArt} title="Account">
+        <SheetFactRow art={HandsetArt} first label="Phone number" tone={assignment.phoneVerified ? "good" : "muted"} value={assignment.phoneVerified ? "Verified" : "Not verified"} />
+        <SheetFactRow art={IdCardArt} label="Profile" tone={assignment.profileCompleted ? "good" : "muted"} value={assignment.profileCompleted ? "Completed" : "Incomplete"} />
+        <SheetFactRow art={AppMarkArt} label="Account" value={assignment.accountActive ? "Active" : "Inactive"} />
+        <SheetFactRow art={CalendarArt} label="Assigned on" value={formatDate(assignment.createdAt)} />
+      </SheetSection>
       {employment ? (
-        <Card>
-          <View style={{ gap: spacing.sm }}>
-            <Text style={[type.eyebrow, { color: colors.kicker }]}>Employment</Text>
-            <DetailRow label="Salary" value={salaryRateLabel(employment.salaryStructure, employment.salaryRatePaise)} />
-            <DetailRow label="Start date" value={employment.employmentStartDate ? formatDate(employment.employmentStartDate) : "Not set"} />
-            <DetailRow label="Benefits" value={employment.benefitsSummary || "None recorded"} />
-          </View>
-        </Card>
+        <SheetSection art={BriefcaseArt} title="Employment">
+          <SheetFactRow art={WalletArt} first label="Salary" value={salaryRateLabel(employment.salaryStructure, employment.salaryRatePaise)} />
+          <SheetFactRow art={CalendarArt} label="Start date" value={employment.employmentStartDate ? formatDate(employment.employmentStartDate) : "Not set"} />
+          <SheetFactRow art={GiftArt} label="Benefits" tone={employment.benefitsSummary ? "ink" : "muted"} value={employment.benefitsSummary || "None recorded"} />
+        </SheetSection>
       ) : null}
-      <ActionButton icon={Pencil} label="Edit employment" onPress={onEdit} variant="secondary" />
       {/* Separate from employment on purpose: pay and access are different
-          decisions, and bundling them hides the one that matters for safety. */}
-      <ActionButton icon={ShieldCheck} label="Access permissions" onPress={onPermissions} variant="secondary" />
+          decisions, and bundling them hides the one that matters for safety.
+          In the gradient (user, 2026-11-27). */}
+      <ActionButton icon={ShieldCheck} label="Access permissions" onPress={onPermissions} variant="gradient" />
       {shiftTargets.length ? (
-        <View style={{ gap: spacing.sm }}>
-          <Text style={[type.eyebrow, { color: colors.kicker }]}>Transfer to property</Text>
-          {shiftTargets.map((target) => (
-            <AnimatedPressable key={target.id} onPress={() => onShift(target)} style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: spacing.sm, padding: spacing.md }}>
-              <ArrowLeftRight color={colors.primary} size={18} />
-              <View style={{ flex: 1 }}>
-                <FitText style={[type.bodyStrong, { color: colors.ink }]}>{cardName(target.name)}</FitText>
+        <SheetSection art={MapPinArt} title="Transfer to property">
+          {shiftTargets.map((target, index) => (
+            <AnimatedPressable
+              accessibilityLabel={`Transfer to ${target.name}`}
+              accessibilityRole="button"
+              key={target.id}
+              onPress={() => onShift(target)}
+              style={{ alignItems: "center", borderTopColor: colors.border, borderTopWidth: index === 0 ? 0 : 1, flexDirection: "row", gap: spacing.sm, paddingTop: index === 0 ? 0 : spacing.sm }}
+            >
+              <View style={{ alignItems: "center", borderColor: colors.border, borderRadius: 999, borderWidth: 1, height: 30, justifyContent: "center", width: 30 }}>
+                <ArrowLeftRight color={colors.primary} size={15} strokeWidth={2.4} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <FitText numberOfLines={1} style={[type.bodyStrong, { color: colors.ink }]}>{cardName(target.name)}</FitText>
                 <Text style={[type.caption, { color: colors.muted }]}>{[target.city, target.state].filter(Boolean).join(", ")}</Text>
               </View>
               <ChevronRight color={colors.muted} size={18} />
             </AnimatedPressable>
           ))}
-        </View>
+        </SheetSection>
       ) : null}
-      <ActionButton icon={Trash2} label="Remove manager" onPress={onRemove} variant="danger" />
-    </Sheet>
+    </StaffPage>
   );
 }
 
@@ -1962,22 +1820,6 @@ function PayReceipt({ month }: { month: SalaryMonth }) {
         tone={deductions > 0 ? "debit" : undefined}
         value={`${deductions > 0 ? "− " : ""}${formatMoneyPaise(deductions)}`}
       />
-
-      <View style={{ backgroundColor: colors.border, height: 1, marginVertical: 2 }} />
-
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 14 }}>Net</Text>
-        <Text
-          style={{
-            color: colors.ink,
-            fontFamily: fonts.display,
-            fontSize: 17,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {formatMoneyPaise(month.netAmountPaise)}
-        </Text>
-      </View>
 
     </View>
   );
@@ -2172,7 +2014,7 @@ export function ManagerAccessModal({
   );
 }
 
-function StaffMemberModal({ categories, member, onClose, onEnd, propertyId }: { categories: StaffCategory[]; member: StaffMember | null; onClose: () => void; onEnd?: () => void; propertyId: string }) {
+export function StaffMemberModal({ categories, member, onClose, onEnd, propertyId }: { categories: StaffCategory[]; member: StaffMember | null; onClose: () => void; onEnd?: () => void; propertyId: string }) {
   const toast = useToast();
   const { colors, fonts, type } = useTheme();
   const [categoryId, setCategoryId] = useState(categories.find((category) => category.name === member?.categoryName)?.id ?? categories[0]?.id ?? "");
@@ -2204,6 +2046,7 @@ function StaffMemberModal({ categories, member, onClose, onEnd, propertyId }: { 
     const problems = {
       ...(categoryId ? {} : { category: "Pick a category." }),
       ...(fullName.trim() ? {} : { fullName: "Enter the staff member's name." }),
+      ...(englishNameError(fullName) ? { fullName: englishNameError(fullName)! } : {}),
       ...(salaryRatePaise ? {} : { salary: "Enter a valid amount." }),
       ...(startDate ? {} : { startDate: "Pick a start date." }),
       ...(salaryStructure === "DAILY" && workingDaysMask <= 0
@@ -2224,123 +2067,122 @@ function StaffMemberModal({ categories, member, onClose, onEnd, propertyId }: { 
     }
   }
   return (
-    <Sheet onClose={onClose} title={member ? "Edit staff member" : "Add staff member"}>
-      {/* A picker rather than a chip wrap: categories are owner-defined and
-          unbounded, and a dozen of them pushed the rest of the form off-screen. */}
-      <SingleOptionPicker
-        label="Category"
-        onChange={(next) => { setCategoryId(next); fieldErrors.clearField("category"); }}
-        options={categories.map((category) => ({ label: category.name, value: category.id }))}
-        required
-        value={categoryId}
-      />
-      <FieldError message={fieldErrors.errors.category} />
-      <FormInput error={fieldErrors.errors.fullName} label="Full name" onChangeText={(next) => { setFullName(next); fieldErrors.clearField("fullName"); }} placeholder="Staff member name" value={fullName} />
-      <DatePickerField clearable label="Date of birth" onChange={setBirthDate} value={birthDate} />
-      {/* One row: the structure and the rate are one decision read together —
-          "daily at ₹150" — and stacked they read as two unrelated questions with
-          the answer to the first changing the label of the second.
-
-          A picker rather than the two chips, so the halves are the same kind of
-          object at the same height. Two chips squeezed into half a row would sit
-          shorter than the field beside them.
-
-          The structure is LOCKED once they have started, like the start date and
-          for the same reason: it is not a term, it is the METHOD their pay is
-          worked out by, and flipping a started member from monthly to daily
-          recomputes every period they have already been paid for on a different
-          basis. The rate stays editable either way — a raise is an ordinary
-          thing to record and rewrites nothing. */}
-      <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          {hasStarted ? (
-            <View style={{ gap: 6 }}>
-              <Text style={[type.label, { color: colors.muted }]}>Pay structure</Text>
-              <View
-                style={{
-                  backgroundColor: colors.surfaceSunken,
-                  borderColor: colors.border,
-                  borderCurve: "continuous",
-                  borderRadius: 14,
-                  borderWidth: 1.5,
-                  justifyContent: "center",
-                  minHeight: 50,
-                  paddingHorizontal: spacing.md,
-                }}
-              >
-                <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>
-                  {salaryStructure === "DAILY" ? "Daily" : "Monthly"}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <SingleOptionPicker
-              centered
-              label="Pay structure"
-              onChange={(next) => setSalaryStructure(next)}
-              options={[
-                { label: "Monthly", value: "MONTHLY" as const },
-                { label: "Daily", value: "DAILY" as const },
-              ]}
-              showIcon={false}
-              value={salaryStructure}
-            />
-          )}
-        </View>
-        <View style={{ flex: 1 }}>
-          <FormInput error={fieldErrors.errors.salary} keyboardType="decimal-pad" label={salaryStructure === "DAILY" ? "Daily rate" : "Monthly salary"} onChangeText={(next) => { setSalary(next); fieldErrors.clearField("salary"); }} placeholder="0" prefix="₹" value={salary} />
-        </View>
-      </View>
-      {salaryStructure === "DAILY" ? (
+    <StaffPage
+      // One row held at the bottom (user, 2026-11-27): End employment in red, Save member.
+      footer={
         <>
-          <WeekdayPicker mask={workingDaysMask} onChange={(next) => { setWorkingDaysMask(next); fieldErrors.clearField("workingDays"); }} />
-          <FieldError message={fieldErrors.errors.workingDays} />
-          <Text style={[type.modalDescription, { color: colors.muted }]}>
-            {workingDaysInCurrentMonth(workingDaysMask)} working days this month{dailyEstPaise ? ` · est. ${formatMoneyFull(dailyEstPaise)}` : ""}
-          </Text>
+          {/* "Remove staff" (user, 2026-11-27): "End employment" was too long for half
+              the row, so it wrapped and sat above its icon. */}
+          {member?.active && onEnd ? <ActionButton icon={WhiteTrash} label="Remove staff" onPress={onEnd} variant="dangerFilled" /> : null}
+          <ActionButton disabled={saving || fieldErrors.blocked} icon={Pencil} label={saving ? "Saving" : "Save member"} onPress={() => void submit()} />
         </>
-      ) : null}
-      <FormInput label="Benefits provided" multiline onChangeText={setBenefits} placeholder="Optional benefits" value={benefits} />
-      {/* Locked once they have actually started, not from the moment the record
-          exists. Salary accrues FROM this date — SalaryAccountService computes
-          each month's earned amount against it — so moving it afterwards
-          rewrites what was owed for periods that may already have been paid.
-          Before the date arrives nothing has accrued, and a hire date typed a
-          day early is an ordinary correction. Shown rather than hidden once
-          locked, because it is a term of their employment and the owner still
-          needs to read it. */}
-      {hasStarted ? (
-        <View style={{ gap: spacing.xs }}>
-          <Text style={[type.caption, { color: colors.ink, fontWeight: "700" }]}>Working start date</Text>
-          <View
-            style={{
-              backgroundColor: colors.surfaceSunken,
-              borderColor: colors.border,
-              borderRadius: 14,
-              borderWidth: 1,
-              justifyContent: "center",
-              minHeight: 52,
-              paddingHorizontal: spacing.md,
-            }}
-          >
-            <Text style={[type.body, { color: colors.inkSoft }]}>{startDate}</Text>
+      }
+      onClose={onClose}
+      title={member ? "Edit staff member" : "Add staff member"}
+    >
+      {/* In three cards (user, 2026-11-27): who they are, their pay, and their employment. */}
+      <SheetSection art={IdCardArt} title="About them">
+        {/* A picker rather than a chip wrap: categories are owner-defined and
+            unbounded, and a dozen of them pushed the rest of the form off-screen. */}
+        <SingleOptionPicker
+          label="Category"
+          onChange={(next) => { setCategoryId(next); fieldErrors.clearField("category"); }}
+          options={categories.map((category) => ({ label: category.name, value: category.id }))}
+          required
+          value={categoryId}
+        />
+        <FieldError message={fieldErrors.errors.category} />
+        <FormInput error={fieldErrors.errors.fullName} label="Full name" onChangeText={(next) => { setFullName(keepEnglishNameLetters(next)); fieldErrors.clearField("fullName"); }} placeholder="Staff member name" value={fullName} />
+        <DatePickerField clearable label="Date of birth" onChange={setBirthDate} value={birthDate} />
+      </SheetSection>
+      <SheetSection art={WalletArt} title="Pay">
+        {/* One row: the structure and the rate are one decision read together —
+            "daily at ₹150" — and stacked they read as two unrelated questions with
+            the answer to the first changing the label of the second.
+
+            A picker rather than the two chips, so the halves are the same kind of
+            object at the same height. Two chips squeezed into half a row would sit
+            shorter than the field beside them.
+
+            The structure is LOCKED once they have started, like the start date and
+            for the same reason: it is not a term, it is the METHOD their pay is
+            worked out by, and flipping a started member from monthly to daily
+            recomputes every period they have already been paid for on a different
+            basis. The rate stays editable either way — a raise is an ordinary
+            thing to record and rewrites nothing. */}
+        <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            {hasStarted ? (
+              <View style={{ gap: 6 }}>
+                <Text style={[type.label, { color: colors.muted }]}>Pay structure</Text>
+                <View
+                  style={{
+                    backgroundColor: colors.surfaceSunken,
+                    borderColor: colors.border,
+                    borderCurve: "continuous",
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    justifyContent: "center",
+                    minHeight: 50,
+                    paddingHorizontal: spacing.md,
+                  }}
+                >
+                  <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>
+                    {salaryStructure === "DAILY" ? "Daily" : "Monthly"}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <SingleOptionPicker
+                centered
+                label="Pay structure"
+                onChange={(next) => setSalaryStructure(next)}
+                options={[
+                  { label: "Monthly", value: "MONTHLY" as const },
+                  { label: "Daily", value: "DAILY" as const },
+                ]}
+                showIcon={false}
+                value={salaryStructure}
+              />
+            )}
           </View>
-          <Text style={[type.caption, { color: colors.kicker, lineHeight: 17 }]}>
-            Fixed now they have started, because salary is worked out from it.
-          </Text>
+          <View style={{ flex: 1 }}>
+            <FormInput error={fieldErrors.errors.salary} keyboardType="decimal-pad" label={salaryStructure === "DAILY" ? "Daily rate" : "Monthly salary"} onChangeText={(next) => { setSalary(next); fieldErrors.clearField("salary"); }} placeholder="0" prefix="₹" value={salary} />
+          </View>
         </View>
-      ) : (
-        <DatePickerField label="Working start date" onChange={setStartDate} value={startDate} />
-      )}
-      <FormInput label="Notes" multiline onChangeText={setNotes} placeholder="Optional employment notes" value={notes} />
-      <ActionButton disabled={saving || fieldErrors.blocked} icon={Pencil} label={saving ? "Saving" : "Save member"} onPress={() => void submit()} />
+        {salaryStructure === "DAILY" ? (
+          <>
+            <WeekdayPicker mask={workingDaysMask} onChange={(next) => { setWorkingDaysMask(next); fieldErrors.clearField("workingDays"); }} />
+            <FieldError message={fieldErrors.errors.workingDays} />
+            <Text style={[type.modalDescription, { color: colors.muted }]}>
+              {workingDaysInCurrentMonth(workingDaysMask)} working days this month{dailyEstPaise ? ` · est. ${formatMoneyFull(dailyEstPaise)}` : ""}
+            </Text>
+          </>
+        ) : null}
+      </SheetSection>
+      <SheetSection art={BriefcaseArt} title="Employment">
+        <FormInput label="Benefits provided" multiline onChangeText={setBenefits} placeholder="Optional benefits" value={benefits} />
+        {/* Locked once they have actually started, not from the moment the record
+            exists. Salary accrues FROM this date — SalaryAccountService computes
+            each month's earned amount against it — so moving it afterwards
+            rewrites what was owed for periods that may already have been paid.
+            Before the date arrives nothing has accrued, and a hire date typed a
+            day early is an ordinary correction. Shown rather than hidden once
+            locked, because it is a term of their employment and the owner still
+            needs to read it. */}
+        {hasStarted ? (
+          <LockedField hint="Fixed now they have started, because salary is worked out from it." label="Working start date" value={startDate} />
+        ) : (
+          <DatePickerField label="Working start date" onChange={setStartDate} value={startDate} />
+        )}
+        <FormInput label="Notes" multiline onChangeText={setNotes} placeholder="Optional employment notes" value={notes} />
+      </SheetSection>
       {fieldErrors.serverError ? <AlertModal message={fieldErrors.serverError} onClose={fieldErrors.dismissServerError} /> : null}
-      {member?.active && onEnd ? <ActionButton icon={Trash2} label="End employment" onPress={onEnd} variant="danger" /> : null}
-    </Sheet>
+    </StaffPage>
   );
 }
 
-function ManagerEmploymentModal({ manager, onClose, propertyId }: { manager: ManagerEmployment; onClose: () => void; propertyId: string }) {
+export function ManagerEmploymentModal({ manager, onClose, propertyId }: { manager: ManagerEmployment; onClose: () => void; propertyId: string }) {
   const toast = useToast();
   const [birthDate, setBirthDate] = useState(manager.dateOfBirth ?? "");
   const [salaryStructure, setSalaryStructure] = useState<SalaryStructure>(manager.salaryStructure);
@@ -2392,117 +2234,106 @@ function ManagerEmploymentModal({ manager, onClose, propertyId }: { manager: Man
   }
 
   return (
-    <Sheet onClose={onClose} title="Edit manager">
-      {/* The name in the form rather than as the sheet's subtitle. A person's
-          record should open with who it is about, in the same column as
-          everything else about them.
+    <StaffPage
+      // Save held at the bottom again (user, 2026-11-27).
+      footer={<ActionButton disabled={state.isLoading || empErrors.blocked} icon={Pencil} label={state.isLoading ? "Saving" : "Save"} onPress={() => void submit()} />}
+      onClose={onClose}
+      title="Edit manager"
+    >
+      {/* In three cards, like the staff editor (user, 2026-11-27). */}
+      <SheetSection art={IdCardArt} title="About them">
+        {/* The name in the form rather than as the sheet's subtitle. A person's
+            record should open with who it is about, in the same column as
+            everything else about them.
 
-          Read-only, because it is not stored here: a manager's name lives on
-          their USER ACCOUNT, which they may also use as a tenant or an owner
-          elsewhere. Editing it from one property's staff screen would rename
-          them everywhere, including in agreements and chats they are part of. */}
-      <View style={{ gap: 6 }}>
-        <Text style={[type.label, { color: colors.muted }]}>Full name</Text>
-        <View
-          style={{
-            backgroundColor: colors.surfaceSunken,
-            borderColor: colors.border,
-            borderCurve: "continuous",
-            borderRadius: 14,
-            borderWidth: 1.5,
-            justifyContent: "center",
-            minHeight: 50,
-            paddingHorizontal: spacing.md,
-          }}
-        >
-          <FitText style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>
-            {cardName(manager.fullName)}
-          </FitText>
-        </View>
-        <Text style={[type.caption, { color: colors.kicker, lineHeight: 17 }]}>
-          Set on their own account, so only they can change it.
-        </Text>
-      </View>
+            Read-only, because it is not stored here: a manager's name lives on
+            their USER ACCOUNT, which they may also use as a tenant or an owner
+            elsewhere. Editing it from one property's staff screen would rename
+            them everywhere, including in agreements and chats they are part of. */}
+        <LockedField hint="Set on their own account, so only they can change it." label="Full name" value={cardName(manager.fullName)} />
 
-      <DatePickerField clearable label="Date of birth" onChange={setBirthDate} value={birthDate} />
-
-      {/* Structure and rate on one row — one decision read together, "daily at
-          ₹150". The structure locks once they have started, for the same reason
-          the start date does. */}
-      <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          {hasStarted ? (
-            <View style={{ gap: 6 }}>
-              <Text style={[type.label, { color: colors.muted }]}>Pay structure</Text>
-              <View
-                style={{
-                  backgroundColor: colors.surfaceSunken,
-                  borderColor: colors.border,
-                  borderCurve: "continuous",
-                  borderRadius: 14,
-                  borderWidth: 1.5,
-                  justifyContent: "center",
-                  minHeight: 50,
-                  paddingHorizontal: spacing.md,
-                }}
-              >
-                <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>
-                  {salaryStructure === "DAILY" ? "Daily" : "Monthly"}
-                </Text>
+        <DatePickerField clearable label="Date of birth" onChange={setBirthDate} value={birthDate} />
+      </SheetSection>
+      <SheetSection art={WalletArt} title="Pay">
+        {/* Structure and rate on one row — one decision read together, "daily at
+            ₹150". The structure locks once they have started, for the same reason
+            the start date does. */}
+        <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            {hasStarted ? (
+              <View style={{ gap: 6 }}>
+                <Text style={[type.label, { color: colors.muted }]}>Pay structure</Text>
+                <View
+                  style={{
+                    backgroundColor: colors.surfaceSunken,
+                    borderColor: colors.border,
+                    borderCurve: "continuous",
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    justifyContent: "center",
+                    minHeight: 50,
+                    paddingHorizontal: spacing.md,
+                  }}
+                >
+                  <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>
+                    {salaryStructure === "DAILY" ? "Daily" : "Monthly"}
+                  </Text>
+                </View>
               </View>
-            </View>
-          ) : (
-            <SingleOptionPicker
-              centered
-              label="Pay structure"
-              onChange={(next) => setSalaryStructure(next)}
-              options={[
-                { label: "Monthly", value: "MONTHLY" as const },
-                { label: "Daily", value: "DAILY" as const },
-              ]}
-              showIcon={false}
-              value={salaryStructure}
-            />
-          )}
-        </View>
-        <View style={{ flex: 1 }}>
-          <FormInput error={empErrors.errors.salary} keyboardType="decimal-pad" label={salaryStructure === "DAILY" ? "Daily rate" : "Monthly salary"} onChangeText={(next) => { setSalary(next); empErrors.clearField("salary"); }} placeholder="0" prefix="₹" value={salary} />
-        </View>
-      </View>
-
-      <FormInput label="Benefits provided" multiline onChangeText={setBenefits} placeholder="Optional benefits" value={benefits} />
-
-      {hasStarted ? (
-        <View style={{ gap: 6 }}>
-          <Text style={[type.label, { color: colors.muted }]}>Working start date</Text>
-          <View
-            style={{
-              backgroundColor: colors.surfaceSunken,
-              borderColor: colors.border,
-              borderCurve: "continuous",
-              borderRadius: 14,
-              borderWidth: 1.5,
-              justifyContent: "center",
-              minHeight: 50,
-              paddingHorizontal: spacing.md,
-            }}
-          >
-            <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>{startDate}</Text>
+            ) : (
+              <SingleOptionPicker
+                centered
+                label="Pay structure"
+                onChange={(next) => setSalaryStructure(next)}
+                options={[
+                  { label: "Monthly", value: "MONTHLY" as const },
+                  { label: "Daily", value: "DAILY" as const },
+                ]}
+                showIcon={false}
+                value={salaryStructure}
+              />
+            )}
           </View>
-          <Text style={[type.caption, { color: colors.kicker, lineHeight: 17 }]}>
-            Fixed now they have started, because salary is worked out from it.
-          </Text>
+          <View style={{ flex: 1 }}>
+            <FormInput error={empErrors.errors.salary} keyboardType="decimal-pad" label={salaryStructure === "DAILY" ? "Daily rate" : "Monthly salary"} onChangeText={(next) => { setSalary(next); empErrors.clearField("salary"); }} placeholder="0" prefix="₹" value={salary} />
+          </View>
         </View>
-      ) : (
-        <>
-          <DatePickerField label="Working start date" onChange={(next) => { setStartDate(next); empErrors.clearField("startDate"); }} value={startDate} />
-          <FieldError message={empErrors.errors.startDate} />
-        </>
-      )}
-      <FormInput label="Notes" multiline onChangeText={setNotes} placeholder="Optional employment notes" value={notes} />
+
+      </SheetSection>
+      <SheetSection art={BriefcaseArt} title="Employment">
+        <FormInput label="Benefits provided" multiline onChangeText={setBenefits} placeholder="Optional benefits" value={benefits} />
+
+        {hasStarted ? (
+          <View style={{ gap: 6 }}>
+            <Text style={[type.label, { color: colors.muted }]}>Working start date</Text>
+            <View
+              style={{
+                backgroundColor: colors.surfaceSunken,
+                borderColor: colors.border,
+                borderCurve: "continuous",
+                borderRadius: 14,
+                borderWidth: 1.5,
+                justifyContent: "center",
+                minHeight: 50,
+                paddingHorizontal: spacing.md,
+              }}
+            >
+              <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 15 }}>{startDate}</Text>
+            </View>
+            <Text style={[type.caption, { color: colors.kicker, lineHeight: 17 }]}>
+              Fixed now they have started, because salary is worked out from it.
+            </Text>
+          </View>
+        ) : (
+          <>
+            <DatePickerField label="Working start date" onChange={(next) => { setStartDate(next); empErrors.clearField("startDate"); }} value={startDate} />
+            <FieldError message={empErrors.errors.startDate} />
+          </>
+        )}
+        <FormInput label="Notes" multiline onChangeText={setNotes} placeholder="Optional employment notes" value={notes} />
+      </SheetSection>
       {empErrors.serverError ? <AlertModal message={empErrors.serverError} onClose={empErrors.dismissServerError} /> : null}
-      <ActionButton disabled={state.isLoading || empErrors.blocked} icon={Pencil} label={state.isLoading ? "Saving" : "Save manager employment"} onPress={() => void submit()} />
-    </Sheet>
+    </StaffPage>
   );
 }
 function OpenMonthModal({ account, onClose, onSaved, propertyId }: { account: SalaryAccountDetail; onClose: () => void; onSaved: (value: SalaryAccountDetail) => void; propertyId: string }) {
@@ -2653,7 +2484,7 @@ function SalaryPaymentModal({ account, onClose, onSaved, propertyId }: { account
 export type EndMode = "now" | "scheduled";
 
 /** The fork: end today, or write down a last working day in the future. */
-function EndEmploymentChoiceSheet({
+export function EndEmploymentChoiceSheet({
   name,
   onClose,
   onPick,
@@ -2662,17 +2493,23 @@ function EndEmploymentChoiceSheet({
   onClose: () => void;
   onPick: (mode: EndMode) => void;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   return (
-    <Sheet onClose={onClose} subtitle={name} title="End employment">
-      <Text style={[type.body, { color: colors.muted }]}>Choose an option</Text>
-      <ActionButton icon={Trash2} label="End now" onPress={() => onPick("now")} variant="danger" />
-      <ActionButton icon={CalendarCheck} label="Schedule end" onPress={() => onPick("scheduled")} variant="secondary" />
+    // Stays a sheet (user, 2026-11-27): it holds nothing but the choice. The
+    // name in the sentence, and the two ways in one row.
+    <Sheet onClose={onClose} title="End employment">
+      <Text style={[type.modalDescription, { color: colors.muted }]}>
+        Select how you want to end employment for <Text style={{ color: colors.ink, fontFamily: fonts.sansBold }}>{name}</Text>
+      </Text>
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        <ActionButton icon={WhiteTrash} label="End now" onPress={() => onPick("now")} variant="dangerFilled" />
+        <ActionButton icon={CalendarCheck} label="Schedule end" onPress={() => onPick("scheduled")} variant="gradient" />
+      </View>
     </Sheet>
   );
 }
 
-function EndEmploymentSheet({
+export function EndEmploymentSheet({
   mode,
   onClose,
   propertyId,
@@ -2753,31 +2590,49 @@ function EndEmploymentSheet({
   }
 
   return (
-    <Sheet onClose={onClose} subtitle={target.name} title={scheduling ? "Schedule end" : "End now"}>
+    <StaffPage
+      // The button held at the bottom (user, 2026-11-27): End now in red, Schedule end in the gradient.
+      footer={
+        <ActionButton
+          disabled={saving || endErrors.blocked}
+          icon={scheduling ? CalendarCheck : WhiteTrash}
+          label={saving ? "Saving" : scheduling ? "Schedule end" : "End now"}
+          onPress={() => void submit()}
+          variant={scheduling ? "gradient" : "dangerFilled"}
+        />
+      }
+      onClose={onClose}
+      subtitle={target.name}
+      title={scheduling ? "Schedule end" : "End now"}
+    >
       {scheduling ? (
         <>
-          <NoticeBar
-            message="Pay and access continue as normal. Nothing is settled now — the final amount is worked out when the day arrives."
+          <EndNoticeCard
+            points={["Pay and access continue as normal", "Nothing is settled now", "The final amount is worked out on the last working day"]}
             title="They keep working until that day"
-            tone="warning"
+            tone="scheduled"
           />
-          <DatePickerField label="Last working day" onChange={(next) => { setScheduledDate(next); endErrors.clearField("scheduledDate"); }} value={scheduledDate} />
-          <FieldError message={endErrors.errors.scheduledDate} />
+          {/* In cards like the other staff screens (user, 2026-11-27). */}
+          <SheetSection art={CalendarArt} title="Last working day">
+            <DatePickerField label="Their last day" onChange={(next) => { setScheduledDate(next); endErrors.clearField("scheduledDate"); }} value={scheduledDate} />
+            <FieldError message={endErrors.errors.scheduledDate} />
+          </SheetSection>
         </>
       ) : (
-        <NoticeBar
-          message="The end date is recorded as today. This cannot be undone."
+        <EndNoticeCard
+          points={["The end date is recorded as today", "Their access ends at once", "This cannot be undone"]}
           title="This deactivates the record immediately"
-          tone="danger"
+          tone="now"
         />
       )}
 
-      <FormInput error={endErrors.errors.reason} label="Reason for leaving" multiline onChangeText={(next) => { setReason(next); endErrors.clearField("reason"); }} placeholder="e.g. Resigned, relocated, performance" value={reason} />
-      <FormInput label="Exit review (optional)" multiline onChangeText={setReview} placeholder="A short note for your records" value={review} />
+      <SheetSection art={BriefcaseArt} title="Why they are leaving">
+        <FormInput error={endErrors.errors.reason} label="Reason for leaving" multiline onChangeText={(next) => { setReason(next); endErrors.clearField("reason"); }} placeholder="e.g. Resigned, relocated, performance" value={reason} />
+        <FormInput label="Exit review (optional)" multiline onChangeText={setReview} placeholder="A short note for your records" value={review} />
+      </SheetSection>
 
       {showSettlement ? (
-        <View style={{ gap: spacing.sm }}>
-          <Text style={[type.eyebrow, { color: colors.kicker }]}>Full & final settlement</Text>
+        <SheetSection art={WalletArt} title="Full and final settlement">
           {previewLoading ? (
             <OwnerSettlementSkeleton />
           ) : (
@@ -2805,24 +2660,87 @@ function EndEmploymentSheet({
               ) : null}
             </>
           )}
-        </View>
+        </SheetSection>
       ) : (
-        <Text style={[type.caption, { color: colors.muted }]}>
-          {scheduling
-            ? "The final settlement is handled on the last working day."
-            : "Daily-wage employees have no salary account, so there is nothing to settle."}
-        </Text>
+        <SheetSection art={WalletArt} title="Settlement">
+          <Text style={[type.description, { color: colors.muted }]}>
+            {scheduling
+              ? "The final settlement is handled on the last working day."
+              : "Daily-wage employees have no salary account, so there is nothing to settle."}
+          </Text>
+        </SheetSection>
       )}
 
       {endErrors.serverError ? <AlertModal message={endErrors.serverError} onClose={endErrors.dismissServerError} /> : null}
-      <ActionButton
-        disabled={saving || endErrors.blocked}
-        icon={scheduling ? CalendarCheck : Trash2}
-        label={saving ? "Saving" : scheduling ? "Schedule end" : "End now"}
-        onPress={() => void submit()}
-        variant={scheduling ? "primary" : "danger"}
-      />
-    </Sheet>
+    </StaffPage>
+  );
+}
+
+/**
+ * The notice on the End now and Schedule end sheets, a card of its own (user,
+ * 2026-11-27): a coloured disc with its glyph, the heading, then the points.
+ * Red for ending now, amber for a scheduled end.
+ */
+function EndNoticeCard({ points, title, tone }: { points: string[]; title: string; tone: "now" | "scheduled" }) {
+  const { colors, fonts, isDark, type } = useTheme();
+  // A soft wash of the tone's colour (user, 2026-11-27), dots for the points.
+  const palette = tone === "now"
+    ? {
+        border: isDark ? "#7F1D1D" : "#FECACA",
+        disc: "#DC2626",
+        ink: isDark ? "#FCA5A5" : "#B42318",
+        wash: isDark ? (["#2A1212", "#3A1414"] as const) : (["#FFF5F5", "#FFE1E1"] as const),
+      }
+    : {
+        border: isDark ? "#78350F" : "#FDE68A",
+        disc: "#D97706",
+        ink: isDark ? "#FCD34D" : "#B54708",
+        wash: isDark ? (["#2A2210", "#33290F"] as const) : (["#FFFBEB", "#FEF0C7"] as const),
+      };
+  const Glyph = tone === "now" ? CalendarX2 : CalendarClock;
+  const lineHeight = type.modalDescription.lineHeight ?? 20;
+  return (
+    <LinearGradient
+      colors={palette.wash}
+      end={{ x: 1, y: 1 }}
+      start={{ x: 0, y: 0 }}
+      style={{
+        borderColor: palette.border,
+        borderCurve: "continuous",
+        borderRadius: radii.card,
+        borderWidth: 1.5,
+        gap: spacing.sm,
+        padding: spacing.md,
+        ...cardShadow(colors.shadow),
+      }}
+    >
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+        <View style={{ alignItems: "center", backgroundColor: palette.disc, borderRadius: 999, height: 36, justifyContent: "center", width: 36 }}>
+          <Glyph color="#FFFFFF" size={19} strokeWidth={2.4} />
+        </View>
+        <Text style={{ color: palette.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>{title}</Text>
+      </View>
+      <View style={{ gap: spacing.xs }}>
+        {points.map((point) => (
+          <View key={point} style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
+            <View style={{ height: lineHeight, justifyContent: "center" }}>
+              <View style={{ backgroundColor: palette.ink, borderRadius: 999, height: 6, width: 6 }} />
+            </View>
+            <Text style={[type.modalDescription, { color: colors.inkSoft, flex: 1 }]}>{point}</Text>
+          </View>
+        ))}
+      </View>
+    </LinearGradient>
+  );
+}
+
+/** The delete glyph in the button's own colour: white on a red fill (user, 2026-11-27). */
+function WhiteTrash(props: React.ComponentProps<typeof Trash2>) {
+  // Centred in its own box so it lines up with the label beside it.
+  return (
+    <View style={{ alignItems: "center", flexShrink: 0, justifyContent: "center" }}>
+      <Trash2 {...props} inheritColor />
+    </View>
   );
 }
 
@@ -2831,10 +2749,12 @@ export function DatePickerField({ clearable = false, label, onChange, value }: {
   const [open, setOpen] = useState(false);
 
   return (
-    <View style={{ gap: spacing.xs }}>
-      <Text style={[type.caption, { color: colors.ink, fontWeight: "700" }]}>{label}</Text>
+    // The same label and box as every other field (user, 2026-11-27): the date
+    // label was bold ink while the rest were the muted label face.
+    <View style={{ gap: 6 }}>
+      <Text style={[type.label, { color: colors.muted }]}>{label}</Text>
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <AnimatedPressable onPress={() => setOpen(true)} style={{ backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 14, borderWidth: 1, flex: 1, minHeight: 52, justifyContent: "center", paddingHorizontal: spacing.md }}>
+        <AnimatedPressable onPress={() => setOpen(true)} style={{ backgroundColor: colors.surface, borderColor: colors.border, borderCurve: "continuous", borderRadius: 14, borderWidth: 1.5, flex: 1, minHeight: 50, justifyContent: "center", paddingHorizontal: spacing.md }}>
           <Text style={[type.body, { color: value ? colors.ink : colors.muted }]}>{value || "Select date"}</Text>
         </AnimatedPressable>
         {clearable && value ? <IconButton accessibilityLabel={`Clear ${label}`} filled icon={X} onPress={() => onChange("")} /> : null}
@@ -2857,7 +2777,7 @@ function ManagerLookupResult({ lookup }: { lookup: ManagerLookup }) {
 
 function FieldLabel({ children }: { children: string }) {
   const { colors, type } = useTheme();
-  return <Text style={[type.caption, { color: colors.ink, fontWeight: "700" }]}>{children}</Text>;
+  return <Text style={[type.label, { color: colors.muted }]}>{children}</Text>;
 }
 
 // Bottom-sheet modal matching the rest of the app (e.g. owner-rooms ModalShell):
@@ -2866,12 +2786,15 @@ function FieldLabel({ children }: { children: string }) {
 function Sheet({
   children,
   filledClose = false,
+  footer,
   onClose,
   subtitle,
   title,
 }: {
   children: React.ReactNode;
   filledClose?: boolean;
+  /** Held at the bottom, outside the scroll (user, 2026-11-27): the sheet's buttons. */
+  footer?: React.ReactNode;
   onClose: () => void;
   // Who or what the sheet is about. Kept out of the title so the title stays a
   // fixed, readable label — a name concatenated into a 22px single-line heading
@@ -2917,14 +2840,56 @@ function Sheet({
               </View>
             </View>
             <ModalTitleRule />
-            <ScrollView {...revealInput} contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <ScrollView {...revealInput} contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs, paddingHorizontal: 2, paddingTop: 2 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ marginHorizontal: -2, marginTop: -2 }}>
               {children}
             </ScrollView>
+            {footer ? <View style={{ flexDirection: "row", gap: spacing.sm, paddingTop: spacing.md }}>{footer}</View> : null}
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
       )}
     </BottomSheetModal>
+  );
+}
+
+/**
+ * The staff flows as screens (user, 2026-11-27): Manager details, Edit manager,
+ * Edit staff member, End employment, End now and Schedule end used to be sheets
+ * over the staff list. The header splits the title into the app's two tones,
+ * the last word in the italic tail. Buttons are pinned at the bottom.
+ */
+export function StaffPage({
+  children,
+  footer,
+  subtitle,
+  title,
+}: {
+  children: React.ReactNode;
+  filledClose?: boolean;
+  footer?: React.ReactNode;
+  onClose?: () => void;
+  subtitle?: string;
+  title: string;
+}) {
+  const { colors } = useTheme();
+  const split = title.lastIndexOf(" ");
+  const head = split > 0 ? title.slice(0, split) : title;
+  const tail = split > 0 ? `${title.slice(split + 1)}.` : undefined;
+  return (
+    <View style={{ backgroundColor: colors.background, flex: 1 }}>
+      <ScreenScrollView
+        contentContainerStyle={{ gap: spacing.md, paddingBottom: footer ? PINNED_FOOTER_CLEARANCE : undefined }}
+        safeAreaEdges={footer ? ["top"] : ["top", "bottom"]}
+      >
+        <ScreenHeader italicTail={tail} subtitle={subtitle} title={head} />
+        {children}
+      </ScreenScrollView>
+      {footer ? (
+        <PinnedFooter>
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>{footer}</View>
+        </PinnedFooter>
+      ) : null}
+    </View>
   );
 }
 
@@ -3027,7 +2992,7 @@ function serviceDuration(start: string, end: string | null) {
 function formatDate(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(value)); }
 function formatMonth(value: string) { return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(`${value}T00:00:00`)); }
 
-function errorMessage(error: unknown, fallback: string) { if (typeof error === "object" && error && "data" in error) { const data = (error as { data?: { message?: unknown } }).data; if (typeof data?.message === "string" && data.message.trim()) { const message = data.message.trim(); if (!/request body|malformed|json parse|deserialize|date.*parse/i.test(message)) return message; } } return fallback; }
+export function errorMessage(error: unknown, fallback: string) { if (typeof error === "object" && error && "data" in error) { const data = (error as { data?: { message?: unknown } }).data; if (typeof data?.message === "string" && data.message.trim()) { const message = data.message.trim(); if (!/request body|malformed|json parse|deserialize|date.*parse/i.test(message)) return message; } } return fallback; }
 
 /**
  * One category in the picker, with its delete.
@@ -3041,35 +3006,37 @@ function errorMessage(error: unknown, fallback: string) { if (typeof error === "
  */
 function CategoryRow({
   active,
+  first = false,
   label,
   onDelete,
   onPress,
 }: {
   active: boolean;
+  first?: boolean;
   label: string;
   onDelete?: () => void;
   onPress: () => void;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts } = useTheme();
+  const all = label === "All staff";
+  const disc = all ? (["#14315F", "#2F5A96"] as const) : categoryColors(label);
+  const Glyph = all ? UsersRound : Folder;
 
+  // A row in the card (user, 2026-11-27): the category's colour disc, its name,
+  // a tick when chosen, and its delete outside the row's own press.
   return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: active ? colors.ink : "transparent",
-        borderColor: active ? colors.ink : colors.border,
-        borderRadius: 12,
-        borderWidth: 1,
-        flexDirection: "row",
-      }}
-    >
+    <View style={{ alignItems: "center", borderTopColor: colors.border, borderTopWidth: first ? 0 : 1, flexDirection: "row" }}>
       <AnimatedPressable
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
         onPress={onPress}
-        style={{ flex: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.md }}
+        style={{ alignItems: "center", flex: 1, flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 }}
       >
-        <Text style={[type.bodyStrong, { color: active ? colors.surface : colors.ink }]}>{label}</Text>
+        <LinearGradient colors={disc} end={{ x: 1, y: 1 }} start={{ x: 0, y: 0 }} style={{ alignItems: "center", borderRadius: 999, height: 34, justifyContent: "center", width: 34 }}>
+          <Glyph color="#FFFFFF" size={16} strokeWidth={2.4} />
+        </LinearGradient>
+        <Text style={{ color: active ? colors.primary : colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>{label}</Text>
+        {active ? <CheckCircle2 color={colors.surface} fill={colors.primary} size={22} strokeWidth={2.2} /> : null}
       </AnimatedPressable>
       {onDelete ? (
         <AnimatedPressable
@@ -3077,13 +3044,9 @@ function CategoryRow({
           accessibilityRole="button"
           hitSlop={8}
           onPress={onDelete}
-          style={{ alignItems: "center", alignSelf: "stretch", justifyContent: "center", paddingHorizontal: spacing.md }}
+          style={{ alignItems: "center", alignSelf: "stretch", justifyContent: "center", paddingRight: spacing.md }}
         >
-          {/* On a selected row the fill is colors.ink, so the glyph takes
-              colors.surface instead — danger red on that ground is unreadable in
-              one theme or the other, and an illegible delete is worse than an
-              uncoloured one. Every unselected row shows it red. */}
-          <Trash2 color={active ? colors.surface : colors.danger} size={16} strokeWidth={2.2} />
+          <Trash2 color={colors.danger} size={17} strokeWidth={2.2} />
         </AnimatedPressable>
       ) : null}
     </View>
@@ -3097,9 +3060,16 @@ function CategoryRow({
 function monthVersion(months: { payrollMonth: string; version: number }[], payrollMonth: string): number {
   return months.find((month) => month.payrollMonth === payrollMonth)?.version ?? 0;
 }
-import { CalendarDays, Folder, UserRoundCog } from "lucide-react-native";
+import { CalendarDays, Folder, StickyNote, UserRoundCog } from "lucide-react-native";
 import { CheckCircle2 } from "lucide-react-native";
+import { FilledCashTabIcon, FilledPeopleTabIcon, OutlineCashTabIcon, OutlinePeopleTabIcon } from "@/components/filled-tab-icons";
 import { ListEnd } from "@/components/list-end";
 import { PayrollPayableVector } from "@/components/payroll-payable-vector";
 import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
+
+/** The colour calendar at a row's art size, shaped like the other arts. */
+function CalendarArt({ size }: { size?: number | string }) {
+  return <ColorCalendarIcon size={typeof size === "number" ? size : 30} />;
+}

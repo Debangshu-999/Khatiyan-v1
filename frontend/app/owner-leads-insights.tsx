@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
-import { AlertTriangle, ArrowDown, ChevronRight } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { ArrowDown, ChevronRight } from "lucide-react-native";
 
 import { LoadFailed } from "@/components/load-failed";
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -20,6 +21,7 @@ import { PeriodPill } from "@/features/analytics/period-pill";
 import { useAnalyticsPeriod } from "@/features/analytics/use-analytics-period";
 import { CLOSE_REASON_LABEL } from "@/features/lead/lead-display";
 import { useLeadsProperty } from "@/features/lead/use-leads-property";
+import { BiggestDropArt } from "@/features/owner/home-tool-art";
 import { ActionButton, NoticeBar } from "@/features/owner/owner-ui";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import {
@@ -139,14 +141,13 @@ export default function OwnerLeadsInsightsScreen() {
         title="Leads"
       />
 
-      <View style={{ gap: spacing.xs }}>
-        <PeriodPill label={pillLabel} onPress={() => setPickerOpen(true)} updating={query.isFetching && !query.isLoading} />
-        {insights ? (
-          <Text style={[type.caption, { color: colors.muted, textAlign: "center" }]}>
-            {periodLine({ bucket: "NONE", compareFrom: null, compareTo: null, dataSince: insights.dataSince, from: insights.from, preset: insights.period, to: insights.to })}
-          </Text>
-        ) : null}
-      </View>
+      {/* The dates sit inside the period card now (user, 2026-11-22). */}
+      <PeriodPill
+        detail={insights ? periodLine({ bucket: "NONE", compareFrom: null, compareTo: null, dataSince: insights.dataSince, from: insights.from, preset: insights.period, to: insights.to }) : null}
+        label={pillLabel}
+        onPress={() => setPickerOpen(true)}
+        updating={query.isFetching && !query.isLoading}
+      />
 
         <View style={{ gap: spacing.lg }}>
           {!insights && !query.isError ? <OwnerDataListSkeleton bodyLines={3} rows={3} /> : null}
@@ -222,6 +223,8 @@ function Insights({ insights, onRetry }: { insights: LeadInsights; onRetry: () =
                 value: row.people,
                 valueText: `${row.people} (${share(row.people, actions.opened)})`,
               }))}
+            showShare={false}
+            total={actions.opened}
           />
         </View>
       </View>
@@ -241,7 +244,6 @@ function Insights({ insights, onRetry }: { insights: LeadInsights; onRetry: () =
     <OverTimeCard insights={insights} onRetry={onRetry} />
 
     <ChartCard
-      caption="Views of your listing in this period."
       emptyText="Shows once people open your listing."
       onRetry={onRetry}
       sampleSize={views}
@@ -263,12 +265,13 @@ function Insights({ insights, onRetry }: { insights: LeadInsights; onRetry: () =
             value: bucket.count,
             valueText: share(bucket.count, profileTime.viewsWithLength),
           }))}
+          showShare={false}
+          total={profileTime.viewsWithLength}
         />
       </View>
     </ChartCard>
 
     <ChartCard
-      caption="Views by day of the week and time of day."
       emptyText="Shows once people open your listing."
       onRetry={onRetry}
       sampleSize={views}
@@ -295,11 +298,12 @@ function Insights({ insights, onRetry }: { insights: LeadInsights; onRetry: () =
             value: bucket.count,
             valueText: `${bucket.count} (${share(bucket.count, views)})`,
           }))}
+        showShare={false}
+        total={views}
       />
     </ChartCard>
 
     <ChartCard
-      caption="Everything raised in this period, whoever it was."
       onRetry={onRetry}
       sampleSize={activity.enquiriesRaised}
       status="OK"
@@ -324,6 +328,7 @@ function Insights({ insights, onRetry }: { insights: LeadInsights; onRetry: () =
               value: bucket.count,
               valueText: String(bucket.count),
             }))}
+            total={answered}
           />
         </View> : null}
       </View>
@@ -382,20 +387,25 @@ function BiggestDropCard({
   const { colors, fonts, type } = useTheme();
   const before = drop ? steps.find((step) => step.key === drop.fromStep)?.people ?? 0 : 0;
   const glance = drop?.fromStep === "OPENED" && quickExitPercent != null ? ` ${quickExitPercent}% left within 10 seconds.` : "";
-  return <Card>
-    <View style={{ flexDirection: "row", gap: spacing.sm }}>
-      <AlertTriangle color={drop ? colors.danger : colors.muted} size={20} strokeWidth={2.2} />
-      <View style={{ flex: 1, gap: spacing.xxs }}>
-        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
-          {drop ? `Biggest drop: ${STEP_PEOPLE[drop.toStep].toLowerCase()}` : "Biggest drop"}
-        </Text>
-        <Text style={[type.description, { color: colors.muted }]}>
-          {drop
-            ? `${drop.lost} of ${before} ${STEP_PEOPLE[drop.fromStep].toLowerCase()} ${MISSED_STEP[drop.toStep]}.${glance}`
-            : "Shows here once people open your listing. Views by you and your managers are not counted."}
-        </Text>
-      </View>
-    </View>
+  const lead = drop ? `Biggest drop: ${STEP_PEOPLE[drop.toStep].toLowerCase()}.` : "Biggest drop.";
+  const detail = drop
+    ? `${drop.lost} of ${before} ${STEP_PEOPLE[drop.fromStep].toLowerCase()} ${MISSED_STEP[drop.toStep]}.${glance}`
+    : "Shows here once people open your listing. Views by you and your managers are not counted.";
+  // One paragraph, the detail running straight on from the bold lead (user, 2026-11-22),
+  // beside a colour drawing on a soft red wash.
+  return <Card style={{ gap: 0, overflow: "hidden", padding: 0 }}>
+    <LinearGradient
+      colors={drop ? ["#FDECEC", "#FFFFFF"] : ["#F1F4F9", "#FFFFFF"]}
+      end={{ x: 1, y: 1 }}
+      start={{ x: 0, y: 0 }}
+      style={{ alignItems: "center", flexDirection: "row", gap: spacing.md, padding: spacing.md }}
+    >
+      <BiggestDropArt size={44} />
+      <Text style={[type.description, { color: colors.inkSoft, flex: 1, fontSize: 13.5, lineHeight: 19 }]}>
+        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold }}>{lead}</Text>
+        {` ${detail}`}
+      </Text>
+    </LinearGradient>
   </Card>;
 }
 
@@ -529,7 +539,6 @@ function OverTimeCard({ insights, onRetry }: { insights: LeadInsights; onRetry: 
   const total = points.reduce((sum, point) => sum + point.opened + point.gotInTouch, 0);
   const weekly = insights.charts.bucket === "WEEK";
   return <ChartCard
-    caption={insights.charts.bucket === "MONTH" ? "People per month." : weekly ? "People per week." : "People per day."}
     emptyText="Shows once people open your listing."
     info={["Tap a point to see its figure.", "Got in touch means a call tap or an enquiry that day."]}
     onRetry={onRetry}

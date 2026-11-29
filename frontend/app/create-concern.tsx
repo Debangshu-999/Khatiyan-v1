@@ -28,6 +28,8 @@ import { REQUESTS_NOT_STARTED, tenancyNotStarted } from "@/features/tenancy/star
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
+import { EmptyPhotoArt } from "@/features/damage/record-damage-sheet";
+import { FormCard } from "@/features/tenancy/request-form-cards";
 
 const CONCERN_CATEGORY_OPTIONS = [
   { label: "Maintenance", subtitle: "Repairs, fixtures or property damage", value: "MAINTENANCE" },
@@ -252,6 +254,8 @@ export default function CreateConcernScreen() {
         {form.errors.category ? <Text style={[type.caption, { color: colors.danger }]}>{form.errors.category}</Text> : null}
       </View>
 
+      {/* Title and what happened in one card (user, 2026-11-25). */}
+      <FormCard>
       <FormInput
         error={form.errors.title}
         label="Title"
@@ -280,6 +284,7 @@ export default function CreateConcernScreen() {
         required
         value={description}
       />
+      </FormCard>
 
       <PhotoAttachmentSection
         onOpenCamera={openCamera}
@@ -371,7 +376,14 @@ function PhotoAttachmentSection({
         </View>
       ) : null}
 
-      {photos.length > 0 ? (
+      {/* The photos in a grey card, or its empty state, as on Record damage (user, 2026-11-25). */}
+      <View style={{ backgroundColor: colors.surfaceSunken, borderCurve: "continuous", borderRadius: radii.card, justifyContent: "center", minHeight: 128, padding: spacing.md }}>
+      {photos.length === 0 ? (
+        <View style={{ alignItems: "center", gap: 6, justifyContent: "center" }}>
+          <EmptyPhotoArt size={52} />
+          <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 13.5 }}>No image added</Text>
+        </View>
+      ) : (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           {photos.map((photo) => (
             <View
@@ -404,7 +416,8 @@ function PhotoAttachmentSection({
             </View>
           ))}
         </View>
-      ) : null}
+      )}
+      </View>
     </View>
   );
 }

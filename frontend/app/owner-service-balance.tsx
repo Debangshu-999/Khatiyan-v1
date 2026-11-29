@@ -3,7 +3,17 @@ import { EmptyDeposit } from "@/components/empty-art";
 import { AppState, Linking, Platform, Text, View } from "react-native";
 import { LoadFailedScreen, loadFailure } from "@/components/load-failed";
 import { WalletLockCard } from "@/features/billing/wallet-lock-card";
-import { WalletTransactionSkeleton, WalletTransactionsErrorCard } from "@/features/billing/wallet-loading-ui";
+import { openRazorpaySheet } from "@/features/billing/razorpay-checkout";
+import { ListLoading, RingSpinner } from "@/components/ring-spinner";
+
+/** How often, and for how long, a top-up is asked about after paying. */
+const TOP_UP_POLL_EVERY_MS = 2500;
+const TOP_UP_CONFIRM_FOR_MS = 60_000;
+/** How long the sheet's own answer is waited for once the app is back. */
+const SHEET_ANSWER_GRACE_MS = 1500;
+/** How long the server is watched while Razorpay's screen is up. */
+const SHEET_WATCH_FOR_MS = 10 * 60_000;
+import { WalletTransactionsErrorCard } from "@/features/billing/wallet-loading-ui";
 import { WalletPinGate, WalletPinModal } from "@/features/billing/wallet-pin-gate";
 import { saveWalletAccess } from "@/auth/wallet-access";
 import { api } from "@/store/api";
@@ -39,6 +49,7 @@ import {
   useSetWalletLockMutation,
   useListServiceBalanceEntriesQuery,
   useLazyGetServiceBalanceTopUpQuery,
+  useAwaitServiceBalanceTopUpMutation,
   useStartServiceBalanceTopUpMutation,
   type ServiceBalanceEntry,
 } from "@/store/services/service-balance-api";
@@ -83,15 +94,23 @@ async function openCheckout(url: string): Promise<{ via: "in-app" | "browser"; r
     // than on import, and an import at module scope would take the screen
     // down with it.
     const webBrowser = require("expo-web-browser") as typeof import("expo-web-browser");
-    const result = await webBrowser.openAuthSessionAsync(url, CHECKOUT_RETURN_URL, { showInRecents: true });
-    if (result.type === "success" || result.type === "cancel" || result.type === "dismiss") {
-      return { reason: result.type, via: "in-app" };
+    try {
+      const result = await webBrowser.openAuthSessionAsync(url, CHECKOUT_RETURN_URL, { showInRecents: true });
+      if (result.type === "success" || result.type === "cancel" || result.type === "dismiss") {
+        return { reason: result.type, via: "in-app" };
+      }
+      reason = `tab returned ${result.type}`;
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
     }
-    reason = `tab returned ${result.type}`;
+    // Still in the app (user, 2026-11-28): the plain in-app tab, when the
+    // return-to-app session could not start. It closes on the scheme redirect too.
+    const plain = await webBrowser.openBrowserAsync(url, { showInRecents: true });
+    return { reason: `${reason}; plain tab ${plain.type}`, via: "in-app" };
   } catch (error) {
     // Falling back either way, but carry the reason out: "it opened in the
     // browser" has two very different causes, and only one needs a rebuild.
-    reason = error instanceof Error ? error.message : String(error);
+    reason = `${reason}; ${error instanceof Error ? error.message : String(error)}`;
   }
 
   await Linking.openURL(url);
@@ -130,6 +149,7 @@ function OwnerServiceBalanceContent() {
   const toast = useToast();
   const dispatch = useAppDispatch();
   const session = useAppSelector((state) => state.auth.accessToken);
+  const signedInUser = useAppSelector((state) => state.auth.user);
   const [setWalletLock, lockState] = useSetWalletLockMutation();
   const [confirmLock, setConfirmLock] = useState(false);
   const [disableLock, setDisableLock] = useState(false);
@@ -152,6 +172,7 @@ function OwnerServiceBalanceContent() {
   });
   const [startTopUp, startState] = useStartServiceBalanceTopUpMutation();
   const [fetchTopUp] = useLazyGetServiceBalanceTopUpQuery();
+  const [awaitTopUp] = useAwaitServiceBalanceTopUpMutation();
 
   const [amount, setAmount] = useState("");
   const [amountError, setAmountError] = useState<string | null>(null);
@@ -173,31 +194,125 @@ function OwnerServiceBalanceContent() {
    */
   const pendingTopUpId = useRef<string | null>(null);
 
-  // Coming back from the browser is the only reliable signal we have that a
-  // payment may have happened. The webhook is what actually credits, so this
-  // asks the server rather than trusting the return.
-  const checkPendingTopUp = useCallback(async () => {
-    const topUpId = pendingTopUpId.current;
-    if (!topUpId) {
-      return;
+  /**
+   * Whether Razorpay's sheet is open, and when the app came back while it was.
+   *
+   * <p>The SDK's own answer does not always arrive (2026-11-28: back from Google
+   * Pay, and after a test success, the sheet closed and no result reached the
+   * app, which then waited on "Opening…" for good). So the app never waits on
+   * it: coming back to the app is enough to start asking the server.
+   */
+  const sheetOpen = useRef(false);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  // The balance and every transactions list, the See all screen's included.
+  const refreshWallet = useCallback(() => {
+    dispatch(api.util.invalidateTags(["ServiceBalance"]));
+  }, [dispatch]);
+
+  /**
+   * Asks the server about the pending top-up until it is settled (user,
+   * 2026-11-28: nothing was shown after paying and the balance did not move).
+   * The server checks Razorpay itself when asked, so no webhook is needed.
+   *
+   * @param poll keep asking for a minute, for a payment that may have gone
+   *             through. Once, for a sheet the owner closed.
+   */
+  const confirmPendingTopUp = useCallback((poll: boolean) => {
+    if (!pendingTopUpId.current || pollTimer.current) return;
+    const startedAt = Date.now();
+    if (poll) setConfirming(true);
+    const settle = () => {
+      pollTimer.current = null;
+      setConfirming(false);
+      refreshWallet();
+    };
+    const tick = async () => {
+      const topUpId = pendingTopUpId.current;
+      if (!topUpId) {
+        settle();
+        return;
+      }
+      const result = await fetchTopUp(topUpId).unwrap().catch(() => null);
+      if (result?.status === "PAID") {
+        pendingTopUpId.current = null;
+        settle();
+        toast.ok(`${formatMoneyPaise(result.amountPaise)} added to your Service balance.`);
+        return;
+      }
+      if (result?.status === "FAILED" || result?.status === "EXPIRED") {
+        pendingTopUpId.current = null;
+        settle();
+        toast.error("The payment did not go through.");
+        return;
+      }
+      if (!poll) {
+        settle();
+        return;
+      }
+      if (Date.now() - startedAt >= TOP_UP_CONFIRM_FOR_MS) {
+        settle();
+        toast.warning("Still confirming your payment. Your balance updates as soon as it is confirmed.");
+        return;
+      }
+      pollTimer.current = setTimeout(() => void tick(), TOP_UP_POLL_EVERY_MS);
+    };
+    // Held while the first answer is awaited, so a second caller does not start another loop.
+    pollTimer.current = setTimeout(() => void tick(), 0);
+  }, [fetchTopUp, refreshWallet, toast]);
+
+  useEffect(() => () => {
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+  }, []);
+
+  /**
+   * While Razorpay's own screen is up (user, 2026-11-28: after Paytm it stayed
+   * up, blank, and never handed back). The app's timers are paused then, so it
+   * holds one request open at a time, each answered by the server the moment
+   * the top-up settles. Once settled, the app opens its own return link: the
+   * main screen is single-task, so Android closes whatever sits above it, a
+   * stuck checkout included, and the wallet shows the result.
+   */
+  const watchWhileSheetOpen = useCallback(async (topUpId: string) => {
+    const startedAt = Date.now();
+    let failures = 0;
+    while (sheetOpen.current && pendingTopUpId.current === topUpId && Date.now() - startedAt < SHEET_WATCH_FOR_MS) {
+      const result = await awaitTopUp({ topUpId, waitSeconds: 15 }).unwrap().catch(() => null);
+      if (!sheetOpen.current) return;
+      if (!result) {
+        // Never a tight loop on a server that is not answering.
+        failures += 1;
+        if (failures >= 3) return;
+        continue;
+      }
+      failures = 0;
+      if (result.status === "PAID" || result.status === "FAILED" || result.status === "EXPIRED") {
+        sheetOpen.current = false;
+        void Linking.openURL(CHECKOUT_RETURN_URL).catch(() => undefined);
+        confirmPendingTopUp(true);
+        return;
+      }
     }
-    const result = await fetchTopUp(topUpId).unwrap().catch(() => null);
-    if (result?.status === "PAID") {
-      pendingTopUpId.current = null;
-      toast.ok("Money added to your Service balance.");
-    }
-    void balanceQuery.refetch();
-    void transactionsQuery.refetch();
-  }, [balanceQuery, transactionsQuery, fetchTopUp, toast]);
+  }, [awaitTopUp, confirmPendingTopUp]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        void checkPendingTopUp();
+      if (state !== "active" || !pendingTopUpId.current) return;
+      if (!sheetOpen.current) {
+        confirmPendingTopUp(true);
+        return;
       }
+      // Back in the app with the sheet's answer still owed: give it a moment,
+      // then stop waiting for it and ask the server.
+      setTimeout(() => {
+        if (!sheetOpen.current) return;
+        sheetOpen.current = false;
+        confirmPendingTopUp(true);
+      }, SHEET_ANSWER_GRACE_MS);
     });
     return () => subscription.remove();
-  }, [checkPendingTopUp]);
+  }, [confirmPendingTopUp]);
 
   async function submitTopUp() {
     const rupees = Number(amount.trim());
@@ -219,6 +334,40 @@ function OwnerServiceBalanceContent() {
       pendingTopUpId.current = started.id;
       setAmount("");
 
+      // Razorpay's own sheet, in the app (user, 2026-11-28). Only a build without
+      // the SDK (Expo Go, an older dev build) goes on to the browser page.
+      if (started.providerOrderId) {
+        sheetOpen.current = true;
+        void watchWhileSheetOpen(started.id);
+        const sheet = await openRazorpaySheet({
+          amount: started.amountPaise,
+          currency: started.currency,
+          description: "Service balance top-up",
+          key: started.providerKeyId,
+          name: "Khatiyan",
+          order_id: started.providerOrderId,
+          prefill: { contact: signedInUser?.phone, name: signedInUser?.fullName ?? undefined },
+          theme: { color: colors.primary },
+          // Razorpay's own screen closes itself after five minutes, so a payment
+          // that never settles cannot leave it up for good (user, 2026-11-28).
+          timeout: 300,
+        });
+        // Already handled when the app came back and the answer was late.
+        const stillWaiting = sheetOpen.current;
+        sheetOpen.current = false;
+        if (sheet.result !== "unavailable") {
+          if (!stillWaiting) return;
+          if (sheet.result === "failed") {
+            toast.error(sheet.reason?.trim() ? `Payment failed. ${sheet.reason.trim()}` : "Payment failed. No money was taken.");
+          }
+          // The server, not the sheet, says whether the money arrived: asked for a
+          // minute after a success, once after the owner closed the sheet.
+          confirmPendingTopUp(sheet.result === "paid");
+          return;
+        }
+        if (__DEV__) toast.warning(`Razorpay sheet unavailable: ${sheet.reason ?? "unknown"}`);
+      }
+
       const opened = await openCheckout(started.checkoutUrl);
       // Said on screen rather than in a console: this app is developed across
       // Expo Go, debug and release-shaped builds, and only some of those
@@ -229,7 +378,7 @@ function OwnerServiceBalanceContent() {
       // The in-app tab returns here by itself, so the balance is checked the
       // moment it closes rather than waiting for the app to come back to life.
       if (opened.via === "in-app") {
-        await checkPendingTopUp();
+        confirmPendingTopUp(true);
       }
     } catch (error) {
       setRefusal(refusalMessage(error, "Could not start the payment. Try again in a moment."));
@@ -301,7 +450,13 @@ function OwnerServiceBalanceContent() {
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             {(balance?.quickAmountsPaise ?? []).map((paise) => <QuickAmount key={paise} label={String(Math.round(paise / 100))} onPress={() => { setAmount(String(Math.round(paise / 100))); setAmountError(null); }} selected={amount === String(Math.round(paise / 100))} />)}
           </View>
-          <ActionButton compact disabled={!balance?.topUpEnabled || startState.isLoading} label={startState.isLoading ? "Opening…" : "Add Balance"} onPress={submitTopUp} variant="dangerFilled" />
+          <ActionButton compact disabled={!balance?.topUpEnabled || startState.isLoading || confirming} label={startState.isLoading ? "Opening…" : "Add Balance"} onPress={submitTopUp} variant="dangerFilled" />
+          {confirming ? (
+            <View accessibilityLiveRegion="polite" style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "center" }}>
+              <RingSpinner size={18} stroke={3} />
+              <Text style={[type.caption, { color: colors.muted }]}>Confirming your payment…</Text>
+            </View>
+          ) : null}
           {outstandingPaise > 0 ? <Text style={[type.caption, { color: colors.muted }]}>Minimum {formatMoneyPaise(minimumTopUpPaise)} — {formatMoneyPaise(outstandingPaise)} clears your pending charges and the rest goes to your balance.</Text> : null}
         </View>
 
@@ -349,7 +504,7 @@ function OwnerServiceBalanceContent() {
           <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 17, lineHeight: 23 }}>Recent Transactions</Text>
         </View>
         <View style={{ paddingHorizontal: 18 }}>
-          {!transactionsQuery.data && (transactionsQuery.isLoading || transactionsQuery.isFetching) ? <WalletTransactionSkeleton /> : transactionsQuery.data?.content.length ? transactionsQuery.data.content.map((entry) => <View key={entry.id}><ServiceBalanceTransactionRow compact entry={entry} /><TransactionSeparator /></View>) : !transactionsQuery.isError ? <Text style={[type.caption, { color: colors.muted, paddingVertical: 20 }]}>No transactions yet</Text> : null}
+          {!transactionsQuery.data && (transactionsQuery.isLoading || transactionsQuery.isFetching) ? <ListLoading /> : transactionsQuery.data?.content.length ? transactionsQuery.data.content.map((entry) => <View key={entry.id}><ServiceBalanceTransactionRow compact entry={entry} /><TransactionSeparator /></View>) : !transactionsQuery.isError ? <Text style={[type.caption, { color: colors.muted, paddingVertical: 20 }]}>No transactions yet</Text> : null}
           {transactionsQuery.isError && !transactionsQuery.isFetching ? <WalletTransactionsErrorCard onRetry={() => void transactionsQuery.refetch()} /> : null}
           <AnimatedPressable accessibilityRole="button" accessibilityLabel="See all transactions" onPress={() => router.push("/owner-service-balance-transactions")} style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 4, paddingVertical: 10, minHeight: 40 }}>
             <Text style={{ color: colors.danger, fontFamily: fonts.sansBold, fontSize: 14 }}>See All</Text><ChevronRight color={colors.danger} size={16} />

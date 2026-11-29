@@ -1,3 +1,5 @@
+import { PhoneCodeArt } from "@/components/control-art";
+import { useAppSelector } from "@/store/hooks";
 import { OtpCodeSheet } from "@/components/otp-code-sheet";
 
 /**
@@ -28,12 +30,19 @@ export function OtpSigningSheet({
   /** Last four digits of the number the code went to. */
   sentTo: string;
 }) {
+  // The whole number, masked but for its first digit and the server's last four
+  // (user, 2026-11-21): "+91 9*****3220". The first digit is the account's own.
+  const accountPhone = useAppSelector((state) => state.auth.user?.phone ?? "").replace(/\D/g, "").slice(-10);
+  const shown = accountPhone.length === 10 && accountPhone.endsWith(sentTo)
+    ? `+91 ${accountPhone[0]}${"*".repeat(5)}${sentTo}`
+    : `the number ending ${sentTo}`;
   return (
     <OtpCodeSheet
+      art={<PhoneCodeArt size={52} />}
       busy={busy}
       busyLabel="Signing…"
       confirmLabel="Verify and sign"
-      message={`We sent a six-digit code to the number ending ${sentTo}. Entering it records your agreement to the terms you just read.`}
+      message={`We sent a six-digit code to ${shown}. Entering it records your agreement to the terms you just read.`}
       onClose={onClose}
       onResend={onResend}
       onSubmit={onSubmit}

@@ -38,27 +38,30 @@ class MetricKeyTest {
                 .contains(MetricKey.BILLING_DUES, MetricKey.BILLING_UPI_CLAIMS_PENDING);
     }
 
+    // A Dashboard permission per division (user, 2026-11-27): an owner can show
+    // concern analytics and hide billing, whatever the manager may do in Billing.
     @Test
-    void aManagerWithBillingSeesBillingButNeverTheOwnerOnlyClaims() {
-        var visible = MetricKey.visibleIn(AnalyticsDivision.BILLING, false, levels(ManagerResource.BILLING_CYCLES));
+    void aManagerWithTheBillingDashboardSeesBillingButNeverTheOwnerOnlyClaims() {
+        var visible = MetricKey.visibleIn(AnalyticsDivision.BILLING, false, levels(ManagerResource.DASHBOARD_BILLING));
         assertThat(visible).contains(MetricKey.BILLING_DUES, MetricKey.BILLING_COLLECTION_RATE);
         assertThat(visible).doesNotContain(MetricKey.BILLING_UPI_CLAIMS_PENDING);
     }
 
     @Test
-    void aFinanceManagerSeesOnlyWhatEachOfTheirPermissionsCovers() {
-        assertThat(MetricKey.visibleIn(AnalyticsDivision.FINANCE, false, levels(ManagerResource.DEPOSITS)))
-                .containsExactly(MetricKey.FINANCE_DEPOSITS);
-        // Per-bed needs BOTH P&L and tenancies.
-        assertThat(MetricKey.visibleIn(AnalyticsDivision.FINANCE, false, levels(ManagerResource.PNL)))
-                .contains(MetricKey.FINANCE_INCOME_VS_EXPENSES)
-                .doesNotContain(MetricKey.FINANCE_PER_BED, MetricKey.FINANCE_TOP_PAYEES);
-        assertThat(MetricKey.visibleIn(AnalyticsDivision.FINANCE, false, levels(ManagerResource.PNL, ManagerResource.TENANCIES)))
-                .contains(MetricKey.FINANCE_PER_BED);
+    void workingInBillingDoesNotShowItsDashboard() {
+        assertThat(MetricKey.visibleIn(AnalyticsDivision.BILLING, false, levels(ManagerResource.BILLING_CYCLES))).isEmpty();
     }
 
     @Test
-    void aManagerWithoutTheResourceSeesNothing() {
-        assertThat(MetricKey.visibleIn(AnalyticsDivision.BILLING, false, levels(ManagerResource.CONCERNS))).isEmpty();
+    void aFinanceDashboardGrantShowsTheWholeDivision() {
+        assertThat(MetricKey.visibleIn(AnalyticsDivision.FINANCE, false, levels(ManagerResource.DASHBOARD_FINANCE)))
+                .contains(MetricKey.FINANCE_DEPOSITS, MetricKey.FINANCE_INCOME_VS_EXPENSES, MetricKey.FINANCE_PER_BED, MetricKey.FINANCE_TOP_PAYEES);
+    }
+
+    @Test
+    void concernAnalyticsCanBeShownWhileBillingStaysHidden() {
+        var levels = levels(ManagerResource.DASHBOARD_CONCERNS);
+        assertThat(MetricKey.visibleIn(AnalyticsDivision.BILLING, false, levels)).isEmpty();
+        assertThat(MetricKey.visibleIn(AnalyticsDivision.CONCERNS, false, levels)).isNotEmpty();
     }
 }

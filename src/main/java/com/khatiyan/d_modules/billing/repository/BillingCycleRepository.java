@@ -196,7 +196,7 @@ public interface BillingCycleRepository extends JpaRepository<BillingCycle, UUID
         FROM BillingCycle cycle
         WHERE cycle.status = :status
           AND cycle.rentDueDate < :today
-          AND cycle.periodEndDate >= :today
+          AND (cycle.periodEndDate >= :today OR cycle.utility = true)
         ORDER BY cycle.rentDueDate ASC
         """)
     List<BillingCycle> findPastDueCycles(BillingCycleStatus status, LocalDate today);
@@ -380,6 +380,18 @@ public interface BillingCycleRepository extends JpaRepository<BillingCycle, UUID
           AND cycle.status = :status
         """)
     long countForPropertyByStatus(UUID propertyId, BillingCycleStatus status);
+
+    /**
+     * The earliest period start among a property's bills in a status: the month
+     * Billing files the oldest overdue bill under (user, 2026-11-27).
+     */
+    @Query("""
+        SELECT MIN(cycle.periodStartDate)
+        FROM BillingCycle cycle
+        WHERE cycle.propertyId = :propertyId
+          AND cycle.status = :status
+        """)
+    java.time.LocalDate findEarliestPeriodStartForPropertyByStatus(UUID propertyId, BillingCycleStatus status);
 
     @Query("""
         SELECT COUNT(cycle)

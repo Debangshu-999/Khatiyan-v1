@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
-import { AirVent, ChevronDown, Fan, ImageOff } from "lucide-react-native";
+import { BedSingle, ChevronDown, ImageOff } from "lucide-react-native";
+import { BedColorIcon } from "@/components/bed-color-icon";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Lightbox } from "@/components/image-carousel";
@@ -70,8 +72,9 @@ export function RoomTypeShowcase({ roomTypes }: { roomTypes: RoomMold[] }) {
         ...cardShadow(colors.shadow),
       }}
     >
+      {/* The sharing type, picked from a bottom-up list (user, 2026-11-28: redesigned card). */}
       <AnimatedPressable
-        accessibilityLabel="Choose room type"
+        accessibilityLabel={`Room type: ${humanizeToken(shown)} sharing. Choose another`}
         accessibilityRole="button"
         onPress={() => setOpen(true)}
         style={{
@@ -79,21 +82,35 @@ export function RoomTypeShowcase({ roomTypes }: { roomTypes: RoomMold[] }) {
           backgroundColor: colors.surface,
           borderColor: colors.borderStrong,
           borderCurve: "continuous",
-          borderRadius: radii.card,
-          borderWidth: 1,
+          borderRadius: 14,
+          borderWidth: 1.5,
           flexDirection: "row",
-          minHeight: 54,
-          paddingHorizontal: spacing.md,
+          gap: spacing.sm + 2,
+          minHeight: 60,
+          paddingHorizontal: spacing.sm + 2,
+          paddingVertical: spacing.sm,
         }}
       >
-        <Text style={{ color: colors.text, flex: 1, fontFamily: fonts.sansBold, fontSize: 16 }}>
-          {humanizeToken(shown)}
-        </Text>
-        <ChevronDown color={colors.muted} size={20} strokeWidth={2.2} />
+        {/* The app's coloured bed, not an outlined glyph (user, 2026-11-28). */}
+        <BedColorIcon size={38} />
+        <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ color: colors.text, fontFamily: fonts.display, fontSize: 16 }}>
+            {humanizeToken(shown)} sharing
+          </Text>
+          <Text numberOfLines={1} style={[type.caption, { color: colors.muted }]}>
+            {variants.length} {variants.length === 1 ? "option" : "options"} · from {formatMoneyPaise(Math.min(...variants.map((room) => room.baseRentPaise)))}
+          </Text>
+        </View>
+        <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderRadius: 999, height: 30, justifyContent: "center", width: 30 }}>
+          <ChevronDown color={colors.ink} size={16} strokeWidth={2.2} />
+        </View>
       </AnimatedPressable>
 
-      {variants.map((room) => (
-        <RoomVariantCard key={room.id} room={room} />
+      {variants.map((room, index) => (
+        <View key={room.id} style={{ gap: spacing.md }}>
+          {index > 0 ? <View style={{ backgroundColor: colors.border, height: 1 }} /> : null}
+          <RoomVariantCard room={room} />
+        </View>
       ))}
 
       {(["AC", "NON_AC"] as const).map((conditioning) =>
@@ -133,89 +150,50 @@ function RoomVariantCard({ room }: { room: RoomMold }) {
   const { colors, fonts, type } = useTheme();
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const images = room.images.map((image) => image.url).filter(Boolean);
-  const ConditioningIcon = room.conditioning === "AC" ? AirVent : Fan;
-  const roomLabel = `${humanizeToken(room.sharingType)} ${room.conditioning === "AC" ? "AC" : "Non AC"}`;
+  const ac = room.conditioning === "AC";
+  const ConditioningIcon = ac ? AcIcon : FanIcon;
+  const roomLabel = `${humanizeToken(room.sharingType)} ${ac ? "AC" : "Non AC"}`;
 
   return (
-    <View
-      style={{
-        backgroundColor: colors.surface,
-        borderColor: colors.border,
-        borderCurve: "continuous",
-        borderRadius: radii.card,
-        borderWidth: 1,
-        gap: spacing.md,
-        padding: spacing.md,
-      }}
-    >
-      <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.md }}>
+    <View style={{ gap: spacing.sm + 2 }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
         {images.length > 0 ? (
           <Pressable
             accessibilityLabel={`Open photos for ${roomLabel}`}
             accessibilityRole="button"
             onPress={() => setLightboxOpen(true)}
-            style={{
-              borderCurve: "continuous",
-              borderRadius: radii.sm,
-              height: 118,
-              overflow: "hidden",
-              width: 118,
-            }}
+            style={{ borderCurve: "continuous", borderRadius: 12, height: 96, overflow: "hidden", width: 96 }}
           >
             <Image resizeMode="cover" source={{ uri: images[0] }} style={{ height: "100%", width: "100%" }} />
             {images.length > 1 ? (
-              <View
-                style={{
-                  backgroundColor: "rgba(15,23,42,0.65)",
-                  borderRadius: 999,
-                  bottom: 7,
-                  paddingHorizontal: 7,
-                  paddingVertical: 3,
-                  position: "absolute",
-                  right: 7,
-                }}
-              >
-                <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10 }}>
-                  1 / {images.length}
-                </Text>
+              <View style={{ backgroundColor: "rgba(15,23,42,0.65)", borderRadius: 999, bottom: 6, paddingHorizontal: 6, paddingVertical: 2, position: "absolute", right: 6 }}>
+                <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10 }}>1 / {images.length}</Text>
               </View>
             ) : null}
           </Pressable>
         ) : (
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: colors.surfaceSunken,
-              borderCurve: "continuous",
-              borderRadius: radii.sm,
-              height: 118,
-              justifyContent: "center",
-              width: 118,
-            }}
-          >
-            <ImageOff color={colors.kicker} size={26} strokeWidth={1.7} />
-            <Text style={[type.caption, { color: colors.muted, marginTop: 5, textAlign: "center" }]}>
-              No room photo
-            </Text>
+          <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderCurve: "continuous", borderRadius: 12, height: 96, justifyContent: "center", width: 96 }}>
+            <ImageOff color={colors.kicker} size={24} strokeWidth={1.7} />
+            <Text style={[type.caption, { color: colors.muted, fontSize: 11, marginTop: 4, textAlign: "center" }]}>No photo</Text>
           </View>
         )}
 
-        <View style={{ flex: 1, gap: spacing.xs, minWidth: 0 }}>
-          <View style={{ alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
-            <ConditioningIcon color={colors.inkSoft} size={16} strokeWidth={1.9} />
-            <Text style={{ color: colors.text, fontFamily: fonts.displaySoft, fontSize: 17, lineHeight: 22 }}>
-              {roomLabel}
-            </Text>
+        <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
+          {/* AC or not, as an outlined pill with its mark. */}
+          <View style={{ alignItems: "center", alignSelf: "flex-start", borderColor: colors.borderStrong, borderRadius: 999, borderWidth: 1, flexDirection: "row", gap: 5, paddingHorizontal: 9, paddingVertical: 3 }}>
+            <ConditioningIcon color={colors.ink} size={14} strokeWidth={2} />
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 11.5, letterSpacing: 0.3 }}>{ac ? "AC" : "NON-AC"}</Text>
           </View>
-          <View style={{ alignItems: "baseline", flexDirection: "row", flexWrap: "wrap", gap: 2 }}>
-            <Text style={{ color: colors.primary, fontFamily: fonts.displaySoft, fontSize: 17 }}>
-              {formatMoneyPaise(room.baseRentPaise)}
-            </Text>
+          <View style={{ alignItems: "baseline", flexDirection: "row", flexWrap: "wrap", gap: 3 }}>
+            <Text style={{ color: colors.primary, fontFamily: fonts.display, fontSize: 21 }}>{formatMoneyPaise(room.baseRentPaise)}</Text>
             <Text style={[type.caption, { color: colors.muted }]}>/month</Text>
           </View>
-          <Text style={[type.bodyStrong, { color: colors.muted }]}>
-            {room.bedCount} {room.bedCount === 1 ? "bed" : "beds"}
-          </Text>
+          <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
+            <BedSingle color={colors.muted} size={15} strokeWidth={2} />
+            <Text style={[type.caption, { color: colors.muted, fontFamily: fonts.sansSemiBold }]}>
+              {room.bedCount} {room.bedCount === 1 ? "bed" : "beds"} in the room
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -229,7 +207,7 @@ function RoomVariantCard({ room }: { room: RoomMold }) {
 
 function MissingVariant({ conditioning }: { conditioning: "AC" | "NON_AC"; occupancy: RoomType }) {
   const { colors, fonts } = useTheme();
-  const Variant = conditioning === "AC" ? AirVent : Fan;
+  const Variant = conditioning === "AC" ? AcIcon : FanIcon;
   const label = conditioning === "AC" ? "AC" : "Non-AC";
 
   return (

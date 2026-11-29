@@ -38,7 +38,7 @@ const SYSTEM_LABELS: Record<string, string> = { OTHER: "Other", SALARY_ESTIMATED
 /** A part's label: the name the owner typed, or the app's name for a system line. */
 const partLabel = (part: Part) => SYSTEM_LABELS[part.key] ?? part.label ?? part.key;
 
-const MONEY_INFO_WHOLE_MONTHS = "Counted by whole months, the same way as the Profit and loss screen.";
+const MONEY_INFO_WHOLE_MONTHS = "Whole months are counted, the same as the Profit and loss screen.";
 
 export function DepositsCard({ metric, onRetry }: CardProps) {
   const heldAccounts = figure(metric, "held_accounts");
@@ -47,11 +47,11 @@ export function DepositsCard({ metric, onRetry }: CardProps) {
     <ChartCard
       emptyText="No deposits held right now"
       info={[
-        "Held: deposits tenants have paid that you still hold.",
-        "Awaiting settlement: stays that have ended whose deposit is yet to be paid back.",
+        "Held: deposit money tenants gave you that you still have.",
+        "Awaiting settlement: tenants who have left but have not got their deposit back yet.",
         {
           formula: ["Deposit", "=", "Paid in − Taken out"],
-          note: "Taken out covers deductions and anything already paid back. Held adds up running stays, awaiting settlement adds up ended ones.",
+          note: "Taken out means deductions and money already given back.",
         },
       ]}
       onRetry={onRetry}
@@ -81,14 +81,14 @@ export function FixedVariableCard({ metric, onRetry }: CardProps) {
       emptyText="No expenses recorded in this period"
       footnote={`${formatPaise(fixed + variable)} spent in all`}
       info={[
-        "Fixed: costs that repeat every month, your recurring expenses and staff salary.",
+        "Fixed: costs you pay every month, like repeating expenses and staff salary.",
         "Variable: everything else you spent.",
         {
-          formula: ["Fixed", "=", "Recurring expenses + Estimated salary"],
-          note: "Estimated salary is the current month's staff pay, as on the Profit and loss screen, whether or not it has been paid yet. Past months count no salary, the same as that screen.",
+          formula: ["Fixed", "=", "Repeating expenses + Expected salary"],
+          note: "Expected salary is this month's staff pay, paid or not. Past months show no salary, the same as the Profit and loss screen.",
         },
-        { formula: ["Variable", "=", "All expenses − Fixed"], note: "All expenses is the Expenses figure on Income and expenses, so the two always add up to it." },
-        "A reversed entry is taken off the cost it reverses.",
+        { formula: ["Variable", "=", "All expenses − Fixed"], note: "So fixed and variable always add up to your total expenses." },
+        "An entry you reversed is taken off.",
         MONEY_INFO_WHOLE_MONTHS,
       ]}
       onRetry={onRetry}
@@ -108,6 +108,8 @@ export function FixedVariableCard({ metric, onRetry }: CardProps) {
               value: part.value,
               valueText: formatPaise(part.value),
             }))}
+            // Each cost's share of all fixed costs (user, 2026-11-22).
+            total={fixed}
           />
         </View>
       ) : null}
@@ -123,10 +125,10 @@ export function IncomeVsExpensesCard({ compareLabel, metric, onRetry, period }: 
   return (
     <ChartCard
       info={[
-        "Income: rent and one-off bills raised, plus income you added yourself.",
-        "Expenses: everything you recorded, plus this month's estimated salaries.",
+        "Income: bills you made, plus income you added yourself.",
+        "Expenses: what you recorded, plus this month's expected salaries.",
         { formula: ["Income", "=", "Bills raised + Income you added"] },
-        { formula: ["Expenses", "=", "Recorded expenses + Estimated salaries"], note: "Estimated salaries count for the current month only." },
+        { formula: ["Expenses", "=", "Recorded expenses + Expected salaries"], note: "Expected salaries count for this month only." },
         { formula: ["Profit", "=", "Income − Expenses"] },
         MONEY_INFO_WHOLE_MONTHS,
         ...(trend ? ["Tap a month to see its figures."] : []),
@@ -177,9 +179,9 @@ export function ProfitMarginCard({ compareLabel, metric, onRetry, period }: Card
     <ChartCard
       emptyText="No income in this period, so there is no margin"
       info={[
-        "Profit margin: how much of your income you keep as profit.",
-        { formula: ["Profit margin", "=", { over: ["Profit", "Income"] }, "× 100"], note: "Each month on the chart uses only that month's figures." },
-        "A month with no income has no margin, so the line breaks there.",
+        "Profit margin: out of every ₹100 you earn, how much is profit.",
+        { formula: ["Profit margin", "=", { over: ["Profit", "Income"] }, "× 100"], note: "Each month on the chart uses only its own numbers." },
+        "A month with no income has no margin, so the line has a gap there.",
         MONEY_INFO_WHOLE_MONTHS,
       ]}
       onRetry={onRetry}
@@ -223,11 +225,11 @@ export function AccrualVsCashCard({ metric, onRetry }: CardProps) {
   return (
     <ChartCard
       info={[
-        "The ring is the money you billed, split into what tenants have paid and what is still to come in.",
+        "The ring shows the money you billed: what tenants have paid, and what is still to come.",
         { formula: ["Collected", "=", { over: ["Money collected", "Bills raised"] }, "× 100"] },
-        { formula: ["Profit on bills raised", "=", "Bills raised + Income you added − Expenses"], note: "Counts every bill raised, paid or not." },
-        { formula: ["Profit on bills collected", "=", "Money collected + Income you added − Expenses"], note: "Counts only what tenants have actually paid." },
-        "The two differ by the money still to come in.",
+        { formula: ["Profit on bills raised", "=", "Bills raised + Income you added − Expenses"], note: "Counts every bill, paid or not." },
+        { formula: ["Profit on bills collected", "=", "Money collected + Income you added − Expenses"], note: "Counts only what tenants actually paid." },
+        "The difference between the two is the money still to come.",
         MONEY_INFO_WHOLE_MONTHS,
       ]}
       onRetry={onRetry}
@@ -294,23 +296,23 @@ export function PerBedCard({ compareLabel, metric, onRetry, period }: CardProps)
       info={[
         {
           formula: ["Income per bed", "=", { over: ["Money collected in the month", "Beds occupied"] }],
-          note: "Only money collected from tenants. Income you added yourself is not counted.",
+          note: "Only money tenants paid. Income you added yourself is not counted.",
         },
         { formula: ["Cost per bed", "=", { over: ["Expenses in the month", "Beds occupied"] }] },
         { formula: ["Profit per bed", "=", "Income per bed − Cost per bed"] },
         {
-          formula: ["Beds occupied", "=", { over: ["Bed-nights in the month", "Days in the month"] }],
+          formula: ["Beds occupied", "=", { over: ["Nights beds were taken", "Days in the month"] }],
           note: "A bed taken for half the month counts as half a bed.",
         },
         ...(averaged
           ? [
               {
                 formula: ["Avg per bed", "=", { over: ["Sum of each month's per-bed figure", "Number of months"] }],
-                note: "Each month is worked out on its own first. Months before this property joined Khatiyan, or with no bed occupied, are left out.",
+                note: "Each month is worked out first, then averaged. Months before this property joined Khatiyan, or with no bed taken, are left out.",
               } satisfies InfoPoint,
             ]
           : []),
-        ...(trend ? ["The line: how the figure moved over the period. Choose cost, income or profit from the menu above it, and tap a point to see its value."] : []),
+        ...(trend ? ["The line shows how it changed. Pick cost, income or profit from the menu, and tap a point to see its value."] : []),
       ]}
       onRetry={onRetry}
       sampleSize={metric.sampleSize}
@@ -362,9 +364,9 @@ export function ExpenseCategoriesCard({ compareLabel, metric, onRetry }: CardPro
     <ChartCard
       emptyText="No expenses recorded in this period"
       info={[
-        "Your own expense categories, largest first.",
-        { formula: ["Category total", "=", "Its expenses − Reversals"], note: "The four largest are shown, the rest are grouped as Other." },
-        "Salary (estimated): this month's estimated staff pay, as on the Profit and loss screen.",
+        "Your expense categories, biggest first.",
+        { formula: ["Category total", "=", "Its expenses − Reversed entries"], note: "The four biggest are shown, the rest are grouped as Other." },
+        "Salary (estimated): this month's expected staff pay, as on the Profit and loss screen.",
         ...(compareLabel ? [`The change is against ${compareLabel}.`] : []),
         MONEY_INFO_WHOLE_MONTHS,
       ]}
@@ -397,8 +399,8 @@ export function BudgetCard({ metric, onRetry }: CardProps) {
       info={[
         "Your monthly budget against what you spent, the same as the Budget screen.",
         { formula: ["Month's budget", "=", "Budget + Raises"] },
-        { formula: ["Left", "=", "Month's budget − Spent"], note: "Below zero means over budget, and the month turns red." },
-        "Counts whole months. The current month counts what you have spent so far against its full budget.",
+        { formula: ["Left", "=", "Month's budget − Spent"], note: "Below zero means you went over budget, and the month turns red." },
+        "Whole months are counted. This month compares what you have spent so far with its full budget.",
       ]}
       onRetry={onRetry}
       sampleSize={metric.sampleSize}
@@ -457,7 +459,7 @@ export function TopPayeesCard(props: CardProps) {
       emptyText="No payees recorded in this period"
       info={[
         "Who you paid the most in this period.",
-        { formula: ["Paid to a payee", "=", "Expenses paid to them − Reversals"], note: "The five largest are shown, the rest are grouped as Other." },
+        { formula: ["Paid to a payee", "=", "Expenses paid to them − Reversed entries"], note: "The five biggest are shown, the rest are grouped as Other." },
         MONEY_INFO_WHOLE_MONTHS,
       ]}
       title="Top payees"
@@ -471,8 +473,8 @@ export function OtherIncomeCard(props: CardProps) {
       {...props}
       emptyText="No income added outside billing"
       info={[
-        "Income you added yourself, outside billing, by source.",
-        { formula: ["Source total", "=", "Its income entries − Reversals"], note: "The five largest are shown, the rest are grouped as Other." },
+        "Money you added yourself, outside of bills, by where it came from.",
+        { formula: ["Source total", "=", "Its income entries − Reversed entries"], note: "The five biggest are shown, the rest are grouped as Other." },
         MONEY_INFO_WHOLE_MONTHS,
       ]}
       title="Other income"

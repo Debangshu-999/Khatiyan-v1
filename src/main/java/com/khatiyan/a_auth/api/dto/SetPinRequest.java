@@ -1,5 +1,6 @@
 package com.khatiyan.a_auth.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -24,6 +25,6 @@ public record SetPinRequest(
     @NotBlank @Size(max = 15) String phone,
     @NotBlank @Pattern(regexp = "\\d{6}") String otp,
     @NotBlank @Pattern(regexp = "\\d{6}") String pin,
-    @Size(max = 120) String fullName,
+    @Size(max = 120) @EnglishName String fullName,
     @Size(max = 254) String email
 ) {}

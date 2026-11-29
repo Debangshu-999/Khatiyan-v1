@@ -1,5 +1,7 @@
 import { useFonts } from "expo-font";
 import { PlayfairDisplay_700Bold, PlayfairDisplay_700Bold_Italic } from "@expo-google-fonts/playfair-display";
+import { ZillaSlab_700Bold } from "@expo-google-fonts/zilla-slab";
+import { Fraunces_600SemiBold } from "@expo-google-fonts/fraunces";
 
 // Our copies, not the package's: the same Google Sans with Android-friendly vertical
 // bounds, made by scripts/tools/patch-google-sans-metrics.py (user, 2026-11-07). The
@@ -35,6 +37,10 @@ export function useAppFonts() {
     // The fancy face, for the owner's property name (user, 2026-11-14).
     PlayfairDisplay_700Bold,
     PlayfairDisplay_700Bold_Italic,
+    // The slab for every modal title (user, 2026-11-26).
+    ZillaSlab_700Bold,
+    // Section subheadings (user, 2026-11-28).
+    Fraunces_600SemiBold,
   });
 
   return loaded || error != null;

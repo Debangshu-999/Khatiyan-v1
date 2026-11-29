@@ -12,7 +12,7 @@ import { SlideInView } from "@/components/slide-in-view";
 import { useProfileView, type ProfileSource } from "@/features/analytics/use-profile-view";
 import { ProfileTopActions, PropertyProfile } from "@/features/discovery/components/property-profile";
 import { useGetDiscoveryPropertyQuery } from "@/store/services/discovery-api";
-import { cardShadow, softShadow } from "@/theme/shadows";
+import { softShadow } from "@/theme/shadows";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -167,11 +167,11 @@ export const PropertyProfileLayer = forwardRef<PropertyProfileLayerHandle>(funct
                 // reads as one with the bar (user, 2026-11-02).
                 { bottom: -spacing.xs, left: 0, position: "absolute", right: 0, top: -insets.top },
                 {
+                  // No line under the bar (user, 2026-11-15): no border, and a plain soft
+                  // shadow, not the card one with its drawn edges.
                   backgroundColor: colors.surface,
-                  borderBottomColor: colors.border,
-                  borderBottomWidth: 1,
                   opacity: scrollY.interpolate({ extrapolate: "clamp", inputRange: [0, 16], outputRange: [0, 1] }),
-                  ...cardShadow(colors.shadow),
+                  ...softShadow(colors.shadow, 2, 8, 0.1),
                 },
               ]}
             />

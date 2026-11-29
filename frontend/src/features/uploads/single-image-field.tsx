@@ -1,5 +1,6 @@
+import { RingSpinner } from "@/components/ring-spinner";
 import { useState } from "react";
-import { ActivityIndicator, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Camera, ImagePlus } from "lucide-react-native";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
@@ -156,7 +157,7 @@ export function SingleImageField({
           place instead of moving anything. */}
       {uploading ? (
         <View style={rowStyle}>
-          <ActivityIndicator color={colors.primary} />
+          <RingSpinner size={22} stroke={3} />
           <Text style={[type.caption, { color: colors.muted, flex: 1 }]}>
             Uploading...
           </Text>

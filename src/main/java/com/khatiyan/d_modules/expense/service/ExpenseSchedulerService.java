@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.expense.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -19,6 +22,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Component
 public class ExpenseSchedulerService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final RecurringExpenseService recurringExpenseService;
 
@@ -42,7 +54,7 @@ public class ExpenseSchedulerService {
     }
 
     private void generate() {
-        int generated = recurringExpenseService.generateDueRecurringExpenses(LocalDate.now());
+        int generated = recurringExpenseService.generateDueRecurringExpenses(LocalDate.now(clock));
         if (generated > 0) {
             log.info("Recurring expense generator created expenses count={}", generated);
         } else {

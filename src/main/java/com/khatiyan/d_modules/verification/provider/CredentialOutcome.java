@@ -18,6 +18,9 @@ import com.khatiyan.a_auth.model.Gender;
  * @param maskedMobile   e.g. "XXXXX-X9999"; reported, never enforced
  * @param maskedLastFour last four of the Aadhaar, when the credential carries them
  * @param failureReason  in words a tenant can read, when not succeeded
+ * @param address        from the e-Aadhaar or card QR only, to prefill the
+ *                       profile (user, 2026-11-28). Null from the providers.
+ * @param addressPincode the same, its six-digit pincode
  */
 public record CredentialOutcome(
         boolean succeeded,
@@ -29,7 +32,25 @@ public record CredentialOutcome(
         String maskedLastFour,
         Boolean ageAbove18,
         Boolean faceMatched,
-        String failureReason) {
+        String failureReason,
+        String address,
+        String addressPincode) {
+
+    /** Everything but the address, as every provider reports it. */
+    public CredentialOutcome(
+            boolean succeeded,
+            String referenceId,
+            String name,
+            LocalDate dateOfBirth,
+            Gender gender,
+            String maskedMobile,
+            String maskedLastFour,
+            Boolean ageAbove18,
+            Boolean faceMatched,
+            String failureReason) {
+        this(succeeded, referenceId, name, dateOfBirth, gender, maskedMobile, maskedLastFour, ageAbove18,
+                faceMatched, failureReason, null, null);
+    }
 
     public static CredentialOutcome declined(String referenceId, String failureReason) {
         return new CredentialOutcome(false, referenceId, null, null, null, null, null, null, null, failureReason);

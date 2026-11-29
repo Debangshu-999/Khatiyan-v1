@@ -18,6 +18,8 @@ import { Section } from "@/components/section";
 import { OwnerConcernQueueSkeleton } from "@/components/skeletons/owner";
 import { ActionButton, humanizeToken } from "@/features/owner/owner-ui";
 import { type ConcernSummary, useListPropertyConcernMonitorQuery } from "@/store/services/concern-api";
+import { EscalationBanner } from "@/features/concerns/escalation-banner";
+import { sortEscalatedFirst } from "@/lib/concern-escalation";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -135,8 +137,9 @@ function MonitorConcernCard({ concern, onOpen }: { concern: ConcernSummary; onOp
   const statusIcon = concern.reopened ? "restore" : resolved ? "check" : inProgress ? "progress-wrench" : "clipboard-search";
 
   return (
-    <Card style={{ padding: spacing.md }}>
-      <View style={{ gap: spacing.sm }}>
+    <Card style={{ gap: 0, overflow: "hidden", padding: 0 }}>
+      <EscalationBanner concern={concern} inset={spacing.md} />
+      <View style={{ gap: spacing.sm, padding: spacing.md }}>
         <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.md }}>
           <View style={{ flex: 1, gap: spacing.sm }}>
             <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between", gap: spacing.sm }}>
@@ -162,7 +165,7 @@ function MonitorConcernCard({ concern, onOpen }: { concern: ConcernSummary; onOp
           <InfoLine icon="clock-outline" label="Updated" last value={formatDateTime(concern.updatedAt)} />
         </View>
 
-        <ActionButton compact icon={Eye} label="View detail" onPress={onOpen} variant="primary" />
+        <ActionButton compact icon={Eye} label="View detail" onPress={onOpen} variant="gradient" />
       </View>
     </Card>
   );
@@ -198,11 +201,12 @@ function sortMonitor(concerns: ConcernSummary[]) {
     return 4;
   };
 
-  return [...concerns].sort((left, right) => {
+  // Escalated on top whatever their status (user, 2026-11-27), then by status.
+  return sortEscalatedFirst([...concerns].sort((left, right) => {
     const weightDiff = weight(left) - weight(right);
     if (weightDiff !== 0) return weightDiff;
     return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
-  });
+  }));
 }
 
 function formatDateTime(value: string) {

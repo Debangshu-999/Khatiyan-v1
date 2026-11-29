@@ -1,3 +1,4 @@
+import { escalationLabel } from "@/lib/concern-escalation";
 import { LoadFailedScreen, loadFailure } from "@/components/load-failed";
 import { ModalTitle } from "@/components/modal-title";
 import { CenterModal } from "@/components/center-modal";
@@ -308,7 +309,7 @@ function ConcernDataCard({ concern }: { concern: ConcernSummary }) {
         </View>
 
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <StatusSignal label="Escalation" palette={escalation} subtle value={humanizeToken(concern.escalationLevel)} />
+          <StatusSignal label="Escalation" palette={escalation} subtle value={escalationLabel(concern.escalationLevel)} />
         </View>
 
         {concern.reopened ? (

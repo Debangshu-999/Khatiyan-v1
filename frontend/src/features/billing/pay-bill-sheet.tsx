@@ -12,7 +12,9 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { AtSign, Check, ChevronDown, Copy, Phone, ScanLine } from "lucide-react-native";
+import { AtSign, ChevronDown, Copy, Phone, ScanLine } from "lucide-react-native";
+import QRCode from "react-native-qrcode-svg";
+import { DeskPaymentArt } from "@/features/billing/desk-payment-art";
 
 import { AlertModal } from "@/components/alert-modal";
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -196,7 +198,20 @@ export function PayBillSheet({
   ) : null;
 
   return (
-    <SheetShell size="tall" onClose={onClose} title={claimMethod ? "Raise a claim" : `Pay ${formatMoneyPaise(amountPaise)}`}>
+    <SheetShell
+      // The four apps and Scan and pay fixed at the sheet's foot (user, 2026-11-22).
+      footer={!claimMethod && tab === "UPI" && payee && hasPayLink ? (
+        <View style={{ gap: spacing.sm }}>
+          <UpiAppSelector onSelect={setSelectedUpiApp} selected={selectedUpiApp} />
+          <View style={{ flexDirection: "row" }}>
+            <ActionButton disabled={startState.isLoading} icon={ScanLine} label={startState.isLoading ? "Opening…" : "Scan and pay"} onPress={() => void openUpiApp()} />
+          </View>
+        </View>
+      ) : undefined}
+      onClose={onClose}
+      size="tall"
+      title={claimMethod ? "Raise a claim" : `Pay ${formatMoneyPaise(amountPaise)}`}
+    >
       {claimMethod ? (
         <RaiseClaimCard
           billingCycleId={billingCycleId}
@@ -221,12 +236,14 @@ export function PayBillSheet({
           <View style={{ gap: spacing.md }}>
             {tab === "UPI" && payee ? (
               <UpiTab
+                amountPaise={amountPaise}
                 busy={startState.isLoading}
                 hasPayLink={hasPayLink}
                 onCopy={copy}
                 onScanAndPay={() => void openUpiApp()}
                 onSelectUpiApp={setSelectedUpiApp}
                 payee={payee}
+                scanInFooter
                 selectedUpiApp={selectedUpiApp}
               />
             ) : tab === "BANK_TRANSFER" && payee ? (
@@ -252,14 +269,33 @@ export function PayBillSheet({
   );
 }
 
+/** The drawn QR's box, and the white margin inside it a scanner needs. */
+// Sized so the whole sheet fits a phone without scrolling (user, 2026-11-22).
+const QR_BOX = 156;
+const QR_QUIET = 10;
+
+/**
+ * What the drawn QR holds: the standard UPI pay link with the property's address
+ * and name, and the amount when it is known, so any UPI app opens ready to pay.
+ */
+function upiQrValue(payee: PayeeDetails, amountPaise?: number) {
+  const params = [`pa=${encodeURIComponent(payee.upiVpa ?? "")}`];
+  if (payee.payeeName) params.push(`pn=${encodeURIComponent(payee.payeeName)}`);
+  if (amountPaise != null && amountPaise > 0) params.push(`am=${(amountPaise / 100).toFixed(2)}`);
+  params.push("cu=INR");
+  return `upi://pay?${params.join("&")}`;
+}
+
 export function UpiTab({
   action,
+  amountPaise,
   busy,
   hasPayLink,
   onCopy,
   onScanAndPay,
   onSelectUpiApp,
   payee,
+  scanInFooter = false,
   selectedUpiApp,
 }: {
   /**
@@ -267,36 +303,52 @@ export function UpiTab({
    * still has a next step: a booking token's "Submit payment proof".
    */
   action?: ReactNode;
+  /** Put into the drawn QR, so a scan opens with the amount filled in. */
+  amountPaise?: number;
   busy: boolean;
   hasPayLink: boolean;
   onCopy: (value: string, what: string) => void;
   onScanAndPay: () => void;
   onSelectUpiApp: (app: UpiAppKey) => void;
   payee: PayeeDetails;
+  /** The sheet draws the app choice and Scan and pay as its fixed footer, so the tab leaves them out. */
+  scanInFooter?: boolean;
   selectedUpiApp: UpiAppKey;
 }) {
   const { colors, type } = useTheme();
 
   return (
     <View style={{ gap: spacing.md }}>
-      {payee.upiQrImageUrl ? (
-        <View
-          style={{
-            alignItems: "center",
-            borderColor: colors.border,
-            borderCurve: "continuous",
-            borderRadius: radii.card,
-            borderWidth: 1,
-            gap: spacing.sm,
-            padding: spacing.md,
-          }}
-        >
-          <Image
+      {/* The QR drawn from the property's UPI address, not the owner's uploaded
+          screenshot (user, 2026-11-22), in a white box exactly its size. Only a
+          property with a QR and no address still shows the uploaded image. */}
+      {payee.upiVpa || payee.upiQrImageUrl ? (
+        <View style={{ alignItems: "center", gap: spacing.sm }}>
+          <View
             accessibilityLabel="UPI QR code"
-            resizeMode="contain"
-            source={{ uri: payee.upiQrImageUrl }}
-            style={{ backgroundColor: colors.surface, borderRadius: 8, height: 190, width: 190 }}
-          />
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderColor: colors.border,
+              borderCurve: "continuous",
+              borderRadius: 12,
+              borderWidth: 1,
+              height: QR_BOX,
+              overflow: "hidden",
+              width: QR_BOX,
+            }}
+          >
+            {payee.upiVpa ? (
+              <QRCode
+                backgroundColor="#FFFFFF"
+                color="#000000"
+                quietZone={QR_QUIET}
+                size={QR_BOX - 2}
+                value={upiQrValue(payee, amountPaise)}
+              />
+            ) : (
+              <Image resizeMode="cover" source={{ uri: payee.upiQrImageUrl as string }} style={{ height: "100%", width: "100%" }} />
+            )}
+          </View>
           <Text style={[type.caption, { color: colors.muted, lineHeight: 17, textAlign: "center" }]}>
             {hasPayLink
               ? "Scan from another phone, or tap below to pay on this one."
@@ -305,9 +357,21 @@ export function UpiTab({
         </View>
       ) : null}
 
+      {/* The address and number right under the QR (user, 2026-11-22). */}
+      {payee.upiVpa || payee.upiPhone ? (
+        <View>
+          {payee.upiVpa ? (
+            <CopyRow compact={scanInFooter} icon={AtSign} label="UPI address" onCopy={onCopy} value={payee.upiVpa} />
+          ) : null}
+          {payee.upiPhone ? (
+            <CopyRow compact={scanInFooter} icon={Phone} label="UPI number" onCopy={onCopy} value={payee.upiPhone} />
+          ) : null}
+        </View>
+      ) : null}
+
       {/* Hidden without an address: there is no link to fire, and a button that
           cannot do anything is worse than no button. */}
-      {action ? action : hasPayLink ? (
+      {action ? action : hasPayLink && !scanInFooter ? (
         <View style={{ gap: spacing.sm }}>
           <UpiAppSelector onSelect={onSelectUpiApp} selected={selectedUpiApp} />
           <ActionButton
@@ -319,16 +383,6 @@ export function UpiTab({
         </View>
       ) : null}
 
-      {payee.upiVpa || payee.upiPhone ? (
-        <View style={{ borderTopColor: colors.border, borderTopWidth: 1 }}>
-          {payee.upiVpa ? (
-            <CopyRow icon={AtSign} label="UPI address" onCopy={onCopy} value={payee.upiVpa} />
-          ) : null}
-          {payee.upiPhone ? (
-            <CopyRow icon={Phone} label="UPI number" onCopy={onCopy} value={payee.upiPhone} />
-          ) : null}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -345,11 +399,8 @@ function UpiAppSelector({
   return (
     <View style={{ gap: spacing.xs }}>
       <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 12 }}>Pay with</Text>
-      <ScrollView
-        contentContainerStyle={{ gap: spacing.sm, paddingRight: spacing.xs }}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
+      {/* Four across, filling the width (user, 2026-11-22). */}
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
         {UPI_APPS.map((app) => {
           const active = selected === app.key;
           return (
@@ -367,11 +418,11 @@ function UpiAppSelector({
                 borderRadius: 13,
                 borderWidth: active ? 1.5 : 1,
                 gap: 5,
-                minHeight: 72,
-                paddingHorizontal: 7,
-                paddingVertical: 7,
-                position: "relative",
-                width: 68,
+                flex: 1,
+                minHeight: 74,
+                minWidth: 0,
+                paddingHorizontal: 6,
+                paddingVertical: 8,
               }}
             >
               <Image
@@ -379,40 +430,24 @@ function UpiAppSelector({
                 accessible={false}
                 resizeMode="cover"
                 source={app.logo}
-                style={{ borderRadius: 10, height: 38, width: 38 }}
+                style={{ borderRadius: 10, height: 40, width: 40 }}
               />
               <FitText
                 numberOfLines={1}
                 style={{
                   color: active ? colors.primary : colors.inkSoft,
                   fontFamily: fonts.sansBold,
-                  fontSize: 9.5,
+                  fontSize: 11,
                   textAlign: "center",
                 }}
               >
                 {app.label}
               </FitText>
-              {active ? (
-                <View
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: colors.primary,
-                    borderRadius: 999,
-                    height: 15,
-                    justifyContent: "center",
-                    position: "absolute",
-                    right: 4,
-                    top: 4,
-                    width: 15,
-                  }}
-                >
-                  <Check color={colors.onPrimary} size={9} strokeWidth={3} />
-                </View>
-              ) : null}
+              {/* No tick: the blue edge and label say which is chosen (user, 2026-11-22). */}
             </AnimatedPressable>
           );
         })}
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -463,11 +498,14 @@ export function BankTab({
 }
 
 function CopyRow({
+  compact = false,
   icon: Icon,
   label,
   onCopy,
   value,
 }: {
+  /** One line, the icon standing for the label (the UPI rows under the QR, 2026-11-22). */
+  compact?: boolean;
   icon?: typeof AtSign;
   label: string;
   onCopy: (value: string, what: string) => void;
@@ -476,10 +514,10 @@ function CopyRow({
   const { colors, fonts, type } = useTheme();
 
   return (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}>
+    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: compact ? 3 : spacing.xs }}>
       {Icon ? <Icon color={colors.muted} size={16} strokeWidth={2.2} /> : null}
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[type.caption, { color: colors.muted }]}>{label}</Text>
+        {compact ? null : <Text style={[type.caption, { color: colors.muted }]}>{label}</Text>}
         <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.mono, fontSize: 14 }}>
           {value}
         </FitText>
@@ -601,14 +639,10 @@ export function DeskTab({ message, method, note, title: named }: {
       }}
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <Image
-          accessibilityLabel={atReader ? "Person paying at a card reader" : "Person handing payment to another person"}
-          resizeMode="contain"
-          source={atReader
-            ? require("../../../assets/images/workspace/payment-card-swiper.png")
-            : require("../../../assets/images/workspace/payment-cash-handover.png")}
-          style={{ height: 100, width: 125 }}
-        />
+        {/* A flat vector scene in the login banner's style, not a photo (user, 2026-11-22). */}
+        <View accessibilityLabel={atReader ? "Person paying at the desk" : "Person handing payment across the desk"} accessible>
+          <DeskPaymentArt height={100} kind={method} width={125} />
+        </View>
         <View style={{ flex: 1, gap: spacing.xs }}>
           <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{title}</Text>
           <Text style={[type.caption, { color: colors.inkSoft, fontSize: 13, lineHeight: 19 }]}>{message}</Text>

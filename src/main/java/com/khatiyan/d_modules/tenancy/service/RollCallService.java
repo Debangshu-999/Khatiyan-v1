@@ -222,8 +222,10 @@ public class RollCallService {
                 .comparing((RollCallNightResponse.Entry entry) -> !"NOT_MARKED".equals(entry.state()))
                 .thenComparing(entry -> entry.roomNumber() == null ? "" : entry.roomNumber())
                 .thenComparing(entry -> entry.tenantName() == null ? "" : entry.tenantName()));
-        return new RollCallNightResponse(night, tonight, setting.isOn(), setting.getWindowStartMinute(),
-                setting.getWindowEndMinute(),
+        // The window that ran (or runs) the night shown, not a change still waiting.
+        RollCallWindow shown = setting.windowFor(night);
+        return new RollCallNightResponse(night, tonight, setting.isOn(), shown == null ? null : shown.startMinute(),
+                shown == null ? null : shown.endMinute(),
                 new RollCallNightResponse.Counts(verified + self, verified, self, awayCount, notMarked, absent),
                 entries);
     }
@@ -238,6 +240,10 @@ public class RollCallService {
         LocalDate tonight = tonight(settingOf(propertyId));
         if (request.night() == null || request.night().isAfter(tonight)) {
             throw new ValidationException("Pick tonight or an earlier night.");
+        }
+        // A night that has passed is the record (user, 2026-11-23): only tonight's marks change.
+        if (request.night().isBefore(tonight)) {
+            throw new ValidationException("A past night's attendance can't be changed.");
         }
         Optional<RollCallMark> existing = marks.findByTenancyIdAndNight(tenancyId, request.night());
         if (request.status() == null) {
@@ -269,7 +275,7 @@ public class RollCallService {
         if (request.enabled() && !hasWindow) {
             throw new ValidationException("Set the window first.");
         }
-        setting.update(request.enabled(), request.autoCheckIn(), request.windowStartMinute(), request.windowEndMinute());
+        setting.update(request.enabled(), request.autoCheckIn(), request.windowStartMinute(), request.windowEndMinute(), now());
         return toResponse(settings.saveAndFlush(setting));
     }
 
@@ -290,10 +296,12 @@ public class RollCallService {
     @Transactional
     public RollCallSettingsResponse removeWifi(UUID actorUserId, UUID propertyId, UUID wifiId) {
         access.ensureCanManageRollCall(actorUserId, propertyId);
-        RollCallWifi router = wifi.findById(wifiId)
+        // Already gone (a second tap, or removed by someone else) is what was asked for, not an
+        // error: the list comes back without it (user, 2026-11-22). It used to show
+        // "RollCallWifi with id ... not found".
+        wifi.findById(wifiId)
                 .filter(found -> found.getPropertyId().equals(propertyId))
-                .orElseThrow(() -> new NotFoundException("RollCallWifi", wifiId));
-        wifi.delete(router);
+                .ifPresent(wifi::delete);
         return toResponse(settingOf(propertyId));
     }
 
@@ -314,13 +322,14 @@ public class RollCallService {
             return unavailable();
         }
         LocalDateTime now = now();
-        RollCallWindow window = setting.window();
+        // The window in force tonight: a change made after it opened waits for the next night.
+        RollCallWindow window = setting.windowAt(now);
         LocalDate night = window.nightOf(now);
         RollCallMark mark = recorded != null && recorded.getNight().equals(night)
                 ? recorded
                 : marks.findByTenancyIdAndNight(tenancy.getId(), night).orElse(null);
-        return new RollCallTodayResponse(true, setting.isAutoCheckIn(), setting.getWindowStartMinute(),
-                setting.getWindowEndMinute(), window.isOpen(now), night,
+        return new RollCallTodayResponse(true, setting.isAutoCheckIn(), window.startMinute(),
+                window.endMinute(), window.isOpen(now), night,
                 stateOf(mark, awayDeclared(tenancy, night)),
                 mark == null ? null : mark.getMethod(), mark == null ? null : mark.getMarkedAt());
     }
@@ -329,10 +338,10 @@ public class RollCallService {
         PropertyResponse property = propertyModule.getActiveProperty(tenancy.getPropertyId());
         RollCallSetting setting = settingOf(tenancy.getPropertyId());
         LocalDateTime now = now();
-        if (!setting.isOn() || !FOR.contains(property.type()) || !onRoll(tenancy) || !setting.window().isOpen(now)) {
+        if (!setting.isOn() || !FOR.contains(property.type()) || !onRoll(tenancy) || !setting.windowAt(now).isOpen(now)) {
             throw new ValidationException(NOT_OPEN);
         }
-        return new Roll(property, setting, setting.window().nightOf(now));
+        return new Roll(property, setting, setting.windowAt(now).nightOf(now));
     }
 
     private RollCallMark record(Tenancy tenancy, LocalDate night, Optional<RollCallMark> existing,
@@ -413,8 +422,8 @@ public class RollCallService {
     }
 
     private LocalDate tonight(RollCallSetting setting) {
-        RollCallWindow window = setting.window();
         LocalDateTime now = now();
+        RollCallWindow window = setting.windowAt(now);
         return window == null ? now.toLocalDate() : window.nightOf(now);
     }
 
@@ -424,8 +433,14 @@ public class RollCallService {
                 .map(router -> new RollCallSettingsResponse.Wifi(router.getId(), router.getBssid(), router.getSsid(),
                         router.getCreatedAt()))
                 .toList();
+        LocalDateTime now = now();
+        LocalDate waitingFrom = setting.pendingWindowFrom(now);
+        RollCallWindow tonight = setting.windowAt(now);
         return new RollCallSettingsResponse(setting.isOn(), setting.isAutoCheckIn(), setting.getWindowStartMinute(),
-                setting.getWindowEndMinute(), setting.getRadiusMeters(), routers, setting.getVersion());
+                setting.getWindowEndMinute(), setting.getRadiusMeters(), routers, setting.getVersion(),
+                waitingFrom,
+                waitingFrom == null || tonight == null ? null : tonight.startMinute(),
+                waitingFrom == null || tonight == null ? null : tonight.endMinute());
     }
 
     private static RollCallTodayResponse unavailable() {

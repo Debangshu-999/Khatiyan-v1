@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.servicebalance.api;
 
+import com.khatiyan.d_modules.servicebalance.service.TopUpAwaiter;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -51,13 +52,16 @@ public class ServiceBalanceController {
     private final ServiceBalanceProperties properties;
     private final WalletUnlockService walletUnlock;
     private final ClientIpResolver clientIpResolver;
+    private final TopUpAwaiter topUpAwaiter;
 
     public ServiceBalanceController(
-            ServiceBalanceModule serviceBalanceModule, ServiceBalanceProperties properties, WalletUnlockService walletUnlock, ClientIpResolver clientIpResolver) {
+            ServiceBalanceModule serviceBalanceModule, ServiceBalanceProperties properties, WalletUnlockService walletUnlock,
+            ClientIpResolver clientIpResolver, TopUpAwaiter topUpAwaiter) {
         this.serviceBalanceModule = serviceBalanceModule;
         this.properties = properties;
         this.walletUnlock = walletUnlock;
         this.clientIpResolver = clientIpResolver;
+        this.topUpAwaiter = topUpAwaiter;
     }
 
     public record UnlockRequest(@NotBlank @Pattern(regexp = "\\d{6}", message = "PIN must be exactly 6 digits") String pin) {}
@@ -112,9 +116,13 @@ public class ServiceBalanceController {
     public ResponseEntity<TopUpResponse> readTopUp(
             @AuthenticationPrincipal UserPrincipal user,
             @PathVariable UUID topUpId,
+            @RequestParam(defaultValue = "0") int waitSeconds,
             @RequestHeader(name = "X-Wallet-Unlock", required = false) String unlockToken) {
         walletUnlock.requireUnlocked(user, unlockToken);
-        return ResponseEntity.ok(serviceBalanceModule.readTopUp(user.userId(), topUpId, requestBaseUrl()));
+        // With a wait, held until the top-up is settled or the wait runs out (2026-11-28).
+        String base = requestBaseUrl();
+        return ResponseEntity.ok(topUpAwaiter.await(
+                () -> serviceBalanceModule.readTopUp(user.userId(), topUpId, base), waitSeconds));
     }
 
     /**

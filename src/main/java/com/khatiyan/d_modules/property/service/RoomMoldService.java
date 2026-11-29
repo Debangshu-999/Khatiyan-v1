@@ -164,6 +164,7 @@ public class RoomMoldService {
                 request.customAmenities(),
                 toImages(request)));
         mold.matchToilet(bathroomOf(propertyId));
+        syncPropertySharing(propertyId);
 
         log.info("Room mold created moldId={} propertyId={} sharingType={} conditioning={} beds={}",
                 mold.getId(), propertyId, mold.getSharingType(), mold.getConditioning(), mold.getBedCount());
@@ -207,6 +208,7 @@ public class RoomMoldService {
     public void retire(UUID actorUserId, UUID propertyId, UUID moldId) {
         requireManageable(actorUserId, propertyId);
         require(propertyId, moldId).retire();
+        syncPropertySharing(propertyId);
         log.info("Room mold retired moldId={} propertyId={}", moldId, propertyId);
     }
 
@@ -214,6 +216,19 @@ public class RoomMoldService {
     public void restore(UUID actorUserId, UUID propertyId, UUID moldId) {
         requireManageable(actorUserId, propertyId);
         require(propertyId, moldId).restore();
+        syncPropertySharing(propertyId);
+    }
+
+    /**
+     * The property's listed sharing follows its active room types (P3.11.a, user,
+     * 2026-11-27): called whenever one is added, retired or restored.
+     */
+    private void syncPropertySharing(UUID propertyId) {
+        roomMoldRepository.flush();
+        java.util.Set<com.khatiyan.d_modules.property.model.SharingType> sharing = roomMoldRepository.findActiveSharingTypes(propertyId).stream()
+                .map(type -> com.khatiyan.d_modules.property.model.SharingType.valueOf(type.name()))
+                .collect(java.util.stream.Collectors.toSet());
+        propertyRepository.findByIdAndActiveTrue(propertyId).ifPresent(property -> property.syncSharingTypes(sharing));
     }
 
     /** For RoomService, which cuts rooms from these. */

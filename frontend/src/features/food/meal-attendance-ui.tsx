@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
-import { Platform, Switch, Text, View } from "react-native";
-import { ChevronRight, CircleHelp, QrCode, Star } from "lucide-react-native";
+import { Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
+import { ArrowRight, ChevronRight, CircleHelp, ClipboardList, QrCode, Star } from "lucide-react-native";
 
 import { cardShadow, softShadow } from "@/theme/shadows";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { HowItWorksSheet, type HowItWorksStep } from "@/components/how-it-works-sheet";
+import { ActionButton } from "@/features/owner/owner-ui";
 import { ServingMealCard, mealSkyInk } from "@/features/food/serving-meal-card";
+import { MealReviewsArt } from "@/features/owner/home-tool-art";
 import { ratingColor } from "@/features/food/meal-rating-tone";
 import { useGetMealAttendanceLiveQuery, useGetMealRatingsSummaryQuery } from "@/store/services/food-api";
 import { radii, spacing } from "@/theme/spacing";
@@ -61,40 +64,25 @@ export function MealAttendanceCard({
             <CircleHelp color={colors.muted} size={16} strokeWidth={2.2} />
           </AnimatedPressable>
         </View>
-        <Switch
+        <AppSwitch
           accessibilityLabel="Record meal attendance"
           disabled={busy || readOnly}
-          onValueChange={onToggle}
-          // Android's switch is far taller than it looks, which pushed the row and the card's top apart.
-          style={Platform.OS === "android" ? { marginVertical: -10 } : undefined}
-          thumbColor={colors.surface}
-          trackColor={{ false: colors.neutralSoft, true: colors.primary }}
+          onChange={onToggle}
           value={enabled}
         />
       </View>
 
       {enabled ? (
-        <AnimatedPressable accessibilityRole="button" onPress={() => router.push("/owner-meal-attendance")}>
-          {/* A gradient edge around a gradient fill, in the blue of the section headings (user, 2026-11-02). */}
-          <LinearGradient
-            colors={[colors.primary, "#BFD4FF"]}
-            end={{ x: 1, y: 0.5 }}
-            start={{ x: 0, y: 0.5 }}
-            style={{ borderRadius: radii.card, overflow: "hidden", padding: 1.5 }}
-          >
-            <LinearGradient
-              colors={["#EAF2FF", "#FFFFFF"]}
-              end={{ x: 1, y: 0.5 }}
-              start={{ x: 0, y: 0.5 }}
-              style={{ alignItems: "center", borderRadius: radii.card - 1.5, flexDirection: "row", gap: spacing.sm, padding: spacing.sm }}
-            >
-              <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 13.5 }}>
-                See meal attendance
-              </Text>
-              <ChevronRight color={colors.kicker} size={18} strokeWidth={2.2} />
-            </LinearGradient>
-          </LinearGradient>
-        </AnimatedPressable>
+        // The app's gradient button, full width, a list icon and an arrow (user, 2026-11-22).
+        <View style={{ flexDirection: "row", marginTop: spacing.xs }}>
+          <ActionButton
+            icon={ClipboardList}
+            label="See meal attendance"
+            onPress={() => router.push("/owner-meal-attendance")}
+            trailingIcon={ArrowRight}
+            variant="gradient"
+          />
+        </View>
       ) : null}
 
       {helpOpen ? (
@@ -118,27 +106,39 @@ export function MealRatingsLink({ propertyId }: { propertyId: string }) {
       style={{
         alignItems: "center",
         backgroundColor: colors.surface,
-        borderColor: colors.borderStrong,
+        borderColor: colors.border,
         borderCurve: "continuous",
         borderRadius: radii.card,
         borderWidth: 1,
         flexDirection: "row",
         gap: spacing.sm,
-        padding: spacing.md,
+        paddingHorizontal: spacing.md,
+        paddingVertical: 12,
         ...cardShadow(colors.shadow),
       }}
     >
-      <Star color={color} fill={color} size={20} />
-      <View style={{ flex: 1, gap: 1 }}>
-        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>Meal reviews</Text>
-        <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 12 }}>Last 30 days</Text>
+      {/* A colour drawing in an outlined square, the rating in its colour with /5, a round chevron (user, 2026-11-22). */}
+      <View style={{ alignItems: "center", borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, height: 44, justifyContent: "center", width: 44 }}>
+        <MealReviewsArt size={32} />
+      </View>
+      <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>Meal reviews</Text>
+        <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>Last 30 days</Text>
       </View>
       {rating == null ? (
-        <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 13 }}>No ratings yet</Text>
+        <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 12.5 }}>No ratings yet</Text>
       ) : (
-        <Text style={{ color, fontFamily: fonts.display, fontSize: 22 }}>{rating.toFixed(1)}</Text>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
+          <Star color={color} fill={color} size={15} />
+          <Text style={{ color, fontFamily: fonts.display, fontSize: 21 }}>
+            {rating.toFixed(1)}
+            <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 12 }}>/5</Text>
+          </Text>
+        </View>
       )}
-      <ChevronRight color={colors.kicker} size={18} strokeWidth={2.2} />
+      <View style={{ alignItems: "center", backgroundColor: colors.neutralSoft, borderRadius: 999, height: 30, justifyContent: "center", width: 30 }}>
+        <ChevronRight color={colors.ink} size={17} strokeWidth={2.3} />
+      </View>
     </AnimatedPressable>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { retryAfterSeconds } from "@/features/forms/server-error";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { BackHandler, Modal, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -13,7 +13,7 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { saveSession } from "@/auth/session-storage";
 import { FadeInView } from "@/components/fade-in-view";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { loadThemeModeForUser, saveActiveAccount } from "@/config/app-settings-storage";
+import { loadThemeModeForUser, saveActiveAccount, saveHasSignedIn } from "@/config/app-settings-storage";
 import { AUTH_SHEET_OVERLAP, AuthHero, authHeroCopy, type AuthMode, type AuthStep } from "@/features/auth/auth-hero";
 import { LinearGradient } from "expo-linear-gradient";
 import { queueWelcome } from "@/features/auth/pending-welcome";
@@ -83,7 +83,9 @@ export function AuthScreen() {
   const insets = useSafeAreaInsets();
   const auth = useAppSelector((state) => state.auth);
 
-  const [mode, setMode] = useState<AuthMode>("login");
+  // Sign-up on a fresh install, sign-in otherwise (app/index.tsx, user 2026-11-28).
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const [mode, setMode] = useState<AuthMode>(params.mode === "signup" ? "signup" : "login");
   const [step, setStep] = useState<AuthStep>("entry");
   const [loginPhone, setLoginPhone] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
@@ -98,7 +100,6 @@ export function AuthScreen() {
   // activating tenant to Create account strands them on a form that will refuse
   // them, because their account already exists.
   const [setupOrigin, setSetupOrigin] = useState<"signup" | "activate">("signup");
-  const [signupEmail, setSignupEmail] = useState("");
   const [resetPhone, setResetPhone] = useState("");
   const [fullName, setFullName] = useState("");
   const [pin, setPin] = useState("");
@@ -310,6 +311,8 @@ export function AuthScreen() {
 
     dispatch(setSession(session));
     await saveSession(session);
+    // From now on this install opens on sign-in, not sign-up.
+    void saveHasSignedIn();
   }
 
   function validatePhone(value: string) {
@@ -426,21 +429,20 @@ export function AuthScreen() {
     if (!validatePhone(signupPhone)) {
       return;
     }
-    // Recovery email is optional now that every account starts role-less (the
-    // owner/tenant choice moves to the post-login landing); a typed value must
-    // still be a valid email.
-    const signupEmailIssue = emailProblem(signupEmail, null);
-    if (signupEmailIssue) {
-      showFieldErrors({ email: signupEmailIssue });
-      return;
-    }
+    // No email at sign-up (user, 2026-11-28): it is optional and has to be
+    // verified once added, so it is added later from the profile.
     if (!fullName.trim()) {
       showFieldErrors({ fullName: "Enter your full name." });
       return;
     }
+    const fullNameIssue = englishNameError(fullName);
+    if (fullNameIssue) {
+      showFieldErrors({ fullName: fullNameIssue });
+      return;
+    }
 
     try {
-      await registerUser({ phone: signupPhone, email: signupEmail.trim(), fullName: fullName.trim() }).unwrap();
+      await registerUser({ phone: signupPhone, fullName: fullName.trim() }).unwrap();
 
       setOtp("");
       setNewPin("");
@@ -564,7 +566,7 @@ export function AuthScreen() {
         otp,
         pin: newPin,
         ...(setupOrigin === "signup"
-          ? { email: signupEmail.trim() || undefined, fullName: fullName.trim() || undefined }
+          ? { fullName: fullName.trim() || undefined }
           : {}),
       }).unwrap();
       await persistTokenSession(response);
@@ -697,7 +699,6 @@ export function AuthScreen() {
     setLoginEmail("");
     setEmailLoginOtpRequested(false);
     setSignupPhone("");
-    setSignupEmail("");
     setFullName("");
     setActivatePhone("");
     setResetPhone("");
@@ -945,14 +946,11 @@ export function AuthScreen() {
             <SignupStep
               phone={signupPhone}
               onPhoneChange={setSignupPhone}
-              email={signupEmail}
-              onEmailChange={setSignupEmail}
               fullName={fullName}
-              onFullNameChange={setFullName}
+              onFullNameChange={(next) => setFullName(keepEnglishNameLetters(next))}
               busy={busy}
               onRegister={() => void handleRegister()}
               phoneError={fieldErrors.phone}
-              emailError={fieldErrors.email}
               fullNameError={fieldErrors.fullName}
               onGoToLogin={goToLogin}
             />
@@ -1080,6 +1078,7 @@ export function AuthScreen() {
 }
 import { CircleHelp } from "lucide-react-native";
 import { InfoModal } from "@/components/info-modal";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
 
 /** `a` moved `t` of the way to `b` (both #RRGGBB): a solid tint, no see-through. */
 function mixColor(a: string, b: string, t: number) {

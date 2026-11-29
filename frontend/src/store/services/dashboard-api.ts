@@ -68,6 +68,10 @@ export type AttentionSummary = {
   paymentsOverdue: number;
   concernsUnattended24h: number;
   escalatedConcerns: number;
+  /** Escalated concerns someone has taken up and not resolved (2026-11-27); absent on older responses. */
+  stalledConcerns?: number;
+  /** yyyy-MM the oldest overdue bill is filed under, null with none (2026-11-27). */
+  oldestOverdueMonth?: string | null;
   pendingExitRequests: number;
   pendingRoomChangeRequests: number;
   upcomingExits: number;
@@ -169,6 +173,8 @@ export type OwnerDashboard = {
   visits?: { arrivalsToday: number; attendanceOverdue: number };
   enquiries?: { unassigned: number; awaitingResponse: number; callsToRecord: number };
   recentActivity: RecentActivityItem[];
+  /** Move-in checklists a tenant disputed, waiting on management (2026-11-21). Absent on older servers. */
+  moveInDisputes?: { tenancyId: string; tenantName: string | null; roomNumber: string | null }[];
   generatedAt: string;
 };
 

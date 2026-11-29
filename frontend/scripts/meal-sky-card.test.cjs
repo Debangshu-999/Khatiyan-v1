@@ -335,8 +335,10 @@ test("View meal attendance opens the module's attendance screen through the exis
 });
 test("on-dark header contrast is opt-in, leaving normal screen titles and back buttons unchanged", () => {
   const header = loadFunctions("src/components/compact-screen-header.tsx", ["CompactHeaderBar"], {
-    BACK_SIZE: 36, COMPACT_HEADER_BACK_BUTTON: true, ArrowLeft: "BackIcon",
-    useGuardedRouter: () => ({ canGoBack: () => true, back: () => {} }), useSegments: () => ["owner-meal-scan"], useState: (value) => [value, () => {}],
+    BACK_SIZE: 36, COMPACT_HEADER_BACK_BUTTON: true, TITLE_LINE: 26, TITLE_SIZE: 20, ArrowLeft: "BackIcon",
+    useGuardedRouter: () => ({ canGoBack: () => true, back: () => {} }), useSegments: () => ["owner-meal-scan"], useNavigation: () => ({ getState: () => ({ type: "stack" }) }),
+    useState: (value) => [typeof value === "function" ? value() : value, () => {}],
+    withoutFullStop: (text) => text?.replace(/\.+\s*$/, ""),
   });
   const normal = header.CompactHeaderBar({ content: { title: "Scan", italicTail: "meal passes." } });
   const dark = header.CompactHeaderBar({ content: { title: "Scan", italicTail: "meal passes.", onDark: true }, surface: "#101B3E" });

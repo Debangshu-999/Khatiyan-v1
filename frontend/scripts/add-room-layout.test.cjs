@@ -27,6 +27,8 @@ for (const count of [0, 1, 4, 40]) {
       react: { useState: () => [true, (open) => changes.push(open)] },
       "react-native": { Text: "Text", View: "View" },
       "lucide-react-native": { AirVent: "AirVent", ChevronDown: "Down", Fan: "Fan", X: "X" },
+      // The app's own AC and fan marks (user, 2026-11-28).
+      "@/components/climate-icons": { AcIcon: "AcIcon", FanIcon: "FanIcon" },
       "@/components/animated-pressable": { AnimatedPressable: "Button" },
       "@/components/field-error": { FieldError: "FieldError" },
       "@/features/owner/owner-ui": { RequiredMark: "RequiredMark", formatMoneyPaise: String, humanizeToken: String },

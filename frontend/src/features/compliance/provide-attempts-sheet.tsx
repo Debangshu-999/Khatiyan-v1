@@ -170,9 +170,12 @@ function catalogueEntry(grant: VerificationGrant) {
   return VERIFICATION_SERVICES.find((service) => service.key === grant.serviceCode && service.available) ?? null;
 }
 
-/** Offered, not passed, and out of attempts: the only check that can be topped up. */
+/**
+ * Offered, not passed, and out of attempts: the only check that can be topped up.
+ * Never Aadhaar, which has no limit on tries (user, 2026-11-28).
+ */
 function toppable(grant: VerificationGrant) {
-  return catalogueEntry(grant) !== null && grant.status !== "VERIFIED" && grant.attemptsRemaining === 0;
+  return grant.limitedTries && catalogueEntry(grant) !== null && grant.status !== "VERIFIED" && grant.attemptsRemaining === 0;
 }
 
 /** One check this tenant was given: where it stands, and whether it can be topped up now. */
@@ -198,7 +201,9 @@ function CheckRow({
   const status =
     grant.status === "VERIFIED"
       ? "Verified"
-      : grant.attemptsRemaining === 0
+      : grant.attemptsRemaining === null
+        ? "No limit on tries"
+        : grant.attemptsRemaining === 0
         ? "No attempts left"
         : `${grant.attemptsRemaining} ${grant.attemptsRemaining === 1 ? "attempt" : "attempts"} left`;
   const statusColor = grant.status === "VERIFIED" ? colors.jade : canPick ? colors.danger : colors.muted;

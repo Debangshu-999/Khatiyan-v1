@@ -61,8 +61,9 @@ function harness({ os = "android", insets = defaultInsets, segments = ["owner-ac
     "react-native-safe-area-context": { useSafeAreaInsets: () => currentInsets },
     "expo-router": { useSegments: () => segments },
     "@/components/app-background": { AppBackground: "AppBackground" },
-    "@/components/keyboard-intent": { focusedInput: () => null },
+    "@/components/keyboard-intent": { focusedInput: () => null, keyboardHeldByModal: () => false },
     "@/components/header-scroll-layout": layout,
+    "@/components/screen-scroll-reveal": { ScreenScrollRevealContext: { Provider: "RevealContext" } },
     "@/components/compact-screen-header": {
       COMPACT_SCREEN_HEADERS: false,
       CompactHeaderBar: "CompactHeaderBar",

@@ -155,6 +155,13 @@ public class BillingCycle extends BaseEntity {
     @Column(name = "late_fee_per_day_paise")
     private Long lateFeePerDayPaise;
 
+    /**
+     * An electricity bill (user, 2026-11-22): a one-off bill due 5 days after it
+     * is issued, overdue after that until paid, and never charged a late fee.
+     */
+    @Column(nullable = false)
+    private boolean utility;
+
     @Builder
     private BillingCycle(
             UUID tenancyId,
@@ -411,6 +418,44 @@ public class BillingCycle extends BaseEntity {
                 .build();
     }
 
+    /** Days a utility bill gives the tenant before it is overdue. */
+    public static final int UTILITY_DUE_DAYS = 5;
+
+    /**
+     * Creates an electricity bill: one-off, issued today, due in
+     * {@link #UTILITY_DUE_DAYS} days. Its period spans issue to due date; the
+     * consumption period it charges for is written on its line.
+     */
+    public static BillingCycle createUtility(
+            UUID tenancyId,
+            String referenceCode,
+            UUID tenantUserId,
+            String tenantNameSnapshot,
+            UUID propertyId,
+            UUID roomId,
+            TenancyBillingType billingType,
+            LocalDate issuedOn) {
+        BillingCycle bill = BillingCycle.builder()
+                .tenancyId(tenancyId)
+                .referenceCode(referenceCode)
+                .tenantUserId(tenantUserId)
+                .tenantNameSnapshot(tenantNameSnapshot)
+                .propertyId(propertyId)
+                .roomId(roomId)
+                .billingType(billingType)
+                .category(BillingCycleCategory.ONE_OFF)
+                .cycleNumber(null)
+                .periodStartDate(issuedOn)
+                .periodEndDate(issuedOn.plusDays(UTILITY_DUE_DAYS))
+                .rentDueDate(issuedOn.plusDays(UTILITY_DUE_DAYS))
+                .billingCollectionTiming(BillingCollectionTiming.CYCLE_START)
+                .rentGraceDays(0)
+                .build();
+        bill.utility = true;
+        bill.lateFeePerDayPaise = 0L;
+        return bill;
+    }
+
     /** Recalculates from the bill's charges and discount. A booking token already taken off it stays off. */
     public void recalculateTotals(
             long baseAmountPaise,
@@ -482,7 +527,8 @@ public class BillingCycle extends BaseEntity {
             return;
         }
 
-        if (today.isAfter(rentDueDate) && !today.isAfter(periodEndDate)) {
+        // A utility bill stays overdue until paid: it has no next period to roll into.
+        if (today.isAfter(rentDueDate) && (utility || !today.isAfter(periodEndDate))) {
             this.status = BillingCycleStatus.OVERDUE;
         }
     }

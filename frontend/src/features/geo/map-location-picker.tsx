@@ -141,10 +141,14 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
     [triggerReverse],
   );
 
-  // Resolve the starting point's address once.
+  // Resolve the starting point's address once. With no point to start from
+  // (a property being registered), find the phone's own location straight away
+  // instead of waiting for the button (user, 2026-11-27).
   useEffect(() => {
     if (start) {
       resolveAddress(start.latitude, start.longitude);
+    } else {
+      void useMyLocation({ quiet: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -184,12 +188,17 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
     });
   }
 
-  async function useMyLocation() {
+  /**
+   * Flies to the phone's location. `quiet` is the automatic try on opening: a
+   * refusal or a failure then says nothing, the map stays on India and the
+   * button is still there. Only a tap on the button reports one.
+   */
+  async function useMyLocation({ quiet = false }: { quiet?: boolean } = {}) {
     setLocating(true);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
-        opErrors.failFromServer("Location permission was denied.");
+        if (!quiet) opErrors.failFromServer("Location permission was denied.");
         return;
       }
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -199,7 +208,7 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
         duration: 600,
       });
     } catch {
-      opErrors.failFromServer("Could not read your current location.");
+      if (!quiet) opErrors.failFromServer("Could not read your current location.");
     } finally {
       setLocating(false);
     }
@@ -216,6 +225,10 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
   }
 
   const addressLine = useMemo(() => {
+    // While finding the phone, not the address of the map's centre (user, 2026-11-27).
+    if (locating) {
+      return "Locating…";
+    }
     if (resolvingAddress) {
       return "Resolving address…";
     }
@@ -226,7 +239,7 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
       return `${center.latitude.toFixed(5)}, ${center.longitude.toFixed(5)}`;
     }
     return "Move the map to drop the pin";
-  }, [address, center, resolvingAddress]);
+  }, [address, center, locating, resolvingAddress]);
 
   return (
     <View style={{ backgroundColor: colors.background, flex: 1 }}>
@@ -249,15 +262,22 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
           }
         />
         {home ? (
-          <Marker anchor="bottom" lngLat={[home.longitude, home.latitude]}>
+          // Pinned by the house circle's CENTRE, not the label's bottom (user, 2026-11-27):
+          // the marker's top sits on the point and moves up half the circle. Anchored at the
+          // bottom, the circle and its label floated ~40px above the property, which looks
+          // fine zoomed in and lands on the wrong street zoomed out.
+          <Marker anchor="top" lngLat={[home.longitude, home.latitude]} offset={[0, -HOME_PIN / 2]}>
             <View style={{ alignItems: "center", gap: 2 }}>
               <View
                 style={{
+                  alignItems: "center",
                   backgroundColor: colors.surface,
                   borderColor: colors.primary,
                   borderRadius: 999,
                   borderWidth: 2,
-                  padding: 6,
+                  height: HOME_PIN,
+                  justifyContent: "center",
+                  width: HOME_PIN,
                 }}
               >
                 <Home color={colors.primary} size={16} strokeWidth={2.4} />
@@ -287,7 +307,7 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
           <AnimatedPressable
             accessibilityLabel="Back"
             onPress={onClose}
-            style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 22, borderWidth: 1, height: 44, justifyContent: "center", width: 44 }}
+            style={{ alignItems: "center", backgroundColor: colors.surface, borderRadius: 22, height: 44, justifyContent: "center", width: 44 }}
           >
             <ArrowLeft color={colors.ink} size={20} strokeWidth={2.2} />
           </AnimatedPressable>
@@ -334,7 +354,8 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
       >
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[type.eyebrow, { color: colors.kicker }]}>{title ?? "Pin location"}</Text>
+            {/* Sentence case, not the eyebrow's capitals (user, 2026-11-27). */}
+            <Text style={[type.eyebrow, { color: colors.kicker, letterSpacing: 0, textTransform: "none" }]}>{title ?? "Pin location"}</Text>
             <FitText style={[type.caption, { color: colors.ink, fontWeight: "700" }]} numberOfLines={2}>
               {addressLine}
             </FitText>
@@ -355,6 +376,9 @@ function PickerMap({ home, initial, onClose, onPick, title }: MapLocationPickerP
     </View>
   );
 }
+
+/** The property's house circle on the map, a fixed size at every zoom. */
+const HOME_PIN = 32;
 
 function DevBuildRequiredScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();

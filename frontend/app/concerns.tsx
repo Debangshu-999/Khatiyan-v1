@@ -105,7 +105,7 @@ export default function ConcernsScreen() {
         </View>
 
         {/* A bold line, not a section header, as on the Request desk (user, 2026-11-11). */}
-        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>Open concerns</Text>
+        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20 }}>Open concerns</Text>
 
           {(currentQuery.isFetching && !currentQuery.data) || (historyQuery.isFetching && !historyQuery.data) ? (
             <SkeletonCard />

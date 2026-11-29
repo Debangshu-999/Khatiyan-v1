@@ -15,6 +15,11 @@ export type TabOption<T extends string> = {
    * having failed to load.
    */
   icon?: ComponentType<LucideProps>;
+  /**
+   * The icon's solid twin, shown while the tab is selected (user, 2026-11-21):
+   * filled when chosen, a line drawing when not.
+   */
+  selectedIcon?: ComponentType<LucideProps>;
   label: string;
   value: T;
   /** A small red dot on the icon: something in this tab needs the reader. */
@@ -73,7 +78,8 @@ export function TabSwitcher<T extends string>({
     >
       {options.map((option) => {
         const selected = option.value === active;
-        const Icon = option.icon;
+        // Filled while selected, the line drawing otherwise (user, 2026-11-21).
+        const Icon = selected && option.selectedIcon ? option.selectedIcon : option.icon;
 
         return (
           <AnimatedPressable
@@ -145,7 +151,7 @@ export function TabSwitcher<T extends string>({
               {option.label}
             </Text>
 
-            {option.dot && !Icon ? (
+            {option.dot && !option.icon ? (
               <View
                 accessibilityLabel="Needs attention"
                 style={{ backgroundColor: colors.danger, borderRadius: 999, height: 7, width: 7 }}

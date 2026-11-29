@@ -4,20 +4,22 @@ import { Text, View } from "react-native";
 import { EmptyState } from "@/components/empty-state";
 import { SheetShell } from "@/components/sheet-shell";
 import { FoodSubscribersSkeleton } from "@/components/skeletons";
-import { DAY_LABEL, FoodStatusChip, foodIcon } from "@/features/food/food-ui";
+import { DAY_LABEL, FoodProfileMark, FoodStatusChip, foodIcon } from "@/features/food/food-ui";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
-import type { FoodSubscriber } from "@/store/services/food-api";
+import type { FoodProfileCategory, FoodSubscriber } from "@/store/services/food-api";
 import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";
 
 /** Subscribers for one profile, opened from that profile's count. */
 export function FoodProfileSubscribersSheet({
+  category,
   loading,
   onClose,
   profileName,
   subscribers,
 }: {
+  category?: FoodProfileCategory | null;
   loading: boolean;
   onClose: () => void;
   profileName: string;
@@ -27,7 +29,15 @@ export function FoodProfileSubscribersSheet({
   const people = [...subscribers].sort((left, right) => left.tenantName.localeCompare(right.tenantName));
 
   return (
-    <SheetShell size="content" animated onClose={onClose} title={`${profileName} subscribers`}>
+    // "Meal subscribers" after the profile's mark (user, 2026-11-22); the profile is named in the mark's label.
+    <SheetShell
+      animated
+      // Close to the title: the row's gap less a little (user, 2026-11-22).
+      beforeTitle={<View accessibilityLabel={profileName} accessible><FoodProfileMark category={category} name={profileName} size={36} /></View>}
+      onClose={onClose}
+      size="content"
+      title="Meal subscribers"
+    >
       {loading ? <FoodSubscribersSkeleton rows={4} /> : null}
 
       {!loading && people.length === 0 ? (
@@ -72,7 +82,8 @@ export function FoodProfileSubscribersSheet({
                   </View>
                 ) : null}
               </View>
-              <FitText numberOfLines={1} style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>
+              {/* Level with the name, not the card's middle (user, 2026-11-22). */}
+              <FitText numberOfLines={1} style={{ alignSelf: "flex-start", color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 12.5, marginTop: 8 }}>
                 {person.roomNumber ? `Room ${person.roomNumber}` : "No room"}
               </FitText>
             </View>

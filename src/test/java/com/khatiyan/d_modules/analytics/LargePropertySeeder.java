@@ -61,6 +61,8 @@ public final class LargePropertySeeder {
 
     private final JdbcTemplate jdbc;
     private final Random random;
+    /** Who resolves concerns: the owner and two managers (concerns analytics, 2026-11-25). */
+    private UUID[] resolvers;
     private final LocalDate today;
     private int codes;
     // Phones and reference codes are unique across the database, so each seed
@@ -104,6 +106,9 @@ public final class LargePropertySeeder {
     private Seeded write(int bedCount, int years) {
         LocalDate registeredOn = today.minusYears(years);
         UUID ownerId = user("OWNER", "Speed Check Owner", null, null, registeredOn);
+        resolvers = new UUID[] { ownerId,
+                user("USER", "Speed Check Warden", null, null, registeredOn),
+                user("USER", "Speed Check Caretaker", null, null, registeredOn) };
         UUID propertyId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO property.properties (id, owner_id, name, address, city, pincode, type,
@@ -333,9 +338,21 @@ public final class LargePropertySeeder {
                     ? (random.nextInt(7) == 0 ? "RESOLVED" : "CLOSED")
                     : new String[] { "OPEN", "UNDER_REVIEW", "IN_PROGRESS", "RESOLVED" }[random.nextInt(4)];
             String category = CONCERN_CATEGORIES[random.nextInt(CONCERN_CATEGORIES.length)];
+            Timestamp raisedAt = at(raised, 9 + random.nextInt(10));
+            // The times the concerns dashboard reads (2026-11-25): picked up within
+            // hours, resolved within days, some escalated and a few reopened.
+            boolean worked = !"OPEN".equals(status);
+            boolean settled = "RESOLVED".equals(status) || "CLOSED".equals(status);
+            Timestamp assignedAt = worked ? later(raisedAt, 20 + random.nextInt(600)) : null;
+            Timestamp inProgressAt = "IN_PROGRESS".equals(status) || settled ? later(assignedAt, 30 + random.nextInt(240)) : null;
+            Timestamp resolvedAt = settled ? later(raisedAt, 60 + random.nextInt(5 * 24 * 60)) : null;
+            UUID resolvedBy = settled ? resolvers[random.nextInt(resolvers.length)] : null;
+            Timestamp reopenedAt = settled && random.nextInt(8) == 0 ? later(resolvedAt, 12 * 60) : null;
+            long waitedMinutes = ((resolvedAt != null ? resolvedAt.getTime() : System.currentTimeMillis()) - raisedAt.getTime()) / 60000;
+            Timestamp escalatedAt = waitedMinutes > 24 * 60 && random.nextInt(3) == 0 ? later(raisedAt, 24 * 60) : null;
             concerns.add(new Object[] { UUID.randomUUID(), propertyId, bed.roomId(), tenancyId, userId, category,
                     status, "Concern about " + category.toLowerCase(), "Raised by the speed check seed.",
-                    at(raised, 9 + random.nextInt(10)), code("CON") });
+                    raisedAt, code("CON"), assignedAt, inProgressAt, resolvedAt, resolvedBy, reopenedAt, escalatedAt });
             activity.add(event(propertyId, "CONCERN_RAISED", "Concern raised", at(raised, 10)));
         }
     }
@@ -423,8 +440,9 @@ public final class LargePropertySeeder {
                 """, payments);
         jdbc.batchUpdate("""
                 INSERT INTO concern.concerns (id, property_id, room_id, tenancy_id, raised_by_user_id, category, status,
-                    title, description, created_at, updated_at, reference_code)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?)
+                    title, description, created_at, updated_at, reference_code, assigned_at, in_progress_at,
+                    resolved_at, resolved_by_user_id, reopened_at, escalated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?)
                 """, concerns);
         jdbc.batchUpdate("""
                 INSERT INTO tenancy.tenancy_exit_requests (id, tenancy_id, tenant_user_id, property_id, room_id, type,
@@ -497,6 +515,12 @@ public final class LargePropertySeeder {
 
     private String code(String prefix) {
         return codePrefix + "-" + prefix + "-" + String.format("%06d", ++codes);
+    }
+
+    /** A moment some minutes after another, never past now. */
+    private static Timestamp later(Timestamp from, int minutes) {
+        long at = Math.min(from.getTime() + minutes * 60_000L, System.currentTimeMillis());
+        return new Timestamp(at);
     }
 
     private static LocalDate minOf(LocalDate first, LocalDate second) {

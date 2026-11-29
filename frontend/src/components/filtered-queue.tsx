@@ -6,6 +6,7 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { FILTER_CHIP_RADIUS } from "@/components/filter-bubbles";
 import { PickerOptionRow } from "@/components/picker-option-row";
 import { SectionHeading } from "@/components/section-heading";
+import { SheetShell } from "@/components/sheet-shell";
 import { useHardwareBack } from "@/components/use-hardware-back";
 import { useSoftShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
@@ -33,9 +34,15 @@ export function FilteredQueue<T extends string>({
   hideHeader = false,
   onChange,
   options,
+  sheetTitle,
   value,
 }: {
   blink?: boolean;
+  /**
+   * Opens the choices in a bottom sheet with this title instead of a list under
+   * the pill (user, 2026-11-22: Manage bookings, "Choose status").
+   */
+  sheetTitle?: string;
   /**
    * Leaves out the count and the filter pill, for a queue with nothing in it under
    * any filter (Manage Visits' Upcoming and Missed, user 2026-11-14): its empty state
@@ -67,7 +74,7 @@ export function FilteredQueue<T extends string>({
   useHardwareBack(closeOnBack, open);
 
   return (
-    <View style={{ gap: spacing.md, minHeight: open ? menuTop + menuHeight + spacing.sm : undefined }}>
+    <View style={{ gap: spacing.md, minHeight: open && !sheetTitle ? menuTop + menuHeight + spacing.sm : undefined }}>
       {hideHeader ? null : (
         <View
           onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
@@ -80,7 +87,21 @@ export function FilteredQueue<T extends string>({
         </View>
       )}
       {children}
-      {open ? (
+      {open && sheetTitle ? (
+        <SheetShell onClose={() => setOpen(false)} size="content" title={sheetTitle}>
+          {options.map((option) => (
+            <PickerOptionRow
+              key={option.value}
+              label={option.label}
+              onPress={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+              selected={option.value === value}
+            />
+          ))}
+        </SheetShell>
+      ) : open ? (
         <>
           {/* Clear, so a tap anywhere on the queue closes the list instead of
               opening the card under it. A sibling of the list, never its parent. */}
@@ -482,11 +503,15 @@ function FilterBubble({
       {Icon ? <Icon color={colors.ink} size={14} strokeWidth={2.3} /> : null}
       {/* Just enough of the choice, then … (user, 2026-11-13). */}
       <Text ellipsizeMode="tail" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: pill ? 12.5 : 13, maxWidth: pill ? PILL_CHOICE_MAX_WIDTH : 84 }}>{pill ? pillChoice(label) : label}</Text>
-      {open ? (
-        <ChevronUp color={colors.inkSoft} size={16} strokeWidth={2.4} />
-      ) : (
-        <ChevronDown color={colors.inkSoft} size={16} strokeWidth={2.4} />
-      )}
+      {/* In a positioned View (user, 2026-11-22): on the web a sticky row painted over the bare
+          Svg, and the chevron vanished on scrolling down. */}
+      <View style={{ position: "relative" }}>
+        {open ? (
+          <ChevronUp color={colors.inkSoft} size={16} strokeWidth={2.4} />
+        ) : (
+          <ChevronDown color={colors.inkSoft} size={16} strokeWidth={2.4} />
+        )}
+      </View>
     </AnimatedPressable>
   );
 }

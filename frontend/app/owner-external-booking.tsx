@@ -34,6 +34,7 @@ import {
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
 
 const GENDERS: SelectOption<CreateExternalBooking["gender"]>[] = [
   { label: "Female", value: "FEMALE" },
@@ -137,6 +138,7 @@ export default function OwnerExternalBookingScreen() {
     const tokenPaise = options.tokenRequired ? rupeesToPaise(tokenText) : null;
     const errors: Partial<Record<Field, string>> = {};
     if (!name.trim()) errors.name = "Enter their name.";
+    else if (englishNameError(name)) errors.name = englishNameError(name)!;
     if (phone.replace(/\D/g, "").length < 10) errors.phone = "Enter a 10-digit phone number.";
     if (!gender) errors.gender = "Choose their gender.";
     if (!dateOfBirth) errors.dateOfBirth = "Enter their date of birth.";
@@ -193,7 +195,7 @@ export default function OwnerExternalBookingScreen() {
             <Card>
               <View style={{ gap: spacing.md }}>
                 <FormSectionTitle title="Tenant details" />
-                <FormInput error={form.errors.name} label="Name" onChangeText={change("name", setName)} placeholder="Their full name" required value={name} />
+                <FormInput error={form.errors.name} label="Name" onChangeText={change("name", (next: string) => setName(keepEnglishNameLetters(next)))} placeholder="Their full name" required value={name} />
                 <PhoneField error={form.errors.phone} label="Phone" onChangeText={change("phone", setPhone)} value={phone} />
                 <SelectField error={form.errors.gender} label="Gender" onChange={change("gender", setGender)} options={GENDERS} value={gender} />
                 <BookingDateField error={form.errors.dateOfBirth} label="Date of birth" maximum={adultBornBy()} minimum="1940-01-01" onChange={change("dateOfBirth", setDateOfBirth)} value={dateOfBirth} />

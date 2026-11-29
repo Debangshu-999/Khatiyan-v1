@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.modulith.events.ApplicationModuleListener;
 
 import com.khatiyan.d_modules.concerns.event.ConcernAssignedEvent;
+import com.khatiyan.d_modules.concerns.event.ConcernEscalationReminderEvent;
 import com.khatiyan.d_modules.concerns.event.ConcernRaisedEvent;
 import com.khatiyan.d_modules.concerns.event.ConcernReopenedEvent;
 import com.khatiyan.d_modules.concerns.event.ConcernResolvedEvent;
@@ -174,6 +175,38 @@ public class ConcernNotificationEventListener {
                 NotificationCategory.CONCERN,
                 NotificationPriority.HIGH,
                 NotificationSubtype.CONCERN_REOPENED,
+                event.concernId(),
+                data,
+                NotificationDeliveryMode.IN_APP_AND_PUSH);
+    }
+
+    /**
+     * The person working on an escalated concern and the owner, three times a
+     * day until it is resolved (user, 2026-11-27).
+     */
+    @ApplicationModuleListener
+    public void onConcernEscalationReminder(ConcernEscalationReminderEvent event) {
+        PropertyResponse property = propertyModule.getActiveProperty(event.propertyId());
+        Map<String, String> data = baseConcernData(event.concernId(), property, event.title());
+        data.put("escalationLevel", event.level().name());
+        data.put("escalationLabel", event.level().displayName());
+        if (event.assignedToUserId() != null) {
+            data.put("assignedToUserId", event.assignedToUserId().toString());
+        }
+
+        List<UUID> recipients = new ArrayList<>();
+        if (event.assignedToUserId() != null) {
+            recipients.add(event.assignedToUserId());
+        }
+        recipients.add(property.ownerId());
+
+        notificationModule.notifyUsers(
+                recipients.stream().distinct().toList(),
+                event.level().displayName() + " concern still in progress",
+                "Resolve it or post a status note: " + event.title(),
+                NotificationCategory.CONCERN,
+                NotificationPriority.HIGH,
+                NotificationSubtype.CONCERN_ESCALATION_REMINDER,
                 event.concernId(),
                 data,
                 NotificationDeliveryMode.IN_APP_AND_PUSH);

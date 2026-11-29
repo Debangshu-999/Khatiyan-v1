@@ -141,6 +141,7 @@ export function FoodProfilesTab({
         <FoodProfileSubscribersSheet
           loading={subscribersLoading}
           onClose={() => setViewingSubscribers(null)}
+          category={viewingSubscribers.profile.category}
           profileName={viewingSubscribers.profile.name}
           subscribers={subscribers.filter((person) => person.profileId === viewingSubscribers.profile.id)}
         />
@@ -217,15 +218,16 @@ function ProfileCard({
         <MaterialCommunityIcons color={colors.primary} name="chevron-right" size={17} />
       </AnimatedPressable>
 
+      {/* Edit first, the weekly menu second in the purple gradient (user, 2026-11-22). */}
       <View style={{ flexDirection: "row", gap: spacing.xs }}>
+        {!readOnly ? <ActionButton compact icon={foodIcon("pencil-outline")} label="Edit" onPress={onEdit} variant="secondary" /> : null}
         <ActionButton
           compact
           icon={foodIcon("calendar-edit")}
           label={readOnly ? "View menu" : "Weekly menu"}
           onPress={onOpenMenu}
-          variant="secondary"
+          variant="gradient"
         />
-        {!readOnly ? <ActionButton compact icon={foodIcon("pencil-outline")} label="Edit" onPress={onEdit} variant="secondary" /> : null}
       </View>
       {!readOnly ? <ActionButton compact icon={foodIcon("archive-arrow-down-outline")} label="Retire profile" onPress={onRetire} variant="dangerQuiet" /> : null}
     </View>
@@ -297,6 +299,8 @@ function FoodProfileSheet({
           />
         </View>
       }
+      // Editing, the profile's mark before the title, following the category as it is changed (user, 2026-11-22).
+      beforeTitle={profile ? <FoodProfileMark category={category} name={profile.name} size={36} /> : undefined}
       onClose={onClose}
       size="content"
       title={profile ? "Edit food profile" : "Create food profile"}

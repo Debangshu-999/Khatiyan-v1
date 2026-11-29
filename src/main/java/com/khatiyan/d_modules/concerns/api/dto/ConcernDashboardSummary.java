@@ -16,6 +16,8 @@ public record ConcernDashboardSummary(
     long reopened,
     long resolvedThisWeek,
     long raisedToday,
-    long unattended24h
+    long unattended24h,
+    /** Escalated and in progress: taken up, still not resolved (2026-11-27). */
+    long stalledEscalated
 ) {
 }

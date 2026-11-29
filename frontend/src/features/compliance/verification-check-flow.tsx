@@ -4,7 +4,7 @@ import { Text } from "react-native";
 import { AlertModal } from "@/components/alert-modal";
 import { Card } from "@/components/card";
 import { ActionButton, FormInput } from "@/features/owner/owner-ui";
-import { AadhaarAppCheckFlow } from "@/features/compliance/aadhaar-app-check-flow";
+import { AadhaarFileCheckFlow } from "@/features/compliance/aadhaar-file-check-flow";
 import {
   CheckHeader,
   CheckResult,
@@ -24,15 +24,17 @@ import { useTheme } from "@/theme/use-theme";
 /**
  * One identity check, start to finish, in the card that opened it.
  *
- * <p>The Aadhaar App check is the one owners order now (2026-09-27). The OTP
- * check below stays for grants ordered before it, which still run.
+ * <p>An Aadhaar check is done with the tenant's own e-Aadhaar PDF or a photo of
+ * the card (2026-11-28), checked on our backend against UIDAI's signature. The
+ * Aadhaar App route it replaces is kept in aadhaar-app-check-flow.tsx for if a
+ * provider comes back. The OTP check below stays for grants ordered before it.
  */
 export function VerificationCheckFlow(props: {
   grant: VerificationGrant;
   onClose: () => void;
   onVerified: () => void;
 }) {
-  return props.grant.serviceCode === "AADHAAR" ? <AadhaarAppCheckFlow {...props} /> : <OtpCheckFlow {...props} />;
+  return props.grant.serviceCode === "AADHAAR" ? <AadhaarFileCheckFlow {...props} /> : <OtpCheckFlow {...props} />;
 }
 
 /**

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -86,12 +87,17 @@ class RollCallServiceManagementTest {
     @BeforeEach
     void setUp() {
         service = new RollCallService(settings, wifi, marks, tenancies, stayOuts, propertyModule, access, authModule, CLOCK);
-        setting = RollCallSetting.offFor(PROPERTY);
-        setting.update(true, true, 21 * 60, 60);
-        when(settings.findById(PROPERTY)).thenReturn(Optional.of(setting));
+        configure(true, true, 21 * 60, 60);
         when(settings.saveAndFlush(any(RollCallSetting.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(propertyModule.getActiveProperty(PROPERTY)).thenReturn(property());
         when(marks.save(any(RollCallMark.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    /** A property set up this way from the start (a fresh setting, so the window runs at once). */
+    private void configure(boolean enabled, boolean autoCheckIn, Integer startMinute, Integer endMinute) {
+        setting = RollCallSetting.offFor(PROPERTY);
+        setting.update(enabled, autoCheckIn, startMinute, endMinute, LocalDateTime.of(2026, 11, 15, 12, 0));
+        when(settings.findById(PROPERTY)).thenReturn(Optional.of(setting));
     }
 
     @Test
@@ -153,6 +159,21 @@ class RollCallServiceManagementTest {
         verify(marks).delete(existing);
     }
 
+    /** A night that has passed is the record (user, 2026-11-23): only tonight's marks change. */
+    @Test
+    void aPastNightCannotBeChanged() {
+        Tenancy tenancy = stay();
+        when(tenancies.findById(tenancy.getId())).thenReturn(Optional.of(tenancy));
+
+        assertThatThrownBy(() -> service.setMark(OWNER, PROPERTY, tenancy.getId(), new SetRollCallMarkRequest(NIGHT.minusDays(1), RollCallStatus.PRESENT)))
+                .isInstanceOf(com.khatiyan.c_shared.exception.ValidationException.class)
+                .hasMessage("A past night's attendance can't be changed.");
+        assertThatThrownBy(() -> service.setMark(OWNER, PROPERTY, tenancy.getId(), new SetRollCallMarkRequest(NIGHT.minusDays(1), null)))
+                .isInstanceOf(com.khatiyan.c_shared.exception.ValidationException.class);
+        verify(marks, never()).save(any());
+        verify(marks, never()).delete(any());
+    }
+
     @Test
     void aMarkForATenancyElsewhereIsRefused() {
         Tenancy elsewhere = Tenancy.start(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), OWNER, 800000, 100000, LocalDate.of(2026, 8, 1));
@@ -200,6 +221,17 @@ class RollCallServiceManagementTest {
         when(wifi.findById(router.getId())).thenReturn(Optional.of(router));
         service.removeWifi(OWNER, PROPERTY, router.getId());
         verify(wifi).delete(router);
+    }
+
+    @Test
+    void removingAWifiThatIsAlreadyGoneIsNotAnError() {
+        // A second tap, or another manager removed it first (user, 2026-11-22): it was shown
+        // as "RollCallWifi with id ... not found". Gone is what the owner asked for.
+        UUID gone = UUID.randomUUID();
+        when(wifi.findById(gone)).thenReturn(Optional.empty());
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.removeWifi(OWNER, PROPERTY, gone)).doesNotThrowAnyException();
+        verify(wifi, org.mockito.Mockito.never()).delete(org.mockito.ArgumentMatchers.any(RollCallWifi.class));
     }
 
     @Test

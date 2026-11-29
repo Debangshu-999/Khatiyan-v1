@@ -1,25 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { FloatingAction, FloatingActions } from "@/features/chat/floating-actions";
 import { EmptyChats } from "@/components/empty-art";
 import { Image, ScrollView, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BellRing, MessageCircle, MessageCirclePlus, UsersRound, type LucideProps } from "lucide-react-native";
-import OwnerNudgesScreen from "../owner-nudges";
-import NudgesScreen from "../nudges";
-
-/**
- * Clearance for the floating button: the tab bar's own height plus whatever
- * gesture inset sits under it, plus a little air.
- */
-const TAB_BAR_HEIGHT_PX = 60;
+import { MessageCircle, MessageCirclePlus, UsersRound } from "lucide-react-native";
 
 import { LoadFailed, loadFailure } from "@/components/load-failed";
 import { threadRoute } from "@/features/chat/thread-route";
-import { AnimatedPressable } from "@/components/animated-pressable";
 import { SectionPill } from "@/components/section-pill";
 import { EmptyState } from "@/components/empty-state";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { ChatThreadListSkeleton } from "@/components/skeletons";
+import { ListLoading } from "@/components/ring-spinner";
 import { useToast } from "@/components/toast";
 import { useAvailableAccounts } from "@/features/account/accounts";
 import { ChatAccessListSheet } from "@/features/chat/chat-access-list-sheet";
@@ -30,11 +21,9 @@ import { arrivalSide, useSectionSwipe } from "@/features/chat/use-section-swipe"
 import { SlideInView } from "@/components/slide-in-view";
 import { useDeleteThreadSelection } from "@/features/chat/use-delete-thread-selection";
 import { errorMessage } from "@/features/forms/server-error";
-import { NudgeSheet } from "@/features/nudge/nudge-sheet";
 import { usePropertyPermissions } from "@/features/owner/use-property-permissions";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
-import { api } from "@/store/api";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppSelector } from "@/store/hooks";
 import {
   CHAT_LIVE_OPTIONS,
   THREAD_LIST_POLL_MS,
@@ -69,8 +58,8 @@ function NoChatsArtwork() {
 }
 
 // BOOKINGS: chats about bookings made in the app (user, 2026-10-27).
-type Section = "TENANTS" | "MINE" | "ENQUIRIES" | "BOOKINGS" | "NUDGES";
-type PersonalSection = "MINE" | "ENQUIRIES" | "BOOKINGS" | "NUDGES";
+type Section = "TENANTS" | "MINE" | "ENQUIRIES" | "BOOKINGS";
+type PersonalSection = "MINE" | "ENQUIRIES" | "BOOKINGS";
 
 /**
  * Conversations.
@@ -109,8 +98,6 @@ function ManagementChats() {
   const [section, setSection] = useState<Section>("MINE");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [accessListOpen, setAccessListOpen] = useState(false);
-  const [nudgeSheetOpen, setNudgeSheetOpen] = useState(false);
-  const dispatch = useAppDispatch();
 
   const isOwner = useAppSelector((state) => state.account.activeAccount) === "owner";
   const permissions = usePropertyPermissions(propertyId);
@@ -144,8 +131,8 @@ function ManagementChats() {
   // Sections swipe as well as tap (user, 2026-10-02); either way the new one
   // slides in from the side it lies on.
   const sectionOrder: Section[] = canSeeTenants
-    ? ["MINE", "TENANTS", "ENQUIRIES", "BOOKINGS", "NUDGES"]
-    : ["MINE", "ENQUIRIES", "BOOKINGS", "NUDGES"];
+    ? ["MINE", "TENANTS", "ENQUIRIES", "BOOKINGS"]
+    : ["MINE", "ENQUIRIES", "BOOKINGS"];
   const [arrivedFrom, setArrivedFrom] = useState<"left" | "right" | "none">("none");
   function goToSection(next: Section, from: "left" | "right" = arrivalSide(sectionOrder, section, next)) {
     if (next === section) return;
@@ -258,15 +245,19 @@ function ManagementChats() {
       // nothing on the one screen where people reach for it most.
       contentContainerStyle={{ flexGrow: 1 }}
       onRefresh={async () => {
-        // The sent nudges are fetched by the embedded section, not here, so
-        // they are refreshed by their tag.
-        dispatch(api.util.invalidateTags(["Nudge"]));
         await Promise.all([tenants.refetch(), mine.refetch(), enquiries.refetch(), bookings.refetch()]);
       }}
       safeAreaEdges={["top", "bottom"]}
       surface={colors.chatSurface}
     >
-      <ScreenHeader title="Chats" />
+      {/* Nudges is a screen of its own, named beside the title (user, 2026-11-21). */}
+      <ScreenHeader
+        title="Chats"
+        titleSwitch={[
+          { label: "Chats", selected: true },
+          { label: "Nudges", onPress: () => router.push("/owner-nudges"), selected: false },
+        ]}
+      />
 
       {/* Pills rather than tabs: Enquiries is empty until that module is wired,
           and an empty TAB reads as something failing to load where an
@@ -305,14 +296,12 @@ function ManagementChats() {
           onPress={() => goToSection("BOOKINGS")}
           selected={section === "BOOKINGS"}
         />
-        <SectionPill count={0} label="Nudges" onPress={() => goToSection("NUDGES")} selected={section === "NUDGES"} />
       </ScrollView>
 
       <SlideInView from={arrivedFrom} key={section}>
-      {section === "NUDGES" ? <OwnerNudgesScreen embedded /> : null}
-      {section !== "NUDGES" && active.isLoading ? <ChatThreadListSkeleton /> : null}
+      {active.isLoading ? <ListLoading /> : null}
 
-      {section !== "NUDGES" && !active.isLoading && threads.length === 0 ? (
+      {!active.isLoading && threads.length === 0 ? (
         <CentredEmpty>
           <EmptyState
             compact
@@ -323,7 +312,7 @@ function ManagementChats() {
         </CentredEmpty>
       ) : null}
 
-      {section !== "NUDGES" && threads.length > 0 ? (
+      {threads.length > 0 ? (
         <View
           style={{
             backgroundColor: colors.surface,
@@ -341,7 +330,7 @@ function ManagementChats() {
                   selection.selectedId ? selection.clear() : void openThread(thread)
                 }
                 onDelete={selection.ask}
-                selected={selection.selectedId === thread.id}
+                selected={Boolean(thread.id) && selection.selectedId === thread.id}
                 subtitle={thread.origin === "BOOKING" ? "Booking" : undefined}
                 thread={thread}
               />
@@ -357,17 +346,7 @@ function ManagementChats() {
           to the bottom of should not scroll its own "start something new" away.
           Sits outside ScreenScrollView so the tab bar does not cover it. */}
       <FloatingActions>
-        {/* The Nudges section lists what was sent. Sending starts here, on a
-            sheet: the tenants first, then the message for the one picked. */}
-        {section === "NUDGES" ? (
-          <FloatingAction
-            accessibilityLabel="Nudge a tenant"
-            icon={BellRing}
-            label="Nudge"
-            onPress={() => setNudgeSheetOpen(true)}
-          />
-        ) : null}
-        {section !== "ENQUIRIES" && section !== "BOOKINGS" && section !== "NUDGES" ? (
+        {section !== "ENQUIRIES" && section !== "BOOKINGS" ? (
           <FloatingAction
             accessibilityLabel="Start a new chat"
             icon={MessageCirclePlus}
@@ -389,9 +368,7 @@ function ManagementChats() {
         ) : null}
       </FloatingActions>
 
-      {nudgeSheetOpen && propertyId ? (
-        <NudgeSheet onClose={() => setNudgeSheetOpen(false)} propertyId={propertyId} />
-      ) : null}
+
 
       {/* Two pickers, because the sections open two different KINDS of thread.
           Tenants opens the shared team desk; My chats opens a private
@@ -435,86 +412,6 @@ function ManagementChats() {
  */
 function CentredEmpty({ children }: { children: ReactNode }) {
   return <View style={{ flex: 1, justifyContent: "center" }}>{children}</View>;
-}
-
-/**
- * The floating actions, stacked at the bottom right.
- *
- * <p>
- * One container anchored to the bottom rather than a bottom offset per button:
- * the stack grows upward from a single point, so the last child always sits in
- * the same place and adding one can never leave two buttons overlapping.
- *
- * <p>
- * `box-none` so the space between and around the pills stays scrollable. An
- * absolute layer over the list would otherwise swallow every touch in the
- * bottom corner of the screen.
- */
-function FloatingActions({ children }: { children: ReactNode }) {
-  const insets = useSafeAreaInsets();
-
-  return (
-    <View
-      pointerEvents="box-none"
-      style={{
-        alignItems: "flex-end",
-        // Clear of the tab bar by more than a hair, so the two do not read
-        // as one stacked control.
-        bottom: TAB_BAR_HEIGHT_PX + insets.bottom + spacing.lg,
-        gap: spacing.sm,
-        position: "absolute",
-        right: spacing.md,
-      }}
-    >
-      {children}
-    </View>
-  );
-}
-
-/**
- * One floating pill.
- *
- * <p>Labelled rather than a bare icon: this screen has three sections and two
- * actions, and a naked glyph in the corner would be asking the reader to guess
- * which one it is.
- */
-function FloatingAction({
-  accessibilityLabel,
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  accessibilityLabel: string;
-  icon: (props: LucideProps) => ReactNode;
-  label: string;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-
-  return (
-    <AnimatedPressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        alignItems: "center",
-        backgroundColor: colors.ink,
-        borderRadius: 999,
-        elevation: 4,
-        flexDirection: "row",
-        gap: 6,
-        paddingHorizontal: spacing.md,
-        paddingVertical: 11,
-        shadowColor: "#000",
-        shadowOffset: { height: 2, width: 0 },
-        shadowOpacity: 0.16,
-        shadowRadius: 8,
-      }}
-    >
-      <Icon color={colors.surface} size={18} strokeWidth={2.3} />
-      <Text style={{ color: colors.surface, fontSize: 13, fontWeight: "700" }}>{label}</Text>
-    </AnimatedPressable>
-  );
 }
 
 function emptyTitle(section: Section) {
@@ -565,14 +462,26 @@ function PersonalChats() {
   const [openDirectThread] = useOpenDirectThreadMutation();
 
   const threads = useMemo(() => threadsQuery.data ?? [], [threadsQuery.data]);
-  const teamThread = threads.find((thread) => thread.kind === "TEAM") ?? null;
+  // The current stay's conversation (bug, 2026-11-27): a tenant who left and came
+  // back has the old stay's closed thread too, and picking the first TEAM thread
+  // pinned that one, so the property read as closed. Each stay has its own thread.
+  const teamThread = tenancy
+    ? threads.find((thread) => thread.kind === "TEAM" && thread.originId === tenancy.id) ?? null
+    : threads.find((thread) => thread.kind === "TEAM") ?? null;
+  // Earlier stays' conversations stay readable, with the personal ones. But a
+  // tenant back at the same property sees ONE Property management chat (user,
+  // 2026-11-28): that property's earlier-stay chat is not listed.
+  const pastTeamThreads = threads.filter(
+    (thread) => thread.kind === "TEAM" && thread !== teamThread && (!tenancy || thread.propertyId !== tenancy.propertyId),
+  );
   // The same split management has: a person's own conversations, and the
   // enquiries a property answered. One list mixed both, so the chat with the
   // place someone lives sat among conversations about places they only asked
   // about.
-  const personal = threads.filter(
-    (thread) => thread.kind !== "TEAM" && thread.origin !== "ENQUIRY" && thread.origin !== "BOOKING",
-  );
+  const personal = [
+    ...threads.filter((thread) => thread.kind !== "TEAM" && thread.origin !== "ENQUIRY" && thread.origin !== "BOOKING"),
+    ...pastTeamThreads,
+  ];
   const enquiries = threads.filter((thread) => thread.origin === "ENQUIRY");
   // Chats about the person's own bookings (user, 2026-10-27).
   const bookingChats = threads.filter((thread) => thread.origin === "BOOKING");
@@ -663,7 +572,7 @@ function PersonalChats() {
         ? "ENQUIRIES"
         : "BOOKINGS");
   const others = section === "MINE" ? personal : section === "BOOKINGS" ? bookingChats : enquiries;
-  const personalOrder: PersonalSection[] = ["MINE", "ENQUIRIES", "BOOKINGS", "NUDGES"];
+  const personalOrder: PersonalSection[] = ["MINE", "ENQUIRIES", "BOOKINGS"];
   const [personalArrivedFrom, setPersonalArrivedFrom] = useState<"left" | "right" | "none">("none");
   function goToPersonal(next: PersonalSection, from: "left" | "right" = arrivalSide(personalOrder, section, next)) {
     if (next === section) return;
@@ -672,7 +581,7 @@ function PersonalChats() {
   }
   const personalSwipe = useSectionSwipe(personalOrder, section, goToPersonal);
   const showPinned = section === "MINE" ? pinned : null;
-  const sectionEmpty = section !== "NUDGES" && !showPinned && others.length === 0 && !threadsQuery.isLoading;
+  const sectionEmpty = !showPinned && others.length === 0 && !threadsQuery.isLoading;
 
   const loadFailed = loadFailure(threadsQuery);
   if (loadFailed) {
@@ -689,7 +598,14 @@ function PersonalChats() {
       safeAreaEdges={["top", "bottom"]}
       surface={colors.chatSurface}
     >
-      <ScreenHeader title="Chats" />
+      {/* Nudges is a screen of its own, named beside the title, with its unread count (user, 2026-11-21). */}
+      <ScreenHeader
+        title="Chats"
+        titleSwitch={[
+          { label: "Chats", selected: true },
+          { count: nudgeUnread.data ?? 0, label: "Nudges", onPress: () => router.push("/nudges"), selected: false },
+        ]}
+      />
 
       {/* One row that slides sideways, never a second line, kept inside the screen's side
           padding so it never touches the edge (user, 2026-10-28). */}
@@ -717,17 +633,10 @@ function PersonalChats() {
           onPress={() => goToPersonal("BOOKINGS")}
           selected={section === "BOOKINGS"}
         />
-        <SectionPill
-          count={nudgeUnread.data ?? 0}
-          label="Nudges"
-          onPress={() => goToPersonal("NUDGES")}
-          selected={section === "NUDGES"}
-        />
       </ScrollView>
 
       <SlideInView from={personalArrivedFrom} key={section}>
-      {section === "NUDGES" ? <NudgesScreen embedded /> : null}
-      {section !== "NUDGES" && threadsQuery.isLoading ? <ChatThreadListSkeleton /> : null}
+      {threadsQuery.isLoading ? <ListLoading /> : null}
 
       {sectionEmpty ? (
         <CentredEmpty>
@@ -746,7 +655,9 @@ function PersonalChats() {
         </CentredEmpty>
       ) : null}
 
-      {section !== "NUDGES" && (showPinned || others.length > 0) ? (
+      {/* Only once the list has loaded: the property row comes from the stay and
+          used to sit under the skeleton (user, 2026-11-15). */}
+      {!threadsQuery.isLoading && (showPinned || others.length > 0) ? (
         <View
           style={{
             backgroundColor: colors.surface,
@@ -760,10 +671,9 @@ function PersonalChats() {
         >
           {showPinned ? (
             <ThreadRow
-              onLongPress={showPinned.id ? () => selection.select(showPinned.id!) : undefined}
+              // The property team chat cannot be deleted (user, 2026-11-15): no hold, no bin.
+              featured
               onPress={() => (selection.selectedId ? selection.clear() : void openPinned())}
-              onDelete={selection.ask}
-                selected={selection.selectedId === showPinned.id}
               thread={showPinned}
             />
           ) : null}
@@ -787,7 +697,7 @@ function PersonalChats() {
                 }
               }}
               onDelete={selection.ask}
-                selected={selection.selectedId === thread.id}
+                selected={Boolean(thread.id) && selection.selectedId === thread.id}
               subtitle={thread.origin === "ENQUIRY" ? "Enquiry" : thread.origin === "BOOKING" ? "Booking" : null}
               thread={thread}
             />

@@ -65,4 +65,21 @@ public class AuthAnalytics {
         });
         return new ProfileCounts(gender, ages);
     }
+
+    /**
+     * Full names for a set of users (the concerns card's staff list, #40). Names
+     * people chose, so the app shows them as typed. An unknown id is absent.
+     */
+    public Map<UUID, String> fullNames(Collection<UUID> userIds) {
+        Map<UUID, String> names = new LinkedHashMap<>();
+        if (userIds.isEmpty()) {
+            return names;
+        }
+        jdbc.query("SELECT id, full_name FROM auth.users WHERE id IN (:ids)",
+                new MapSqlParameterSource().addValue("ids", userIds),
+                rs -> {
+                    names.put(rs.getObject("id", UUID.class), rs.getString("full_name"));
+                });
+        return names;
+    }
 }

@@ -74,6 +74,8 @@ function harness(settings = {}) {
     "expo-router": { useLocalSearchParams: () => ({ enquiryId: "enquiry-1", requestId: "request-1", ...settings.params }) },
     // Any icon, by its own name, so a screen can take a new one without this list growing.
     "lucide-react-native": new Proxy({}, { get: (_, name) => name, has: () => true }),
+    // The app's own AC and fan marks (user, 2026-11-28).
+    "@/components/climate-icons": { AcIcon: "AcIcon", FanIcon: "FanIcon" },
     "@/features/booking/booking-ui": ui, "@/features/booking/booking-request-form": form,
     "@/features/booking/booking-date-field": { BookingDateField: "BookingDateField" },
     "@/features/property/property-control-icons": { BookingsIcon: "BookingsIcon" },

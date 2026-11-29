@@ -3,6 +3,7 @@ import { Dimensions, Pressable, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import Svg, { Circle, Path } from "react-native-svg";
 
+import { leaveAllSurfaces } from "@/components/leave-on-stale";
 import { errorMessage } from "@/features/forms/server-error";
 import { api } from "@/store/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -232,7 +233,15 @@ export function AppFailureOverlay() {
     return () => clearInterval(timer);
   }, [checkServer, unreachable]);
 
-  if (!unreachable && !screenReload) {
+  const showing = unreachable || Boolean(screenReload);
+  // Any sheet, dialog or popover open behind this closes with it (user,
+  // 2026-11-29): reopened fresh once the page is back, rather than sitting
+  // there stale under the cover.
+  useEffect(() => {
+    if (showing) leaveAllSurfaces();
+  }, [showing]);
+
+  if (!showing) {
     return null;
   }
   return (

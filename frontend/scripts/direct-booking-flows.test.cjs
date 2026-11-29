@@ -30,7 +30,7 @@ function harness({ loading = false, refusal = false, granted = false } = {}) {
     "react": { useState(initial) { const index = cursor++; if (!(index in state)) state[index] = initial; return [state[index], (next) => { state[index] = typeof next === "function" ? next(state[index]) : next; }]; } },
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "react-native": { ActivityIndicator: "ActivityIndicator", Image: "Image", Text: "Text", View: "View" },
-    "../../../../assets/images/workspace/manage_visits.png": "vms-tool.png",
+    "@/features/discovery/components/profile-action-art": { VisitArt: "VisitArt" },
     "@/components/alert-modal": { AlertModal: "AlertModal" },
     "@/components/sheet-shell": { SheetShell: "SheetShell" },
     "@/components/modal-title": { ModalTitle: "Text" },
@@ -51,17 +51,14 @@ function harness({ loading = false, refusal = false, granted = false } = {}) {
   return { exported, writes, routes, props, get closed() { return closed; }, render() { cursor = 0; return exported.BookAStayFlow(props); }, renderVisit() { cursor = 0; return exported.DirectVisitFlow(props); } };
 }
 
-test("Visit first centers the Home VMS artwork, title and copy with no duplicate shell title", () => {
+test("Visit first centers the Book a visit vector, title and copy with no duplicate shell title (2026-11-27)", () => {
   const h = harness();
   const tree = h.render();
   assert.equal(tree.type, "SheetShell");
   assert.equal(tree.props.title, "");
-  const icon = one(tree, "Image");
-  assert.equal(icon.props.source, "vms-tool.png");
-  assert.equal(icon.props.resizeMode, "contain");
-  assert.equal(icon.props.style.height, 72);
-  assert.equal(icon.props.style.width, 72);
-  assert.equal(icon.props.style.tintColor, undefined);
+  // The Book a visit tile's vector, not the photo-style artwork (user, 2026-11-27).
+  const icon = one(tree, "VisitArt");
+  assert.equal(icon.props.size, 72);
   const stack = nodes(tree, "View").find((node) => Array.isArray(node.props.children) && node.props.children[0] === icon);
   assert.ok(stack);
   assert.equal(stack.props.style.alignItems, "center");

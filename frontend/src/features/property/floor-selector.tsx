@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ChevronDown } from "lucide-react-native";
 
-import { PropertyArtwork } from "@/components/artwork-icon";
+import { FloorsArt } from "@/components/control-art";
 import { FitText } from "@/components/fit-text";
 import { PickerOptionRow } from "@/components/picker-option-row";
 import { SheetShell } from "@/components/sheet-shell";
@@ -56,7 +56,8 @@ export function FloorSelector({ active, floors, onSelect }: { active: string | n
       >
         {/* Unboxed and full size, as on the Home property picker. A ringed
             glyph drew a circle around a mark that is already two shapes. */}
-        <PropertyArtwork size={34} />
+        {/* A building, one floor lit (user, 2026-11-15), not the property picture. */}
+        <FloorsArt size={38} />
 
         <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
           <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 19 }}>

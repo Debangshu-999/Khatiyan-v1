@@ -37,6 +37,7 @@ import com.khatiyan.d_modules.chat.model.ChatThread;
 import com.khatiyan.d_modules.chat.model.ChatThreadKind;
 import com.khatiyan.d_modules.chat.model.ChatThreadMember;
 import com.khatiyan.d_modules.chat.model.ChatThreadOrigin;
+import com.khatiyan.d_modules.chat.model.ChatThreadStatus;
 import com.khatiyan.d_modules.chat.repository.ChatMessageRepository;
 import com.khatiyan.d_modules.chat.repository.ChatReadStateRepository;
 import com.khatiyan.d_modules.chat.repository.ChatThreadMemberRepository;
@@ -367,8 +368,10 @@ public class ChatService {
         if (management) {
             for (TenancyResponse tenancy : tenancyModule.findActiveByPropertyId(propertyId)) {
                 // Same reason as the roster above: a guest stay has nobody to
-                // put in a contact list.
-                if (tenancy.userId() == null) {
+                // put in a contact list. Nor does an unsigned agreement: they
+                // are not a tenant until they accept it (user, 2026-11-21).
+                if (tenancy.userId() == null
+                        || tenancy.status() == com.khatiyan.d_modules.tenancy.model.TenancyStatus.PENDING_ACCEPTANCE) {
                     continue;
                 }
                 people.put(tenancy.userId(), tenancy.tenantName());
@@ -388,7 +391,9 @@ public class ChatService {
                     .findByPairKey(ChatThread.pairKey(propertyId, actorUserId, userId))
                     .map(ChatThread::getId)
                     .orElse(null);
-            contacts.add(new ChatContactResponse(userId, name, roles.get(userId), existing));
+            UserSummaryResponse summary = summaries.get(userId);
+            contacts.add(new ChatContactResponse(userId, name, roles.get(userId), existing,
+                    summary == null ? null : summary.profilePhotoUrl()));
         }
 
         contacts.sort(Comparator
@@ -750,6 +755,11 @@ public class ChatService {
     @Transactional
     public void deleteThreadForMe(UUID actorUserId, UUID threadId) {
         ChatThread thread = chatAccessService.requireReadable(actorUserId, threadId);
+        // The property team chat of a current stay stays put (user, 2026-11-15): it is
+        // the stay's one official line. Once the stay ends it closes and can go.
+        if (isCurrentStayTeamThread(thread)) {
+            throw new ValidationException("The property team chat stays while the stay is current.");
+        }
         long head = thread.getLastMessageSeq() == null ? 0L : thread.getLastMessageSeq();
 
         readStateFor(threadId, actorUserId).clearUpTo(head);
@@ -762,6 +772,13 @@ public class ChatService {
     // ------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------
+
+    /** A stay's team thread, still open: the one chat nobody can delete. */
+    static boolean isCurrentStayTeamThread(ChatThread thread) {
+        return thread.getKind() == ChatThreadKind.TEAM
+                && thread.getOrigin() == ChatThreadOrigin.TENANCY
+                && thread.getStatus() == ChatThreadStatus.OPEN;
+    }
 
     /**
      * Drops the threads this person has deleted.
@@ -871,6 +888,13 @@ public class ChatService {
     private List<ChatMessageAttachment> toAttachments(List<ChatAttachmentRequest> requests) {
         if (requests == null) {
             return List.of();
+        }
+        // Documents are PDF, Word, Excel or CSV only (user, 2026-11-29).
+        for (ChatAttachmentRequest request : requests) {
+            if (request.kind() == com.khatiyan.d_modules.chat.model.ChatAttachmentKind.FILE
+                    && !ChatFileTypes.allowed(request.contentType())) {
+                throw new ValidationException("Only PDF, Word, Excel and CSV files can be sent");
+            }
         }
         return requests.stream()
                 .map(request -> ChatMessageAttachment.of(

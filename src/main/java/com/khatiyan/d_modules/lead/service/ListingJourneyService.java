@@ -128,7 +128,8 @@ public class ListingJourneyService {
     @Transactional(readOnly = true)
     public ListingJourneyResponse journey(UUID actorUserId, UUID propertyId, Period period, LocalDate customFrom, LocalDate customTo) {
         Laps laps = new Laps();
-        propertyModule.ensureCanManageProperty(actorUserId, propertyId);
+        // Its own Dashboard permission (user, 2026-11-27), like the other insights.
+        propertyModule.ensureCanView(actorUserId, propertyId, com.khatiyan.d_modules.property.model.ManagerResource.DASHBOARD_LEADS);
         Period chosen = period == null ? Period.THIS_MONTH : period;
         LocalDate dataSince = propertyAnalytics.registeredOn(propertyId);
         LocalDate[] range = chosen.range(LocalDate.now(clock.withZone(IST)), dataSince, customFrom, customTo);

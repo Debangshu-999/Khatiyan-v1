@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -52,6 +55,15 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class CashPaymentConfirmationService {
 
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+
     /**
      * How long a sent code can be entered. The OTP store expires the code
      * itself at the same point; this is the bill's copy of that fact.
@@ -81,7 +93,7 @@ public class CashPaymentConfirmationService {
         // gets no code sent, and Mark paid on the same screen still matches.
         VersionGuard.verify(cycle);
         String phone = payerPhone(cycle);
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
         // The OTP store keeps one live cash code per NUMBER, not per bill. A
         // tenant with two unpaid bills who is sent a code for the second would
@@ -132,7 +144,7 @@ public class CashPaymentConfirmationService {
             throw new ValidationException("Ask the tenant for the code sent to their phone");
         }
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         CashPaymentCode code = cashPaymentCodeRepository
                 .findFirstByBillingCycleIdOrderByRequestedAtDesc(cycle.getId())
                 .filter(sent -> sent.isUsableAt(now))

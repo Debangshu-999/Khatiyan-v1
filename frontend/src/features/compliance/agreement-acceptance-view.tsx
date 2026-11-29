@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { PhoneCodeArt } from "@/components/control-art";
+import { DeclarationCard } from "@/features/owner/onboard-verify-ui";
 import { ActivityIndicator, Text, View } from "react-native";
 import { FileSignature } from "lucide-react-native";
 
 import { deviceFingerprint, primeInstallId } from "@/auth/device-fingerprint";
-import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
 import { AlertModal } from "@/components/alert-modal";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { useToast } from "@/components/toast";
 import { errorMessage } from "@/features/forms/server-error";
 import { AgreementDocument } from "@/features/compliance/agreement-document";
-import { ClickwrapConsent } from "@/features/compliance/clickwrap-consent";
 import { OtpSigningSheet } from "@/features/compliance/otp-signing-sheet";
 import { ActionButton, ConfirmDialog, NoticeBar } from "@/features/owner/owner-ui";
 import {
@@ -29,27 +29,22 @@ import { useTheme } from "@/theme/use-theme";
  * PENDING_ACCEPTANCE: the full agreement, an explicit consent checkbox, and
  * Accept / Decline. Accepting activates the tenancy; declining cancels it.
  */
-export function AgreementAcceptanceView({
-  hideDocument = false,
-  propertyName,
-}: {
-  /**
-   * Drop the deed and the standing notice, leaving only the consent and the
-   * signing code.
-   *
-   * <p>For the stepped flow, where reading the agreement is its own step and
-   * repeating the whole document above the signature would bury the one thing
-   * that step is for.
-   */
-  hideDocument?: boolean;
-  propertyName: string;
-}) {
-  const { colors, type } = useTheme();
+/**
+ * The signing state and its handlers, apart from where they are drawn (user,
+ * 2026-11-28): the stepped flow pins Decline and Accept and sign at the foot of
+ * the screen, outside its scroller, while the declaration scrolls.
+ */
+export function useAgreementSigning(
+  /** Which acceptance wording to show (2026-11-28: e-KYC tenants add their Aadhaar declaration). */
+  statementKey: "TENANCY_AGREEMENT_ACCEPTANCE" | "TENANCY_AGREEMENT_ACCEPTANCE_EKYC" = "TENANCY_AGREEMENT_ACCEPTANCE",
+) {
   const toast = useToast();
   // Accept and decline are one-tap operations — a refusal has no field to blame.
   const opErrors = useFormErrors<never>();
+  // Whether the refusal showing is about sending the code, which gets the phone drawing.
+  const [codeFailed, setCodeFailed] = useState(false);
   const agreementQuery = useGetMyAgreementQuery();
-  const statementQuery = useGetLegalStatementQuery("TENANCY_AGREEMENT_ACCEPTANCE");
+  const statementQuery = useGetLegalStatementQuery(statementKey);
   const [acceptAgreement, acceptState] = useAcceptMyAgreementMutation();
   const [declineAgreement, declineState] = useDeclineMyAgreementMutation();
   const [startSigning, startState] = useStartAgreementSigningMutation();
@@ -104,6 +99,10 @@ export function AgreementAcceptanceView({
         return;
       }
 
+      // Read the agreement again, so a version that moved does not refuse every
+      // try after this one (2026-11-28: "The data has changed" until a restart).
+      void agreementQuery.refetch();
+      setCodeFailed(true);
       opErrors.failFromServer(
         errorMessage(error) || "Could not send the verification code. Please try again.");
     }
@@ -134,6 +133,7 @@ export function AgreementAcceptanceView({
       setChallenge(null);
       toast.success("Agreement signed. Welcome home!");
     } catch (error) {
+      void agreementQuery.refetch();
       opErrors.failFromServer(
         errorMessage(error) || "Could not record your acceptance. Please try again.");
     }
@@ -152,6 +152,146 @@ export function AgreementAcceptanceView({
     }
   }
 
+  return {
+    acceptState,
+    agreement,
+    agreementQuery,
+    challenge,
+    codeFailed,
+    confirmDecline,
+    consented,
+    declineState,
+    handleAccept,
+    handleDecline,
+    lockedFor,
+    opErrors,
+    requestCode,
+    setChallenge,
+    setCodeFailed,
+    setConfirmDecline,
+    setConsented,
+    startState,
+    statementQuery,
+  };
+}
+
+export type AgreementSigning = ReturnType<typeof useAgreementSigning>;
+
+/** The declaration to agree to, its opening shown and the rest a tap away. */
+export function SigningDeclaration({ previewLines, signing }: { previewLines?: number; signing: AgreementSigning }) {
+  return (
+    <DeclarationCard
+      checked={signing.consented}
+      onToggle={() => signing.setConsented((current) => !current)}
+      previewLines={previewLines}
+      statement={signing.statementQuery.data?.text ?? ""}
+      subtitle="What you agree to by signing"
+    />
+  );
+}
+
+/** Decline and Accept and sign, side by side, with the wait under them when asked too often. */
+export function SigningActions({ signing }: { signing: AgreementSigning }) {
+  const { colors, type } = useTheme();
+  const { acceptState, consented, declineState, lockedFor, startState } = signing;
+  return (
+    <View style={{ gap: spacing.sm }}>
+      {/* Side by side: they are the two answers to one question, and stacked
+          the decline read as a lesser option below the real one when it is an
+          equally valid thing to do with an agreement you disagree with. */}
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        <ActionButton
+          disabled={acceptState.isLoading || declineState.isLoading}
+          label={declineState.isLoading ? "Declining…" : "Decline"}
+          onPress={() => signing.setConfirmDecline(true)}
+          variant="danger"
+        />
+        <ActionButton
+          disabled={
+            !consented ||
+            lockedFor > 0 ||
+            startState.isLoading ||
+            acceptState.isLoading ||
+            declineState.isLoading
+          }
+          label={startState.isLoading ? "Sending…" : "Accept and sign"}
+          onPress={() => void signing.requestCode()}
+          variant="gradient"
+        />
+      </View>
+
+      {lockedFor > 0 ? (
+        <Text style={[type.caption, { color: colors.warningText, textAlign: "center" }]}>
+          Too many requests. Accept again in {countdown(lockedFor)}.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** The code sheet, the refusal and the decline confirmation. */
+export function SigningOverlays({ signing }: { signing: AgreementSigning }): ReactNode {
+  const { acceptState, challenge, codeFailed, confirmDecline, opErrors, startState } = signing;
+  return (
+    <>
+      {challenge ? (
+        <OtpSigningSheet
+          busy={acceptState.isLoading}
+          onClose={() => signing.setChallenge(null)}
+          onResend={() => void signing.requestCode()}
+          onSubmit={(otp) => void signing.handleAccept(otp)}
+          resending={startState.isLoading}
+          sentTo={challenge.sentTo}
+        />
+      ) : null}
+
+      {/* The refusal in a centre modal (user, 2026-11-21: codes cannot be sent while the
+          server's code store is down, and the button seemed to do nothing). */}
+      {opErrors.serverError ? (
+        // A phone with its code for a code that could not be sent (user, 2026-11-21).
+        <AlertModal
+          art={codeFailed ? <PhoneCodeArt size={64} /> : undefined}
+          message={opErrors.serverError}
+          onClose={() => {
+            signing.setCodeFailed(false);
+            opErrors.dismissServerError();
+          }}
+        />
+      ) : null}
+
+      {confirmDecline ? (
+        <ConfirmDialog
+          confirmLabel="Decline & cancel"
+          destructive
+          message="Declining cancels this tenancy immediately and releases your reserved bed. This cannot be undone."
+          onCancel={() => signing.setConfirmDecline(false)}
+          onConfirm={() => void signing.handleDecline()}
+          title="Decline the agreement?"
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function AgreementAcceptanceView({
+  hideDocument = false,
+  propertyName,
+}: {
+  /**
+   * Drop the deed and the standing notice, leaving only the consent and the
+   * signing code.
+   *
+   * <p>For the stepped flow, where reading the agreement is its own step and
+   * repeating the whole document above the signature would bury the one thing
+   * that step is for.
+   */
+  hideDocument?: boolean;
+  propertyName: string;
+}) {
+  const { colors } = useTheme();
+  const signing = useAgreementSigning();
+  const { agreement, agreementQuery } = signing;
+
   if (agreementQuery.isLoading) {
     return <ActivityIndicator color={colors.primary} />;
   }
@@ -168,10 +308,6 @@ export function AgreementAcceptanceView({
 
   return (
     <View style={{ gap: spacing.md }}>
-      {/* The app's standing notice rather than a card of this screen's own.
-          It is a precaution to read while deciding — the same thing NoticeBar
-          exists for everywhere else — and "info" is the right tone: this
-          explains what accepting does, it does not warn against it. */}
       {hideDocument ? null : (
         <>
           <NoticeBar
@@ -187,72 +323,9 @@ export function AgreementAcceptanceView({
           />
         </>
       )}
-
-      <Card>
-        {/* The same block the owner ticks at onboarding. Two consents with the
-            same shape, so they are one component — and the wording is the
-            server's, fetched with the signing code rather than shipped here. */}
-        <ClickwrapConsent
-          checked={consented}
-          // Signing has a screen to itself now, so the declaration is read
-          // here rather than summarised into two lines with the rest behind a
-          // window nobody opens.
-          expanded
-          onToggle={() => setConsented((current) => !current)}
-          statement={statementQuery.data?.text ?? ""}
-        />
-
-        {/* Side by side: they are the two answers to one question, and stacked
-            the decline read as a lesser option below the real one when it is an
-            equally valid thing to do with an agreement you disagree with. */}
-        <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <ActionButton
-            disabled={acceptState.isLoading || declineState.isLoading}
-            label={declineState.isLoading ? "Declining…" : "Decline"}
-            onPress={() => setConfirmDecline(true)}
-            variant="danger"
-          />
-          <ActionButton
-            disabled={
-              !consented ||
-              lockedFor > 0 ||
-              startState.isLoading ||
-              acceptState.isLoading ||
-              declineState.isLoading
-            }
-            label={startState.isLoading ? "Sending…" : "Accept"}
-            onPress={() => void requestCode()}
-          />
-        </View>
-
-        {lockedFor > 0 ? (
-          <Text style={[type.caption, { color: colors.warningText, textAlign: "center" }]}>
-            Too many requests. Accept again in {countdown(lockedFor)}.
-          </Text>
-        ) : null}
-      </Card>
-
-      {challenge ? (
-        <OtpSigningSheet
-          busy={acceptState.isLoading}
-          onClose={() => setChallenge(null)}
-          onResend={() => void requestCode()}
-          onSubmit={(otp) => void handleAccept(otp)}
-          resending={startState.isLoading}
-          sentTo={challenge.sentTo}
-        />
-      ) : null}
-
-      {confirmDecline ? (
-        <ConfirmDialog
-          confirmLabel="Decline & cancel"
-          destructive
-          message="Declining cancels this tenancy immediately and releases your reserved bed. This cannot be undone."
-          onCancel={() => setConfirmDecline(false)}
-          onConfirm={() => void handleDecline()}
-          title="Decline the agreement?"
-        />
-      ) : null}
+      <SigningDeclaration signing={signing} />
+      <SigningActions signing={signing} />
+      <SigningOverlays signing={signing} />
     </View>
   );
 }

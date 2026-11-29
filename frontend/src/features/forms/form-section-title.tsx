@@ -18,7 +18,7 @@ export function FormSectionTitle({ help, title }: { help?: { steps: HowItWorksSt
   const [open, setOpen] = useState(false);
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-      <Text accessibilityRole="header" style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>{title}</Text>
+      <Text accessibilityRole="header" style={{ color: colors.inkSoft, flexShrink: 1, fontFamily: fonts.subheading, fontSize: 14.5, lineHeight: 20, marginLeft: 4 }}>{title}</Text>
       {help ? (
         <AnimatedPressable accessibilityHint="Says what this is for" accessibilityLabel={`About ${title}`} accessibilityRole="button" hitSlop={10} onPress={() => setOpen(true)} style={{ marginTop: 4 }}>
           <CircleHelp color={colors.muted} size={17} strokeWidth={2.2} />

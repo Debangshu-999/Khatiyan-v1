@@ -1,11 +1,16 @@
+import { AttachSheet } from "@/features/chat/attach-sheet";
+import { RingSpinner } from "@/components/ring-spinner";
+import { useAppSelector } from "@/store/hooks";
+import { freshAccessToken } from "@/auth/session-refresh";
+import { store } from "@/store/store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   BackHandler,
   Dimensions,
+  Easing,
+  Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -37,8 +42,8 @@ import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { Lightbox } from "@/components/image-carousel";
 import { ChatMessagesSkeleton } from "@/components/skeletons";
 import { useToast } from "@/components/toast";
-import { useKeyboardRoom } from "@/components/use-keyboard-inset";
-import { announceInputBlur, announceInputFocus } from "@/components/keyboard-intent";
+import { expectedKeyboardHeight, rememberKeyboardHeight } from "@/components/use-keyboard-inset";
+import { announceInputBlur, announceInputFocus, keyboardHeldByModal, onKeyboardComing, onKeyboardLeaving } from "@/components/keyboard-intent";
 import { useHardwareBack } from "@/components/use-hardware-back";
 import { dayDivider } from "@/features/chat/chat-time";
 import { ChatAvatar } from "@/features/chat/chat-avatar";
@@ -47,7 +52,7 @@ import { EnquiryActionBar } from "@/features/enquiry/enquiry-action-bar";
 import { EnquiryMessageRow } from "@/features/chat/enquiry-message-bubble";
 import {
   AttachmentError,
-  openFileWithApp,
+  downloadAndOpenChatFile,
   saveImageToDevice,
 } from "@/features/chat/attachment-actions";
 import { useChatAttachments } from "@/features/chat/use-chat-attachments";
@@ -80,12 +85,20 @@ export default function ChatThreadScreen() {
   const router = useGuardedRouter();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  // The modals' keyboard treatment (user, 2026-11-13): room that eases in as the input takes
-  // focus and settles on the keyboard's real height. It rests at the gesture bar's inset.
-  const { inset: keyboardInset, room: keyboardRoom } = useKeyboardRoom(insets.bottom);
+  // The keyboard, the modals' way but on the native thread (user, 2026-11-28: the chat
+  // keyboard lagged). Animating the body's padding from JS re-laid out every bubble each
+  // frame. Now the composer and the list SLIDE by a native transform from the moment the
+  // input takes focus, and settle on the real height when Android reports it.
+  const composerLift = useRef(new Animated.Value(0)).current;
+  const listLift = useRef(new Animated.Value(0)).current;
+  const keyboardHeight = useRef(0);
+  const restingHeight = useRef(0);
+  const viewportHeight = useRef(0);
+  const listViewport = useRef(0);
+  const listContent = useRef(0);
+  const listOffset = useRef(0);
+  const screenRoot = useRef<View>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [restingHeight, setRestingHeight] = useState(0);
   const params = useLocalSearchParams<{
     /** A suggested first message, in the box and unsent (e.g. asking for more verification attempts). */
     draft?: string;
@@ -96,6 +109,7 @@ export default function ChatThreadScreen() {
     title?: string;
   }>();
   const threadId = String(params.threadId ?? "");
+  const apiBaseUrl = useAppSelector((state) => state.appConfig.apiBaseUrl);
 
   const { append, error, loadError, loading, messages, reload, seenCountFor, thread, unreadFrom } = useChatMessages(threadId);
   // The first thing they had not seen when they arrived. Null while the first
@@ -131,7 +145,7 @@ export default function ChatThreadScreen() {
   const [deleteMessage] = useDeleteChatMessageMutation();
   const [editMessage] = useEditChatMessageMutation();
 
-  const { pickFiles, pickImages, uploading } = useChatAttachments();
+  const { pickFiles, pickImages, sendFiles, uploading } = useChatAttachments();
   const [attachOpen, setAttachOpen] = useState(false);
   // The pinned "View enquiry message" row (user, 2026-10-03): open, how tall
   // its question is, and a back press closes it first.
@@ -155,20 +169,53 @@ export default function ChatThreadScreen() {
   const [pendingDelete, setPendingDelete] = useState<ChatMessage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
-  // Android may resize the native window for the keyboard or leave it at full
-  // height under edge-to-edge. Apply only the part the resize did not cover,
-  // plus one small clearance, to the WHOLE chat body. The message list and
-  // composer then move together, without a second measured correction.
-  const nativeResize = Math.max(0, restingHeight - viewportHeight);
-  const keyboardVisible =
-    Platform.OS === "android" && (keyboardInset > 0 || nativeResize > spacing.xxxl);
-  const keyboardClearance = keyboardVisible ? Math.max(0, keyboardInset - nativeResize) : 0;
-  // The whole body rises by the room, less any part a native resize already gave.
-  const bodyLift = Animated.add(keyboardRoom, -nativeResize).interpolate({
-    extrapolateLeft: "clamp",
-    inputRange: [0, 1],
-    outputRange: [0, 1],
-  });
+  /**
+   * Slides the composer clear of the keyboard, and the list only as far as its
+   * last message needs: a short conversation has room under it, and lifting it
+   * the whole way pushed its first messages under the header.
+   *
+   * <p>A window Android resized for the keyboard has already made that room, so
+   * only the part it did not cover is slid.
+   */
+  const settleLift = useCallback((duration: number) => {
+    const resized = Math.max(0, restingHeight.current - viewportHeight.current);
+    const rise = Math.max(0, keyboardHeight.current - insets.bottom - resized);
+    const freeBelow = Math.max(0, listViewport.current - (listContent.current - listOffset.current));
+    const listRise = Math.max(0, rise - freeBelow);
+    const ease = Easing.out(Easing.cubic);
+    Animated.parallel([
+      Animated.timing(composerLift, { duration, easing: ease, toValue: -rise, useNativeDriver: true }),
+      Animated.timing(listLift, { duration, easing: ease, toValue: -listRise, useNativeDriver: true }),
+    ]).start();
+  }, [composerLift, insets.bottom, listLift]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return undefined;
+    const offComing = onKeyboardComing(() => {
+      if (keyboardHeldByModal()) return;
+      keyboardHeight.current = expectedKeyboardHeight();
+      settleLift(220);
+    });
+    const onShow = Keyboard.addListener("keyboardDidShow", (event) => {
+      if (keyboardHeldByModal()) return;
+      keyboardHeight.current = Math.max(0, Dimensions.get("screen").height - event.endCoordinates.screenY);
+      rememberKeyboardHeight(keyboardHeight.current);
+      settleLift(120);
+    });
+    const drop = () => {
+      if (keyboardHeight.current === 0) return;
+      keyboardHeight.current = 0;
+      settleLift(200);
+    };
+    const offLeaving = onKeyboardLeaving(drop);
+    const onHide = Keyboard.addListener("keyboardDidHide", drop);
+    return () => {
+      offComing();
+      onShow.remove();
+      offLeaving();
+      onHide.remove();
+    };
+  }, [settleLift]);
 
   const scrollToEnd = useCallback(() => {
     // A frame late: the new bubble has to be laid out before there is anything
@@ -190,11 +237,6 @@ export default function ChatThreadScreen() {
     };
   }, [loading, messages.length, threadId]);
 
-  useEffect(() => {
-    if (!keyboardVisible || loading || messages.length === 0) return;
-    const frame = requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: false }));
-    return () => cancelAnimationFrame(frame);
-  }, [keyboardClearance, keyboardVisible, loading, messages.length]);
 
   async function send() {
     const body = draft.trim();
@@ -225,14 +267,20 @@ export default function ChatThreadScreen() {
     }
   }
 
-  async function openFile(attachment: ChatAttachment) {
+  async function openFile(messageId: string, attachment: ChatAttachment) {
     try {
-      await openFileWithApp(attachment);
+      await downloadAndOpenChatFile({
+        apiBaseUrl,
+        attachment,
+        messageId,
+        threadId: String(threadId),
+        token: await freshAccessToken(store),
+      });
     } catch (error) {
       setFailure(
         error instanceof AttachmentError
           ? error.message
-          : "That file could not be opened.",
+          : "That file could not be downloaded. Try again.",
       );
     }
   }
@@ -374,10 +422,12 @@ export default function ChatThreadScreen() {
   return (
     <SafeAreaView
       edges={[]}
+      ref={screenRoot}
       onLayout={(event) => {
         const height = event.nativeEvent.layout.height;
-        setViewportHeight(height);
-        if (keyboardInset === 0) setRestingHeight((current) => Math.max(current, height));
+        viewportHeight.current = height;
+        if (keyboardHeight.current === 0) restingHeight.current = Math.max(restingHeight.current, height);
+        else settleLift(80);
       }}
       style={{ backgroundColor: colors.chatSurface, flex: 1 }}
     >
@@ -387,20 +437,24 @@ export default function ChatThreadScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
       >
-        <Animated.View style={{ backgroundColor: colors.chatSurface, flex: 1, paddingBottom: bodyLift }}>
+        <View style={{ backgroundColor: colors.chatSurface, flex: 1, paddingBottom: insets.bottom }}>
+        <Animated.View style={{ flex: 1, transform: [{ translateY: listLift }] }}>
         <ScrollView
           contentContainerStyle={{ paddingBottom: composerHeight + spacing.sm, paddingTop: headerHeight + spacing.sm }}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => {
+          onContentSizeChange={(_width, height) => {
+            listContent.current = height;
             if (!loading && messages.length > 0) {
               requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: false }));
             }
           }}
-          onLayout={() => {
-            if (keyboardVisible && !loading && messages.length > 0) {
-              requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: false }));
-            }
+          onLayout={(event) => {
+            listViewport.current = event.nativeEvent.layout.height;
           }}
+          onScroll={(event) => {
+            listOffset.current = event.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={32}
           ref={scrollRef}
           showsVerticalScrollIndicator={false}
           style={{ flex: 1 }}
@@ -500,11 +554,17 @@ export default function ChatThreadScreen() {
                     message.deleted || actionRows(message) === 0
                       ? undefined
                       : (where) => {
-                          setSelected(message);
-                          setAnchor(where);
+                          // The bubble and the screen measured in the same window,
+                          // so their difference is the bubble's place on this screen
+                          // whatever the status bar and edge-to-edge do (2026-11-28:
+                          // the menu had drifted a status bar low).
+                          screenRoot.current?.measureInWindow((_x, rootY) => {
+                            setAnchor({ ...where, y: where.y - rootY });
+                            setSelected(message);
+                          });
                         }
                   }
-                  onOpenFile={(attachment) => void openFile(attachment)}
+                  onOpenFile={(attachment) => void openFile(message.id, attachment)}
                   onOpenImage={(index) =>
                     setViewing({
                       images: message.attachments
@@ -521,6 +581,7 @@ export default function ChatThreadScreen() {
             );
           })}
         </ScrollView>
+        </Animated.View>
 
         {/* Floating over the conversation like a messenger's (user, 2026-11-13):
             a round back button and a pill with the face, the name and a line
@@ -548,6 +609,7 @@ export default function ChatThreadScreen() {
               style={{
                 alignItems: "center",
                 backgroundColor: colors.surface,
+                // Keeps its ring, an exception to the bare back arrows (user, 2026-11-15).
                 borderColor: chatEdge(colors.ink),
                 borderRadius: 999,
                 borderWidth: 1,
@@ -632,7 +694,7 @@ export default function ChatThreadScreen() {
             bar and under the keyboard (user, 2026-11-13). */}
         <Animated.View
           onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
-          style={{ backgroundColor: colors.chatSurface, bottom: bodyLift, left: 0, position: "absolute", right: 0 }}
+          style={{ backgroundColor: colors.chatSurface, bottom: insets.bottom, left: 0, position: "absolute", right: 0, transform: [{ translateY: composerLift }] }}
         >
 
         {readOnly ? (
@@ -748,7 +810,7 @@ export default function ChatThreadScreen() {
                   the screen and has to read as work in progress rather than as
                   an icon that has gone dim. */}
               {uploading ? (
-                <ActivityIndicator color={colors.primary} size="small" />
+                <RingSpinner size={20} stroke={3} />
               ) : (
                 <Paperclip color={colors.muted} size={21} strokeWidth={2.2} />
               )}
@@ -798,7 +860,7 @@ export default function ChatThreadScreen() {
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]}
           />
         ) : null}
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
 
       {/* Both live at screen level rather than inside the composer. Nested
@@ -806,64 +868,24 @@ export default function ChatThreadScreen() {
           0, and overriding bottom to 100% leaves nothing between them — and on
           Android a child drawn outside its parent's bounds receives no touches
           at all, which would have taken the popover with it. */}
+      {/* A bottom sheet, as a messenger has it (user, 2026-11-29): Files with
+          Internal storage and Recent files, and Gallery in its foot bar. */}
       {attachOpen ? (
-        <Pressable
-          accessibilityLabel="Close attachment options"
-          onPress={() => setAttachOpen(false)}
-          style={StyleSheet.absoluteFill}
+        <AttachSheet
+          onClose={() => setAttachOpen(false)}
+          onGallery={() => void attach(pickImages)}
+          onInternalStorage={() => void attach(pickFiles)}
+          onRecent={(file) => void attach(() => sendFiles([{ mimeType: file.mimeType, name: file.name, size: file.size ?? undefined, uri: file.uri }]))}
         />
       ) : null}
 
-      {attachOpen ? (
-        <Animated.View
-          style={{
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderCurve: "continuous",
-            borderRadius: 14,
-            borderWidth: 1,
-            bottom: Animated.add(bodyLift, composerHeight + spacing.xs),
-            elevation: 6,
-            right: spacing.md,
-            overflow: "hidden",
-            position: "absolute",
-            shadowColor: "#000",
-            shadowOffset: { height: 3, width: 0 },
-            shadowOpacity: 0.14,
-            shadowRadius: 10,
-            width: 180,
-          }}
-        >
-          <AttachChoice icon={ImageIcon} label="Photos" onPress={() => void attach(pickImages)} />
-          <View style={{ backgroundColor: colors.border, height: 1 }} />
-          <AttachChoice icon={FileText} label="Files" onPress={() => void attach(pickFiles)} />
-        </Animated.View>
-      ) : null}
-
-      {/* In its own window, because `measureInWindow` reports the held row in
-          WINDOW coordinates while an absolute child of the SafeAreaView is
-          positioned inside its top padding. Mixing the two shifted the menu
-          down by the status-bar inset, which was invisible for a tall photo
-          and put the menu on top of the bubble for a one-row file menu.
-
-          Both translucency flags, and they must stay together: Android refuses
-          "translucent navigation bar without translucent status bar" and warns
-          on every open. So the modal spans the whole DISPLAY, and its origin is
-          the top of the screen rather than the line under the status bar.
-
-          `measureInWindow` reports from below that bar, so the two spaces differ
-          by exactly its height. That gap is closed ONCE, in menuTop, by adding the
-          top inset to the anchor — not here. Dropping a flag to make the spaces
-          match was tried and is what produced the warning; converting between
-          them is the version the platform allows. */}
-      <Modal
-        animationType="fade"
-        navigationBarTranslucent
-        onRequestClose={() => setSelected(null)}
-        statusBarTranslucent
-        transparent
-        visible={Boolean(selected)}
-      >
+      {/* In this screen's own window, over everything (2026-11-28). It used a Modal,
+          whose window starts at the top of the display while the bubble was
+          measured in the app's window, and the conversion between the two drifted
+          with every edge-to-edge change. Both are now measured here. The hardware
+          back button closes it through goBack. */}
+      {selected ? (
+      <View style={[StyleSheet.absoluteFill, { elevation: 30, zIndex: 30 }]}>
         {/* Transparent: the selection is shown by tinting the message's own
             row, which stays visible through this window. Dimming everything
             made the conversation unreadable and buried the one message the
@@ -882,15 +904,11 @@ export default function ChatThreadScreen() {
                 borderCurve: "continuous",
                 borderRadius: 16,
                 borderWidth: 1,
-                elevation: 8,
                 marginHorizontal: spacing.md,
-                overflow: "hidden",
                 position: "absolute",
-                shadowColor: "#000",
-                shadowOffset: { height: 4, width: 0 },
-                shadowOpacity: 0.18,
-                shadowRadius: 14,
                 top: menuTop(anchor, menuHeight(selected), insets.bottom, insets.top),
+                // The same soft shadow on all four sides (user, 2026-11-28).
+                ...softShadow(colors.shadow, 0, 18, 0.22),
                 width: 220,
               }}
             >
@@ -922,7 +940,8 @@ export default function ChatThreadScreen() {
             </View>
           ) : null}
         </Pressable>
-      </Modal>
+      </View>
+      ) : null}
 
       {pendingDelete ? (
         <ConfirmDeleteDialog
@@ -944,35 +963,6 @@ export default function ChatThreadScreen() {
 
       {failure ? <AlertModal message={failure} onClose={() => setFailure(null)} /> : null}
     </SafeAreaView>
-  );
-}
-
-function AttachChoice({
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  icon: React.ComponentType<LucideProps>;
-  label: string;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-
-  return (
-    <AnimatedPressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        alignItems: "center",
-        flexDirection: "row",
-        gap: spacing.sm,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm + 2,
-      }}
-    >
-      <Icon color={colors.inkSoft} size={18} strokeWidth={2.2} />
-      <Text style={{ color: colors.ink, fontSize: 14, fontWeight: "600" }}>{label}</Text>
-    </AnimatedPressable>
   );
 }
 
@@ -1029,16 +1019,9 @@ function menuTop(
     return screenHeight / 2 - height / 2;
   }
 
-  // THE conversion, and the only one. `measureInWindow` reports the bubble from
-  // below the status bar; the menu's modal is translucent on both bars, so its
-  // origin is the top of the display. Everything below this line is therefore in
-  // display space, which is the space `top` is resolved in.
-  //
-  // Without it the menu drew a status bar too high — over the message it
-  // belonged under, and a bar's worth of gap above the last one. Do not "fix"
-  // that by dropping a translucency flag: Android refuses a translucent
-  // navigation bar without a translucent status bar and warns on every open.
-  const anchorY = anchor.y + topInset;
+  // Already in this screen's space: the bubble less the screen's own place in the
+  // window, measured together when it was held. No inset is added.
+  const anchorY = anchor.y;
 
   // The composer is not an obstacle. Nothing can be typed while the menu is
   // open, so the menu is free to sit over it. Reserving its height instead sent

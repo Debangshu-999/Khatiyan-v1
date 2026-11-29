@@ -1,6 +1,10 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Switch, Text, View } from "react-native";
-import { LockKeyhole } from "lucide-react-native";
+import { Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
+import { ChevronRight, Info, LockKeyhole } from "lucide-react-native";
+import { AnimatedPressable } from "@/components/animated-pressable";
+import { BillingCyclesArt } from "@/components/control-art";
+import { PinnedFooter, PINNED_FOOTER_CLEARANCE } from "@/components/pinned-footer";
 
 import { LoadFailed } from "@/components/load-failed";
 import { AlertModal } from "@/components/alert-modal";
@@ -49,7 +53,7 @@ function BookingPaymentSetupEditor({ propertyId, propertyName, details, readErro
   propertyId: string; propertyName: string; details: PropertyPaymentDetails; readError: string | null;
   onReload: () => Promise<PropertyPaymentDetails>;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   const router = useGuardedRouter();
   const toast = useToast();
   const [baseline, setBaseline] = useState(details);
@@ -67,7 +71,16 @@ function BookingPaymentSetupEditor({ propertyId, propertyName, details, readErro
   const dirty = bookingPaymentDirty(baseline, draft);
 
   async function submit(nextDraft = draft) {
-    if (busy.current || locked || !bookingPaymentDirty(baseline, nextDraft) || !form.validate(bookingPaymentErrors(nextDraft, !nextDraft.useBilling && ifscMissing))) return false;
+    if (busy.current || locked || !bookingPaymentDirty(baseline, nextDraft)) return false;
+    const errors = bookingPaymentErrors(nextDraft, !nextDraft.useBilling && ifscMissing);
+    // No scanned QR: said in a dialog, as on Billing's Payment setup (user, 2026-11-22).
+    if (!nextDraft.useBilling && (errors.upiQr || errors.upiVpa)) {
+      form.failFromServer(nextDraft.upi.upiQrImageUrl
+        ? "Upload your UPI QR again. The UPI address is read from it, and this one has not been read yet."
+        : "Upload your UPI QR before saving. The UPI address is read from it.");
+      return false;
+    }
+    if (!form.validate(errors)) return false;
     busy.current = true;
     try {
       const saved = await save(bookingPaymentPayload(propertyId, baseline, nextDraft)).unwrap();
@@ -99,24 +112,52 @@ function BookingPaymentSetupEditor({ propertyId, propertyName, details, readErro
     } catch (caught) { form.failFromServer(errorMessage(caught)); }
   }
 
-  return <ScreenScrollView safeAreaEdges={["top", "bottom"]} surface={colors.surface} onRefresh={() => void reload()}>
+  // Save fixed at the foot, as on Billing's Payment setup (user, 2026-11-22), while there is one.
+  const showSave = !draft.useBilling;
+  return <View style={{ backgroundColor: colors.surface, flex: 1 }}>
+  <ScreenScrollView
+    bottomPaddingCovered={showSave}
+    contentContainerStyle={{ paddingBottom: (showSave ? PINNED_FOOTER_CLEARANCE : 0) + spacing.lg }}
+    safeAreaEdges={["top", "bottom"]}
+    surface={colors.surface}
+    onRefresh={() => void reload()}
+  >
     <ScreenHeader title="Payment" italicTail="setup." subtitle={`Booking token payment details for ${propertyName}.`} />
     {changed || readError ? <>
       <NoticeBar tone="warning" title="Reload payment details" message={readError || "Payment details changed elsewhere. Reload before saving."} />
       <ActionButton label="Reload details" onPress={() => void reload()} variant="secondary" />
     </> : null}
+    {/* Where booking tokens are paid (user, 2026-11-22): the billing art, the choice with
+        its switch, and while it is on, a link row to Billing's own setup. */}
     <Card>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <View style={{ flex: 1, gap: spacing.xxs }}>
-          <Text style={[type.bodyStrong, { color: colors.ink }]}>Use billing payment details</Text>
-          <Text style={[type.description, { color: colors.muted }]}>{draft.useBilling ? "Billing details are shown below, read-only." : "Enter separate UPI or bank details for booking tokens."}</Text>
+      <View style={{ gap: spacing.md }}>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
+          <BillingCyclesArt size={44} />
+          <View style={{ flex: 1, gap: 2 }}>
+            {/* "Use billing payment", without "details" (user, 2026-11-22). */}
+            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 16, lineHeight: 21 }}>Use billing payment</Text>
+            <Text style={[type.description, { color: colors.muted }]}>
+              {draft.useBilling ? "Booking tokens go to the same UPI and bank account as rent." : "Booking tokens go to separate details, entered below."}
+            </Text>
+          </View>
+          <AppSwitch accessibilityLabel="Use billing payment details" disabled={locked}
+            onChange={(useBilling) => void chooseSource(useBilling)} value={draft.useBilling} />
         </View>
-        <Switch accessibilityLabel="Use billing payment details" disabled={locked} value={draft.useBilling}
-          onValueChange={(useBilling) => void chooseSource(useBilling)}
-          thumbColor={colors.surface} trackColor={{ false: colors.neutralSoft, true: colors.primary }} />
+        {draft.useBilling ? (
+          <AnimatedPressable
+            accessibilityLabel="Edit billing payment details"
+            accessibilityRole="button"
+            onPress={() => router.push("/owner-payment-details")}
+            style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderCurve: "continuous", borderRadius: 12, flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}
+          >
+            <Info color={colors.muted} size={16} strokeWidth={2.2} />
+            <Text style={[type.caption, { color: colors.inkSoft, flex: 1, lineHeight: 17 }]}>Details shown are read only</Text>
+            <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 13 }}>Edit</Text>
+            <ChevronRight color={colors.primary} size={16} strokeWidth={2.4} />
+          </AnimatedPressable>
+        ) : null}
+        {form.errors.details ? <Text style={[type.description, { color: colors.danger }]}>{form.errors.details}</Text> : null}
       </View>
-      {draft.useBilling ? <ActionButton label="Edit billing payment details" variant="secondary" onPress={() => router.push("/owner-payment-details")} /> : null}
-      {form.errors.details ? <Text style={[type.description, { color: colors.danger }]}>{form.errors.details}</Text> : null}
     </Card>
     <BookingPaymentSection method="UPI" title="UPI payment" description="Tenants pay the booking token from their UPI app, then submit proof for your team to confirm.">
       <UpiDetailsFields value={displayed.upi} readOnly={draft.useBilling || locked}
@@ -128,9 +169,14 @@ function BookingPaymentSetupEditor({ propertyId, propertyName, details, readErro
         errors={{ account: form.errors.account, confirm: form.errors.confirm, ifsc: form.errors.ifsc }}
         onChange={(bank) => { if (!draft.useBilling && !locked) { setDraft((current) => ({ ...current, bank })); form.clearAll(); } }} />
     </BookingPaymentSection>
-    {!draft.useBilling ? <ActionButton disabled={locked || form.blocked || !dirty || mismatch || ifscMissing} label={saveState.isLoading ? "Saving…" : "Save payment setup"} onPress={() => void submit()} /> : null}
     {form.serverError ? <AlertModal message={form.serverError} onClose={form.dismissServerError} /> : null}
-  </ScreenScrollView>;
+  </ScreenScrollView>
+  {showSave ? (
+    <PinnedFooter>
+      <ActionButton disabled={locked || form.blocked || !dirty || mismatch || ifscMissing} label={saveState.isLoading ? "Saving…" : "Save payment setup"} onPress={() => void submit()} />
+    </PinnedFooter>
+  ) : null}
+  </View>;
 }
 
 function BookingPaymentSection({ children, method, title, description }: {
@@ -142,7 +188,7 @@ function BookingPaymentSection({ children, method, title, description }: {
     <PaymentMethodBand>
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 32 }}>
         <PaymentMethodIcon method={method} size={20} />
-        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>{title}</Text>
+        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20 }}>{title}</Text>
       </View>
     </PaymentMethodBand>
     <NoticeBar title="How it works" message={description} tone="info" />

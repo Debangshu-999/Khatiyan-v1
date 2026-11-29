@@ -8,7 +8,6 @@ import { useKeyboardRoom, useRevealInputScroll } from "@/components/use-keyboard
 import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  AirVent,
   BatteryCharging,
   BookOpen,
   BrushCleaning,
@@ -33,6 +32,7 @@ import {
   X,
   type LucideProps,
 } from "lucide-react-native";
+import { AcIcon } from "@/components/climate-icons";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { ActionButton, humanizeToken } from "@/features/owner/owner-ui";
@@ -43,7 +43,7 @@ import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
 
 const FACILITY_ICONS: Record<PropertyFacility, ComponentType<LucideProps>> = {
-  AIR_CONDITIONING: AirVent,
+  AIR_CONDITIONING: AcIcon,
   CCTV: Cctv,
   COMMON_KITCHEN: CookingPot,
   DRINKING_WATER: GlassWater,

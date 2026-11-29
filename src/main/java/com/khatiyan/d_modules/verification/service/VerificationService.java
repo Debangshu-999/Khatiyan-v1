@@ -144,10 +144,18 @@ public class VerificationService {
                     "VERIFICATION_SERVICE_RETIRED", "The OTP identity check has been replaced by the Aadhaar App check.");
         }
 
+        // Priced per attempt. Aadhaar is free (2026-11-28): it adds nothing, and an
+        // order of free checks alone never asks the wallet at all, so even an
+        // owner with dues or a locked wallet can order one.
         long newOrderPaise = attemptsByService.entrySet().stream()
-                .mapToLong(entry -> serviceBalance.priceOf(entry.getKey()) * entry.getValue())
+                .filter(entry -> !VerificationGrant.isFree(entry.getKey()))
+                .mapToLong(entry -> serviceBalance.priceOf(entry.getKey())
+                        * (VerificationGrant.limitedTries(entry.getKey()) ? entry.getValue() : 1))
                 .sum();
-        serviceBalance.ensureCanOrder(ownerUserId, committedPaiseFor(ownerUserId), newOrderPaise);
+        boolean anyPaid = attemptsByService.keySet().stream().anyMatch(service -> !VerificationGrant.isFree(service));
+        if (anyPaid) {
+            serviceBalance.ensureCanOrder(ownerUserId, committedPaiseFor(ownerUserId), newOrderPaise);
+        }
 
         List<VerificationGrant> grants = attemptsByService.entrySet().stream()
                 .map(entry -> VerificationGrant.order(
@@ -156,7 +164,7 @@ public class VerificationService {
                         propertyId,
                         tenantUserId,
                         entry.getKey(),
-                        entry.getValue(),
+                        entry.getValue() == null ? 0 : entry.getValue(),
                         actorUserId))
                 .map(grantRepository::save)
                 .toList();
@@ -178,7 +186,8 @@ public class VerificationService {
      * <p>Only for a check given to this tenant at onboarding, not yet passed,
      * with no attempts left: a top-up for someone who ran out, never a new order
      * and never extra tries on top of unused ones. Same balance limits as
-     * ordering. The exhausted check opens again.
+     * ordering. The exhausted check opens again. Never for Aadhaar, which has
+     * no limit on tries (2026-11-28).
      */
     @Transactional
     public List<VerificationGrant> addAttempts(
@@ -195,6 +204,10 @@ public class VerificationService {
         if (attemptsByService.containsKey(ServiceCode.AADHAAR_OKYC)) {
             throw new BusinessException(
                     "VERIFICATION_SERVICE_RETIRED", "The OTP identity check has been replaced by the Aadhaar App check.");
+        }
+        if (attemptsByService.keySet().stream().anyMatch(service -> !VerificationGrant.limitedTries(service))) {
+            throw new BusinessException(
+                    "VERIFICATION_NO_LIMIT", "Aadhaar verification has no limit on tries, so there is nothing to add.");
         }
 
         List<VerificationGrant> existing = grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId);
@@ -242,14 +255,18 @@ public class VerificationService {
      * What this owner has ordered and not yet spent, at today's prices.
      *
      * <p>Ordered attempts become dues only when a tenant runs them, so nothing
-     * else in the system can see this queue building up behind the ceiling.
+     * else in the system can see this queue building up behind the ceiling. An
+     * Aadhaar check has no attempts and is held at one check's price.
      */
     public long committedPaiseFor(UUID ownerUserId) {
         // Each grant at its own service's price: there are two Aadhaar services
         // now, and pricing every open grant as the OTP one would be wrong for
         // the other the day their prices differ.
         return grantRepository.findByOwnerUserIdAndStatus(ownerUserId, VerificationGrantStatus.PENDING).stream()
-                .mapToLong(grant -> (long) grant.attemptsRemaining() * serviceBalance.priceOf(grant.getServiceCode()))
+                // Free checks (Aadhaar, 2026-11-28) hold nothing.
+                .filter(grant -> !VerificationGrant.isFree(grant.getServiceCode()))
+                .mapToLong(grant -> serviceBalance.priceOf(grant.getServiceCode())
+                        * (grant.hasLimitedTries() ? grant.attemptsRemaining() : 1L))
                 .sum();
     }
 
@@ -331,7 +348,7 @@ public class VerificationService {
         return attemptRepository.save(VerificationAttempt.start(
                 grant.getId(),
                 "khatiyan-" + UUID.randomUUID(),
-                serviceBalance.priceOf(grant.getServiceCode()),
+                VerificationGrant.isFree(grant.getServiceCode()) ? 0L : serviceBalance.priceOf(grant.getServiceCode()),
                 Instant.now(clock)));
     }
 
@@ -340,7 +357,8 @@ public class VerificationService {
         if (!grant.isOpen()) {
             throw new BusinessException("VERIFICATION_CLOSED", "This check is already finished.");
         }
-        if (grant.attemptsRemaining() <= 0) {
+        // Aadhaar has no limit on tries (2026-11-28); every other check does.
+        if (grant.hasLimitedTries() && grant.attemptsRemaining() <= 0) {
             throw new BusinessException(
                     "VERIFICATION_NO_ATTEMPTS", "No attempts left. Ask the property owner for more.");
         }
@@ -497,6 +515,17 @@ public class VerificationService {
 
         Boolean phoneMatched = phoneMatches(tenant.phone(), outcome);
 
+        // The badge first (user, 2026-11-28): a refusal fails the check, and the
+        // grant never says verified when the account said no.
+        java.util.Optional<String> badgeRefusal = authModule.earnVerifiedTenantBadge(
+                tenantUserId, outcome.name(), outcome.dateOfBirth(), null, outcome.maskedLastFour(),
+                grant.getServiceCode().name(), now);
+        if (badgeRefusal.isPresent()) {
+            attempt.markFailed(badgeRefusal.get(), now);
+            attemptRepository.save(attempt);
+            return VerificationResult.failed(badgeRefusal.get(), grant);
+        }
+
         grant.markVerified(
                 outcome.name(),
                 outcome.dateOfBirth(),
@@ -511,16 +540,6 @@ public class VerificationService {
         grantRepository.save(grant);
         attempt.markSucceeded(now);
         attemptRepository.save(attempt);
-
-        // The record replaces what was typed, and the fields close behind it.
-        // The OTP record carries no gender, so none is locked.
-        authModule.applyVerifiedIdentity(
-                tenantUserId,
-                outcome.name(),
-                outcome.dateOfBirth(),
-                null,
-                grant.getServiceCode().name(),
-                now);
 
         log.info("Verification passed grantId={} tenantUserId={}", grant.getId(), tenantUserId);
         return VerificationResult.verified(grant);
@@ -618,7 +637,7 @@ public class VerificationService {
         VerificationAttempt attempt = attemptRepository.save(VerificationAttempt.startSession(
                 grant.getId(),
                 "khatiyan-" + UUID.randomUUID(),
-                serviceBalance.priceOf(grant.getServiceCode()),
+                VerificationGrant.isFree(grant.getServiceCode()) ? 0L : serviceBalance.priceOf(grant.getServiceCode()),
                 Instant.now(clock),
                 callbackTokenHash));
         return new SessionStart(attempt, tenant.fullName());
@@ -712,6 +731,157 @@ public class VerificationService {
     public record AttemptStatus(VerificationAttempt attempt, VerificationGrant grant) {}
 
     /**
+     * A check done with the tenant's own e-Aadhaar PDF or a photo of the card's QR
+     * side (user, 2026-11-28), its UIDAI signature already confirmed by
+     * {@code AadhaarFileCredentials}.
+     *
+     * <p>Uses one attempt and settles it at once. Nothing is charged: no provider
+     * did any work. The mobile is checked first (user, 2026-11-28): when the QR
+     * carries the last four digits of the Aadhaar-registered mobile, they must be
+     * those of the tenant's verified phone. Then the usual rules: the name, 18 or
+     * over, the date of birth and gender adopted and locked.
+     */
+    public AttemptStatus completeWithAadhaarFile(UUID grantId, UUID tenantUserId, CredentialOutcome outcome) {
+        requireEnabled();
+        return inTransaction(() -> {
+            VerificationGrant grant = ownGrant(grantId, tenantUserId);
+            if (grant.getServiceCode() != ServiceCode.AADHAAR && grant.getServiceCode() != ServiceCode.AADHAAR_OKYC) {
+                throw new BusinessException("VERIFICATION_WRONG_METHOD", "This check is done a different way.");
+            }
+            requireCanStart(grant);
+            Instant now = Instant.now(clock);
+
+            grant.useAttempt();
+            grantRepository.save(grant);
+            VerificationAttempt attempt = attemptRepository.save(VerificationAttempt.start(
+                    grant.getId(), "khatiyan-file-" + UUID.randomUUID(), 0L, now));
+
+            UserIdentityResponse tenant = authModule.findIdentity(tenantUserId)
+                    .orElseThrow(() -> new NotFoundException("User", tenantUserId.toString()));
+            // No mobile digits, no pass (user, 2026-11-28): the name alone does not
+            // tie this Aadhaar to the phone they signed in with.
+            if (outcome.maskedMobile() == null || outcome.maskedMobile().isBlank()) {
+                attempt.markFailed(NO_MOBILE_ON_AADHAAR, now);
+                attemptRepository.save(attempt);
+                log.info("Aadhaar file check carried no mobile digits attemptId={}", attempt.getId());
+                return new AttemptStatus(attempt, grant);
+            }
+            if (Boolean.FALSE.equals(maskedPhoneMatches(tenant.phone(), outcome.maskedMobile()))) {
+                attempt.markFailed("The mobile number linked to this Aadhaar does not match your phone number "
+                        + "on Khatiyan. Use the Aadhaar that is linked to this phone.", now);
+                attemptRepository.save(attempt);
+                log.info("Aadhaar file check did not pass on the mobile attemptId={}", attempt.getId());
+                return new AttemptStatus(attempt, grant);
+            }
+
+            applyCredential(attempt, new CredentialOutcome(
+                    outcome.succeeded(),
+                    attempt.getProviderReference(),
+                    outcome.name(),
+                    outcome.dateOfBirth(),
+                    outcome.gender(),
+                    outcome.maskedMobile(),
+                    outcome.maskedLastFour(),
+                    outcome.ageAbove18(),
+                    outcome.faceMatched(),
+                    outcome.failureReason(),
+                    outcome.address(),
+                    outcome.addressPincode()));
+            VerificationAttempt settled = attemptRepository.findById(attempt.getId()).orElse(attempt);
+            VerificationGrant after = grantRepository.findById(grant.getId()).orElse(grant);
+            return new AttemptStatus(settled, after);
+        });
+    }
+
+    // ---- the Verified tenant badge, from the account (user, 2026-11-28) ------------
+
+    /**
+     * The owner uses the tenant's badge as this tenancy's check: an Aadhaar grant
+     * made already verified from the badge's copy, with no attempt and no charge.
+     * Signing then compares the account with this copy as with any other check,
+     * and the agreement names the tenant from it.
+     */
+    @Transactional
+    public VerificationGrant recordFromBadge(UUID tenancyId, UUID ownerUserId, UUID propertyId, UUID tenantUserId,
+            com.khatiyan.a_auth.api.dto.VerifiedTenantBadge badge, UUID actorUserId) {
+        Instant now = Instant.now(clock);
+        VerificationGrant grant = VerificationGrant.order(
+                tenancyId, ownerUserId, propertyId, tenantUserId, ServiceCode.AADHAAR, 0, actorUserId);
+        grant.markVerified(badge.fullName(), badge.dateOfBirth(), badge.aadhaarLastFour(), java.math.BigDecimal.ONE, null, null, true,
+                isAdultOn(badge.dateOfBirth(), LocalDate.now(clock.withZone(IST))), now);
+        grant.recordCredentialExtras(badge.gender(), null);
+        grant.markFromBadge();
+        VerificationGrant saved = grantRepository.save(grant);
+        log.info("Verification taken from the Verified tenant badge tenancyId={} tenantUserId={}", tenancyId, tenantUserId);
+        return saved;
+    }
+
+    /** The outcome of an account check: passed, or why not in words the person can read. */
+    public record AccountCheckResult(boolean passed, String refusal) {
+    }
+
+    /** The badge (or null), and whether a check may be run now. */
+    public record VerifiedTenantStatus(
+            com.khatiyan.a_auth.api.dto.VerifiedTenantBadge badge, boolean canVerify, String cannotVerifyReason) {
+    }
+
+    public static final String CHECK_BLOCKED = "You're a verified tenant with an active tenancy.";
+
+    public VerifiedTenantStatus verifiedTenantStatus(UUID userId) {
+        UserIdentityResponse person = authModule.findIdentity(userId)
+                .orElseThrow(() -> new NotFoundException("User", userId.toString()));
+        // Nothing to gain and only locked details to disturb (user, 2026-11-28).
+        boolean blocked = person.verifiedTenant() != null && person.detailsLocked();
+        return new VerifiedTenantStatus(person.verifiedTenant(), !blocked, blocked ? CHECK_BLOCKED : null);
+    }
+
+    /** Refused before any file is read. */
+    public void requireCanVerifyAccount(UUID userId) {
+        if (!verifiedTenantStatus(userId).canVerify()) {
+            throw new BusinessException("VERIFIED_TENANT_CHECK_BLOCKED", CHECK_BLOCKED);
+        }
+    }
+
+    /**
+     * The account's own e-Aadhaar check, with no tenancy behind it. The same
+     * rules as the tenancy check (full mobile match, 18 or over, date of birth
+     * and gender present), then the badge's own (same Aadhaar, signed details).
+     * No attempt row: there is no grant to hang it on, and the badge is the record.
+     */
+    public AccountCheckResult verifyAccountWithAadhaarFile(UUID userId, CredentialOutcome outcome) {
+        requireCanVerifyAccount(userId);
+        UserIdentityResponse person = authModule.findIdentity(userId)
+                .orElseThrow(() -> new NotFoundException("User", userId.toString()));
+        if (outcome.maskedMobile() == null || outcome.maskedMobile().isBlank()) {
+            return new AccountCheckResult(false, NO_MOBILE_ON_AADHAAR);
+        }
+        if (Boolean.FALSE.equals(maskedPhoneMatches(person.phone(), outcome.maskedMobile()))) {
+            return new AccountCheckResult(false, "The mobile number linked to this Aadhaar does not match your phone "
+                    + "number on Khatiyan. Use the Aadhaar that is linked to this phone.");
+        }
+        if (outcome.dateOfBirth() == null) {
+            return new AccountCheckResult(false, "Your Aadhaar did not include your date of birth.");
+        }
+        if (!isAdultOn(outcome.dateOfBirth(), LocalDate.now(clock.withZone(IST)))) {
+            return new AccountCheckResult(false, "A tenancy cannot be held by someone under 18.");
+        }
+        if (outcome.gender() == null) {
+            return new AccountCheckResult(false, "Your Aadhaar did not include your gender.");
+        }
+        Instant now = Instant.now(clock);
+        java.util.Optional<String> refusal = authModule.earnVerifiedTenantBadge(userId, outcome.name(),
+                outcome.dateOfBirth(), outcome.gender(), outcome.maskedLastFour(), ServiceCode.AADHAAR.name(), now);
+        if (refusal.isPresent()) {
+            return new AccountCheckResult(false, refusal.get());
+        }
+        if (outcome.address() != null || outcome.addressPincode() != null) {
+            authModule.prefillAddressFromId(userId, outcome.address(), outcome.addressPincode());
+        }
+        log.info("Account Aadhaar check passed userId={}", userId);
+        return new AccountCheckResult(true, null);
+    }
+
+    /**
      * Closes Aadhaar App sessions that ran out unanswered.
      *
      * @return how many were closed
@@ -782,14 +952,28 @@ public class VerificationService {
 
         UserIdentityResponse tenant = authModule.findIdentity(grant.getTenantUserId())
                 .orElseThrow(() -> new NotFoundException("User", grant.getTenantUserId().toString()));
+        // The badge first (user, 2026-11-28): the same Aadhaar as before, and a
+        // signed agreement's details. A refusal fails the attempt with its words.
+        java.util.Optional<String> badgeRefusal = authModule.earnVerifiedTenantBadge(
+                grant.getTenantUserId(), outcome.name(), outcome.dateOfBirth(), outcome.gender(),
+                outcome.maskedLastFour(), grant.getServiceCode().name(), now);
+        if (badgeRefusal.isPresent()) {
+            attempt.markFailed(badgeRefusal.get(), now);
+            attemptRepository.save(attempt);
+            log.info("Aadhaar check refused by the account attemptId={}", attempt.getId());
+            return;
+        }
         grant.markVerified(
                 outcome.name(),
                 outcome.dateOfBirth(),
                 outcome.maskedLastFour(),
                 NameMatcher.score(tenant.fullName(), outcome.name()),
-                // Not kept: the address is not part of verification (2026-09-27).
-                null,
-                null,
+                // Kept since 2026-11-28 (user): the unsigned deed names the tenant
+                // from this verified copy, address included. Only the e-Aadhaar
+                // or card QR carries one, the providers leave it null.
+                outcome.address() == null ? null
+                        : outcome.address().length() > 300 ? outcome.address().substring(0, 300) : outcome.address(),
+                outcome.addressPincode(),
                 maskedPhoneMatches(tenant.phone(), outcome.maskedMobile()),
                 true,
                 now);
@@ -798,13 +982,11 @@ public class VerificationService {
         attempt.markSucceeded(now);
         attemptRepository.save(attempt);
 
-        authModule.applyVerifiedIdentity(
-                grant.getTenantUserId(),
-                outcome.name(),
-                outcome.dateOfBirth(),
-                outcome.gender(),
-                grant.getServiceCode().name(),
-                now);
+        // Everything the Aadhaar carries fills the profile (user, 2026-11-28).
+        // The address only from the e-Aadhaar or card QR, and it stays editable.
+        if (outcome.address() != null || outcome.addressPincode() != null) {
+            authModule.prefillAddressFromId(grant.getTenantUserId(), outcome.address(), outcome.addressPincode());
+        }
         log.info("Aadhaar App check passed grantId={} tenantUserId={}", grant.getId(), grant.getTenantUserId());
     }
 
@@ -823,14 +1005,14 @@ public class VerificationService {
                     + "Ask the property owner to correct it before trying again.";
         }
         if (outcome.dateOfBirth() == null) {
-            return "The Aadhaar App did not share your date of birth. Share it and try again.";
+            return "Your Aadhaar did not include your date of birth. Share it and try again.";
         }
         if (!isAdultOn(outcome.dateOfBirth(), LocalDate.now(clock.withZone(IST)))
                 || Boolean.FALSE.equals(outcome.ageAbove18())) {
             return "A tenancy cannot be held by someone under 18.";
         }
         if (outcome.gender() == null) {
-            return "The Aadhaar App did not share your gender. Share it and try again.";
+            return "Your Aadhaar did not include your gender. Share it and try again.";
         }
         return null;
     }
@@ -913,6 +1095,62 @@ public class VerificationService {
                         || grant.getStatus() == VerificationGrantStatus.CANCELLED);
     }
 
+    /** One name, whatever the capitals or spacing. */
+    private static boolean sameName(String verified, String account) {
+        return normalisedName(verified).equals(normalisedName(account));
+    }
+
+    private static String normalisedName(String name) {
+        return name == null ? "" : name.trim().replaceAll("[ \\t\\n\\x0B\\f\\r]+", " ").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Said when an Aadhaar's QR carries no mobile digits to match (2026-11-28). */
+    public static final String NO_MOBILE_ON_AADHAAR = "This Aadhaar does not carry your mobile number, so it cannot "
+            + "be checked. Download a fresh e-Aadhaar from the UIDAI website and upload it.";
+
+    /**
+     * Refuses signing when the account's name, date of birth or gender no longer
+     * matches what a passed check verified (user, 2026-11-28).
+     *
+     * <p>A passed check writes and locks these on the account, but the grant
+     * keeps its own copy, and signing compares the two. Whatever changed them,
+     * the agreement is not signed over details that are not the verified ones.
+     * A gender the check never returned (the OTP route) is not compared.
+     */
+    @Transactional(readOnly = true)
+    public void requireVerifiedIdentityUnchanged(UUID tenancyId, UUID tenantUserId) {
+        List<VerificationGrant> passed = grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId).stream()
+                .filter(grant -> grant.getStatus() == VerificationGrantStatus.VERIFIED)
+                .toList();
+        if (passed.isEmpty()) {
+            return;
+        }
+        UserIdentityResponse account = authModule.findIdentity(tenantUserId)
+                .orElseThrow(() -> new NotFoundException("User", tenantUserId.toString()));
+        // The name too (user, 2026-11-28), compared without regard to capitals or spacing.
+        boolean nameChanged = passed.stream().anyMatch(grant ->
+                grant.getVerifiedName() != null && !sameName(grant.getVerifiedName(), account.fullName()));
+        boolean dobChanged = passed.stream().anyMatch(grant ->
+                grant.getVerifiedDob() != null && !grant.getVerifiedDob().equals(account.dateOfBirth()));
+        boolean genderChanged = passed.stream().anyMatch(grant ->
+                grant.getVerifiedGender() != null && grant.getVerifiedGender() != account.gender());
+        List<String> changed = new java.util.ArrayList<>();
+        if (nameChanged) changed.add("name");
+        if (dobChanged) changed.add("date of birth");
+        if (genderChanged) changed.add("gender");
+        if (changed.isEmpty()) {
+            return;
+        }
+        String what = changed.size() == 1
+                ? changed.get(0) + " has"
+                : String.join(", ", changed.subList(0, changed.size() - 1)) + " and " + changed.getLast() + " have";
+        log.warn("Signing refused: verified identity changed tenancyId={} tenantUserId={} changed={}",
+                tenancyId, tenantUserId, changed);
+        throw new BusinessException(
+                "VERIFIED_IDENTITY_CHANGED",
+                "Your " + what + " changed from your verified Aadhaar details, so the agreement cannot be signed.");
+    }
+
     /**
      * The tenancy went away, so nothing more will be run or charged.
      *
@@ -934,6 +1172,10 @@ public class VerificationService {
     // ---- the details --------------------------------------------------------
 
     private void chargeFor(VerificationGrant grant, VerificationAttempt attempt, Instant now) {
+        // Aadhaar is free (2026-11-28): no charge on any route, the Aadhaar App included.
+        if (VerificationGrant.isFree(grant.getServiceCode())) {
+            return;
+        }
         serviceBalance.spendForService(
                 grant.getOwnerUserId(),
                 grant.getServiceCode(),

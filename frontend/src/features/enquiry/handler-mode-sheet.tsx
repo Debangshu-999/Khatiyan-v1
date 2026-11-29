@@ -94,8 +94,7 @@ export function HandlerModeSheet({ onClose, propertyId }: { onClose: () => void;
 
   return (
     <SheetShell onClose={onClose} title="Assigning enquiries">
-      <Text style={[type.modalDescription, { color: colors.muted }]}>How each new enquiry finds the person who handles it.</Text>
-
+      {/* No line under the title (user, 2026-11-27): the modes say it themselves. */}
       {MODES.map((mode) => (
         <ModeRow
           description={mode.description}

@@ -12,6 +12,15 @@ import {
   UpiClaimsCard,
 } from "@/features/analytics/cards/billing-cards";
 import {
+  CategoriesCard,
+  EscalationsReopensCard,
+  OpenAgeingCard,
+  RaisedVsResolvedCard,
+  ResolutionTimeCard,
+  ResponseTimeCard,
+  StaffPerformanceCard,
+} from "@/features/analytics/cards/concerns-cards";
+import {
   AccrualVsCashCard,
   BudgetCard,
   DepositsCard,
@@ -64,6 +73,13 @@ export const CARD_REGISTRY: Record<string, ComponentType<CardProps>> = {
   "billing.payment_timeliness": TimelinessCard,
   "billing.status_mix": StatusMixCard,
   "billing.upi_claims_pending": UpiClaimsCard,
+  "concerns.categories": CategoriesCard,
+  "concerns.escalations_reopens": EscalationsReopensCard,
+  "concerns.open_ageing": OpenAgeingCard,
+  "concerns.raised_vs_resolved": RaisedVsResolvedCard,
+  "concerns.resolution_time": ResolutionTimeCard,
+  "concerns.response_time": ResponseTimeCard,
+  "concerns.staff_performance": StaffPerformanceCard,
   "finance.accrual_vs_cash": AccrualVsCashCard,
   "finance.budget_vs_actual": BudgetCard,
   "finance.deposits": DepositsCard,

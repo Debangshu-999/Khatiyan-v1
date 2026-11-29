@@ -870,6 +870,11 @@ public class PropertyDiscoveryService {
         if (!matchesRentRange(response.startingRoomRentPaise(), minRentPaise, maxRentPaise)) {
             return false;
         }
+        // Who the PG is for is hard too (user, 2026-11-21): a search for girls shows
+        // only PGs for girls alone, never co-ed or boys' ones that match something else.
+        if (!pgForAllows(response.pgFor(), pgFor)) {
+            return false;
+        }
         // The remaining attribute filters are OR preferences: when any are set, a
         // property qualifies if it matches at least one. Result ranking by match
         // count is applied during sorting.
@@ -932,10 +937,16 @@ public class PropertyDiscoveryService {
     }
 
     private boolean matchesPgFor(PgFor propertyValue, PgFor requestedValue) {
-        return requestedValue == null
-                || requestedValue == PgFor.ANYONE
-                || propertyValue == requestedValue
-                || propertyValue == PgFor.ANYONE;
+        return pgForAllows(propertyValue, requestedValue);
+    }
+
+    /**
+     * Whether a property passes "PG / Hostel for": no choice (or anyone) lets every
+     * property through, a choice only the properties for exactly that audience.
+     * A co-ed PG is not a girls' PG (user, 2026-11-21).
+     */
+    static boolean pgForAllows(PgFor propertyValue, PgFor requestedValue) {
+        return requestedValue == null || requestedValue == PgFor.ANYONE || propertyValue == requestedValue;
     }
 
     private boolean matchesPreferredFor(PreferredTenantType propertyValue, PreferredTenantType requestedValue) {

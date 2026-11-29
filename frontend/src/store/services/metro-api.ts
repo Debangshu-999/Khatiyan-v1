@@ -33,6 +33,8 @@ export const metroApi = api.injectEndpoints({
       keepUnusedDataFor: 3600,
     }),
   }),
+  // Fast Refresh re-runs this module on every edit; see dashboard-api.ts.
+  overrideExisting: __DEV__ ? true : "throw",
 });
 
 export const { useGetMetroSystemsQuery } = metroApi;

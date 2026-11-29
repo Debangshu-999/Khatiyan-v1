@@ -145,6 +145,24 @@ public interface NotificationRecipientRepository extends JpaRepository<Notificat
     long countUnreadByUserIdSinceAndAudience(UUID userId, Instant since, NotificationAudience audience);
 
     /**
+     * P3.10 (2026-11-27): unread for one property, counted on the server. Rows for
+     * another property are left out; rows with no property (account-level) count
+     * everywhere. The property lives in the notification's jsonb data.
+     */
+    @Query(value = """
+        SELECT COUNT(*)
+        FROM notification.notification_recipients r
+        JOIN notification.notifications n ON n.id = r.notification_id
+        WHERE r.user_id = :userId
+          AND r.read_at IS NULL
+          AND r.archived_at IS NULL
+          AND r.created_at >= :since
+          AND (r.audience IS NULL OR r.audience = :audience)
+          AND (n.data ->> 'propertyId' IS NULL OR n.data ->> 'propertyId' = :propertyId)
+    """, nativeQuery = true)
+    long countUnreadInPropertyScope(UUID userId, Instant since, String audience, String propertyId);
+
+    /**
      * Loads one notification recipient row only if it belongs to the user.
      *
      * <p>This is used before user actions such as mark-read/archive so one user

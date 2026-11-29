@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AccountStatusPanel } from "@/features/owner/account-status-panel";
 import { Text, View } from "react-native";
 import { Phone, Search, UserPlus, UserRound } from "lucide-react-native";
 
@@ -13,11 +14,15 @@ import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { useToast } from "@/components/toast";
 import { OwnerStaffProfileSkeleton } from "@/components/skeletons/owner";
 import { PhoneField } from "@/features/auth/auth-ui";
+import { ContactPickButton } from "@/features/contacts/contact-pick-button";
 import { errorMessage } from "@/features/forms/server-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { ActionButton, FormInput, NoticeBar } from "@/features/owner/owner-ui";
 import { formatIndianPhone } from "@/features/owner/phone-display";
 import { DatePickerField, ManagerAccessModal } from "@/features/owner/staff-workspace";
+import { SheetSection } from "@/features/owner/staff-sheet-parts";
+import { BriefcaseArt, IdCardArt, WalletArt } from "@/features/account/settings-art";
+import { PINNED_FOOTER_CLEARANCE, PinnedFooter } from "@/components/pinned-footer";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import { useAppSelector } from "@/store/hooks";
 import {
@@ -32,6 +37,7 @@ import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
 
 /**
  * Assigning a manager to a property.
@@ -60,6 +66,8 @@ export default function OwnerAddManagerScreen() {
   const [phone, setPhone] = useState("");
   const [lookup, setLookup] = useState<ManagerLookup | null>(null);
   const [fullName, setFullName] = useState("");
+  // The name saved on a picked contact: offered for a new person, never over an account's own name.
+  const [pickedName, setPickedName] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [salaryStructure, setSalaryStructure] = useState<SalaryStructure>("MONTHLY");
   const [salary, setSalary] = useState("");
@@ -83,6 +91,7 @@ export default function OwnerAddManagerScreen() {
 
   function changePhone(value: string) {
     setPhone(value);
+    setPickedName("");
     // Everything below the number describes whoever that number belongs to, so
     // changing it discards the answer rather than leaving a name attached to a
     // different person.
@@ -100,6 +109,9 @@ export default function OwnerAddManagerScreen() {
       setLookup(result);
       if (result.exists && result.fullName) {
         setFullName(result.fullName);
+      } else if (!result.exists && pickedName.trim()) {
+        // A new person: the contact's saved name to start from, editable.
+        setFullName(pickedName.trim());
       }
     } catch (error) {
       form.failFromServer(errorMessage(error) || "Could not look up this phone number. Try again.");
@@ -118,6 +130,7 @@ export default function OwnerAddManagerScreen() {
         ? {}
         : { phone: lookup?.message ?? "Look up the phone number before assigning a manager." }),
       ...(fullName.trim() ? {} : { fullName: "Enter the manager's name." }),
+      ...(englishNameError(fullName) ? { fullName: englishNameError(fullName)! } : {}),
       ...(salaryRatePaise ? {} : { salary: "Enter a valid amount." }),
       ...(startDate ? {} : { startDate: "Pick a working start date." }),
     };
@@ -168,9 +181,15 @@ export default function OwnerAddManagerScreen() {
 
   const nameLocked = Boolean(lookup?.exists && lookup.fullName);
 
+  // Assign is pinned at the bottom once the form shows (user, 2026-11-27), like
+  // the staff form.
+  const formShown = Boolean(lookup?.eligible && !assigned);
+
   return (
+    <View style={{ backgroundColor: colors.surface, flex: 1 }}>
     <ScreenScrollView
-      safeAreaEdges={["top", "bottom"]}
+      contentContainerStyle={formShown ? { paddingBottom: PINNED_FOOTER_CLEARANCE } : undefined}
+      safeAreaEdges={formShown ? ["top"] : ["top", "bottom"]}
       surface={colors.surface}
     >
       {/* No back row. The gesture and the hardware button both still leave, and
@@ -197,7 +216,14 @@ export default function OwnerAddManagerScreen() {
           It clamps to ten digits by itself. */}
       {assigned ? null : (
         <Card style={{ borderRadius: 8 }}>
-          <PhoneField error={form.errors.phone} label="Manager phone" onChangeText={changePhone} value={phone} />
+          <PhoneField
+            error={form.errors.phone}
+            label="Manager phone"
+            onChangeText={changePhone}
+            // Pick from the phone's contacts, as Blinkit does (user, 2026-11-15).
+            trailing={<ContactPickButton onPicked={(picked, name) => { changePhone(picked); setPickedName(name); }} />}
+            value={phone}
+          />
           <ActionButton
             disabled={lookupState.isFetching}
             icon={Search}
@@ -214,46 +240,22 @@ export default function OwnerAddManagerScreen() {
           to the field that found them is the wrong emphasis. */}
       {lookup && !assigned ? (
         <Card>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: colors.neutralSoft,
-                borderRadius: 999,
-                height: 46,
-                justifyContent: "center",
-                width: 46,
-              }}
-            >
-              {lookup.exists ? (
-                <UserRound color={colors.ink} size={21} strokeWidth={2} />
-              ) : (
-                <UserPlus color={colors.ink} size={21} strokeWidth={2} />
-              )}
-            </View>
-
-            <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-              <PersonName name={fullName.trim() || "New manager"} />
-              <PersonPhone phone={phone} />
-            </View>
-          </View>
-
-          <NoticeBar
+          {/* The same account panel as the tenant lookup in onboarding (user, 2026-11-21). */}
+          <AccountStatusPanel
+            canOnboard={lookup.eligible}
+            exists={lookup.exists}
             message={lookup.message}
-            title={
-              !lookup.eligible
-                ? "Cannot be assigned"
-                : lookup.exists
-                  ? "Existing Khatiyan account"
-                  // Not "New manager": the notice says what happens next, and
-                  // the card above it already shows who this is.
-                  : "No account yet"
-            }
-            tone={!lookup.eligible ? "danger" : lookup.exists ? "success" : "info"}
+            name={cardName(fullName.trim() || "New manager")}
+            phone={formatIndianPhone(phone)}
+            refusedLabel="Cannot be assigned"
           />
+        </Card>
+      ) : null}
 
-          {lookup.eligible ? (
+      {/* The terms in three cards, as the staff form has them (user, 2026-11-27). */}
+      {lookup && !assigned && lookup.eligible ? (
             <>
+              <SheetSection art={IdCardArt} title="About them">
               {/* An account we already hold owns its own name. Letting the owner
                   retype it here would fork the person's identity across two
                   records — the same account may be a tenant somewhere else. */}
@@ -269,7 +271,7 @@ export default function OwnerAddManagerScreen() {
                   error={form.errors.fullName}
                   label="Full name"
                   onChangeText={(next) => {
-                    setFullName(next);
+                    setFullName(keepEnglishNameLetters(next));
                     form.clearField("fullName");
                   }}
                   placeholder="Manager name"
@@ -279,7 +281,9 @@ export default function OwnerAddManagerScreen() {
               )}
 
               <DatePickerField clearable label="Date of birth" onChange={setDateOfBirth} value={dateOfBirth} />
+              </SheetSection>
 
+              <SheetSection art={WalletArt} title="Pay">
               {/* Structure and rate on one row — one decision read together,
                   "monthly at ₹12,000". Both are free here: nothing has accrued
                   on a manager who has not been created yet. */}
@@ -313,15 +317,9 @@ export default function OwnerAddManagerScreen() {
                   />
                 </View>
               </View>
+              </SheetSection>
 
-              <FormInput
-                label="Benefits provided"
-                multiline
-                onChangeText={setBenefits}
-                placeholder="Optional benefits"
-                value={benefits}
-              />
-
+              <SheetSection art={BriefcaseArt} title="Employment">
               <DatePickerField
                 label="Working start date"
                 onChange={(next) => {
@@ -337,22 +335,22 @@ export default function OwnerAddManagerScreen() {
               </Text>
 
               <FormInput
+                label="Benefits provided"
+                multiline
+                onChangeText={setBenefits}
+                placeholder="Optional benefits"
+                value={benefits}
+              />
+
+              <FormInput
                 label="Notes"
                 multiline
                 onChangeText={setNotes}
                 placeholder="Optional employment notes"
                 value={notes}
               />
-
-              <ActionButton
-                disabled={addState.isLoading || form.blocked}
-                icon={UserPlus}
-                label={addState.isLoading ? "Assigning" : "Assign manager"}
-                onPress={() => void submit()}
-              />
+              </SheetSection>
             </>
-          ) : null}
-        </Card>
       ) : null}
 
       {/* The access step, on the same screen. Closing it leaves the flow, which
@@ -363,6 +361,17 @@ export default function OwnerAddManagerScreen() {
 
       {form.serverError ? <AlertModal message={form.serverError} onClose={form.dismissServerError} /> : null}
     </ScreenScrollView>
+    {formShown ? (
+      <PinnedFooter>
+        <ActionButton
+          disabled={addState.isLoading || form.blocked}
+          icon={UserPlus}
+          label={addState.isLoading ? "Assigning" : "Assign manager"}
+          onPress={() => void submit()}
+        />
+      </PinnedFooter>
+    ) : null}
+    </View>
   );
 }
 

@@ -73,4 +73,24 @@ class OtpDeliveryServiceTest {
         when(provider.type()).thenReturn(type);
         return provider;
     }
+
+    @Test
+    void anSmsDetailOutsideGsm7IsDroppedAndTheCodeStillGoes() {
+        OtpDeliveryProvider smsProvider = provider(OtpDeliveryProviderType.SMS);
+        OtpDeliveryService service = new OtpDeliveryService(List.of(smsProvider), new AsyncOtpDelivery(List.of(smsProvider)));
+
+        service.deliverOtp("+919007433360", null, "123456", OtpPurpose.CASH_PAYMENT, OtpDeliveryChannel.SMS, "Paid for স্কাই");
+
+        verify(smsProvider).sendOtp("+919007433360", "123456", OtpPurpose.CASH_PAYMENT);
+    }
+
+    @Test
+    void theRupeeSignInAnSmsDetailIsSentAsRs() {
+        OtpDeliveryProvider smsProvider = provider(OtpDeliveryProviderType.SMS);
+        OtpDeliveryService service = new OtpDeliveryService(List.of(smsProvider), new AsyncOtpDelivery(List.of(smsProvider)));
+
+        service.deliverOtp("+919007433360", null, "123456", OtpPurpose.CASH_PAYMENT, OtpDeliveryChannel.SMS, "Paid ₹500.");
+
+        verify(smsProvider).sendOtp("+919007433360", "123456", OtpPurpose.CASH_PAYMENT, "Paid Rs.500.");
+    }
 }

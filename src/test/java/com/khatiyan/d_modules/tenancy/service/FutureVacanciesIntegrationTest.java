@@ -88,6 +88,24 @@ class FutureVacanciesIntegrationTest {
         return tenancies.findById(id).orElseThrow();
     }
 
+    /** Unsigned agreements on a free bed count as held; one booked ahead and settled stays do not. */
+    @Test
+    void countsBedsHeldByUnsignedAgreementsPerRoom() {
+        fx.monthlyStay(p, room, "PENDING_ACCEPTANCE", TODAY, null);
+        fx.monthlyStay(p, room, "PENDING_ACCEPTANCE", TODAY, null);
+        fx.monthlyStay(p, otherRoom, "PENDING_ACCEPTANCE", TODAY, null);
+        fx.monthlyStay(p, otherRoom, "ACTIVE", TODAY.minusMonths(2), null);
+        fx.monthlyStay(p, otherRoom, "CANCELLED", TODAY, null);
+        UUID ahead = fx.monthlyStay(p, otherRoom, "PENDING_ACCEPTANCE", TODAY.plusDays(4), null);
+        jdbc.update("UPDATE tenancy.tenancies SET future_vacancy_tenancy_id = ? WHERE id = ?", fixedTerm(otherRoom, 4), ahead);
+
+        assertThat(tenancies.countHeldBedsByRoom(p))
+                .extracting(TenancyRepository.HeldBeds::getRoomId, TenancyRepository.HeldBeds::getBeds)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(room, 2L),
+                        org.assertj.core.groups.Tuple.tuple(otherRoom, 1L));
+    }
+
     @Test
     void offersOnlyStaysCertainToEndInsideTheirWindow() {
         fixedTerm(room, 4);

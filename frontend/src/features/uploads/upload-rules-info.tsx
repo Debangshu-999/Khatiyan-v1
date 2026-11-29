@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
-import { Info } from "lucide-react-native";
+import { CircleHelp } from "lucide-react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { InfoModal } from "@/components/info-modal";
+import { InfoPoints } from "@/components/charts/chart-card";
 import { DOCUMENT_UPLOAD, PDF_UPLOAD, PHOTO_UPLOAD } from "@/features/uploads/upload-limits";
-import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
 /**
@@ -40,32 +39,24 @@ export function UploadRulesInfo({
       </AnimatedPressable>
 
       {open ? (
+        // The analytics info style, each term a sub-heading (P3.12.b, 2026-11-27).
         <InfoModal onClose={() => setOpen(false)} title="What you can upload">
-          {max != null ? <Rule label="How many" value={`Up to ${max} ${documents ? "files" : "images"}`} /> : null}
-          <Rule label="Photo formats" value={PHOTO_UPLOAD.label} />
-          <Rule label="Photo size" value={`Up to ${PHOTO_UPLOAD.maxLabel} each, larger photos are shrunk to fit`} />
-          {documents ? (
-            <>
-              <Rule label="Document formats" value={(documents === "pdf" ? PDF_UPLOAD : DOCUMENT_UPLOAD).label} />
-              <Rule label="Document size" value={`Up to ${(documents === "pdf" ? PDF_UPLOAD : DOCUMENT_UPLOAD).maxLabel} each`} />
-            </>
-          ) : null}
-          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
-            Anything outside these is refused at upload.
-          </Text>
+          <InfoPoints
+            points={[
+              ...(max != null ? [`How many: up to ${max} ${documents ? "files" : "images"}`] : []),
+              `Photo formats: ${PHOTO_UPLOAD.label}`,
+              `Photo size: up to ${PHOTO_UPLOAD.maxLabel} each, larger photos are shrunk to fit`,
+              ...(documents
+                ? [
+                    `Document formats: ${(documents === "pdf" ? PDF_UPLOAD : DOCUMENT_UPLOAD).label}`,
+                    `Document size: up to ${(documents === "pdf" ? PDF_UPLOAD : DOCUMENT_UPLOAD).maxLabel} each`,
+                  ]
+                : []),
+              "Anything outside these is refused at upload.",
+            ]}
+          />
         </InfoModal>
       ) : null}
     </>
   );
 }
-
-function Rule({ label, value }: { label: string; value: string }) {
-  const { colors, fonts, type } = useTheme();
-  return (
-    <View style={{ gap: 2, paddingBottom: spacing.xs }}>
-      <Text style={[type.caption, { color: colors.kicker }]}>{label}</Text>
-      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{value}</Text>
-    </View>
-  );
-}
-import { CircleHelp } from "lucide-react-native";

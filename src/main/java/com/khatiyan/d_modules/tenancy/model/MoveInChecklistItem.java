@@ -43,6 +43,33 @@ public class MoveInChecklistItem {
     @Column(name = "section", nullable = false, length = 10)
     private MoveInSection section = MoveInSection.ROOM;
 
+    /** Why the tenant disputes this item, when they do (2026-11-21, V6280). */
+    @Column(name = "dispute_reason", length = 300)
+    private String disputeReason;
+
+    /** The tenant's own photo of it, optional. */
+    @Column(name = "dispute_photo_url")
+    private String disputePhotoUrl;
+
+    /** CORRECTED or KEPT, once management has answered the dispute. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "resolution", length = 10)
+    private DisputeResolution resolution;
+
+    /** Management's reason, optional. */
+    @Column(name = "resolution_note", length = 300)
+    private String resolutionNote;
+
+    /** The condition as first recorded, kept when it is corrected. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "original_condition", length = 10)
+    private ItemCondition originalCondition;
+
+    /** The photos as first recorded, kept when they are replaced. */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "original_photo_urls", columnDefinition = "jsonb")
+    private java.util.List<String> originalPhotoUrls;
+
     /** 1 to 3 photos of this item (V6248, user, 2026-10-29). */
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "photo_urls", columnDefinition = "jsonb", nullable = false)
@@ -79,5 +106,51 @@ public class MoveInChecklistItem {
     /** The condition, or for an item recorded before conditions, what its level reads as. */
     public ItemCondition condition() {
         return itemCondition != null ? itemCondition : ItemCondition.fromLevel(damageLevel);
+    }
+
+    /** Whether the tenant disputes it. */
+    public boolean disputed() {
+        return disputeReason != null;
+    }
+
+    /** Whether management has answered its dispute. */
+    public boolean resolved() {
+        return resolution != null;
+    }
+
+    /** The tenant's dispute of this item: a reason, and a photo if they took one. */
+    void dispute(String reason, String photoUrl) {
+        this.disputeReason = reason;
+        this.disputePhotoUrl = photoUrl;
+    }
+
+    /**
+     * Management's answer. A condition or photos that differ correct the item, and
+     * the first recording is kept beside them; the same ones keep it as recorded.
+     */
+    /** Unanswered when the property's 48 hours ran out: the tenant's version stands. */
+    void lapse() {
+        this.resolution = DisputeResolution.LAPSED;
+    }
+
+    void resolve(ItemCondition condition, java.util.List<String> photos, String note) {
+        ItemCondition before = condition();
+        boolean newPhotos = photos != null && !photos.isEmpty() && !photos.equals(photoUrls);
+        if (newPhotos && photos.size() > 3) {
+            throw new com.khatiyan.c_shared.exception.ValidationException("Add at most 3 photos of " + name);
+        }
+        boolean corrected = (condition != null && condition != before) || newPhotos;
+        if (corrected) {
+            this.originalCondition = before;
+            if (newPhotos) {
+                this.originalPhotoUrls = new java.util.ArrayList<>(photoUrls);
+                this.photoUrls = new java.util.ArrayList<>(photos);
+            }
+            if (condition != null) {
+                this.itemCondition = condition;
+            }
+        }
+        this.resolution = corrected ? DisputeResolution.CORRECTED : DisputeResolution.KEPT;
+        this.resolutionNote = note;
     }
 }

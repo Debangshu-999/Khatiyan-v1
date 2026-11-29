@@ -4,7 +4,9 @@ import DateTimePicker, { type DateTimePickerEvent } from "@react-native-communit
 import NetInfo from "@react-native-community/netinfo";
 import { CircleHelp, Clock, MapPin, ScanLine, Trash2, Wifi } from "lucide-react-native";
 
+import { LinearGradient } from "expo-linear-gradient";
 import { AlertModal } from "@/components/alert-modal";
+import { AutoCheckInArt, BookingHistoryArt, LocationPinArt, RollCallArt, WifiRouterArt } from "@/components/control-art";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { HowItWorksSheet } from "@/components/how-it-works-sheet";
 import { IconSwitch } from "@/components/icon-switch";
@@ -12,7 +14,6 @@ import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
 import { PinnedFooter, PINNED_FOOTER_CLEARANCE } from "@/components/pinned-footer";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { SectionHeading } from "@/components/section-heading";
 import { Skeleton } from "@/components/skeletons/primitives";
 import { useToast } from "@/components/toast";
 import { errorMessage } from "@/features/forms/server-error";
@@ -27,6 +28,7 @@ import {
   useRemoveRollCallWifiMutation,
   useSaveRollCallSettingsMutation,
   type RollCallSettings,
+  windowStartsOnLabel,
 } from "@/store/services/roll-call-api";
 import { cardShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
@@ -93,7 +95,7 @@ export default function OwnerRollCallSettingsScreen() {
   async function saveSettings() {
     if (!settings || !view) return;
     try {
-      await save({
+      const saved = await save({
         body: {
           autoCheckIn: view.autoCheckIn,
           enabled: view.enabled,
@@ -104,7 +106,10 @@ export default function OwnerRollCallSettingsScreen() {
         propertyId,
       }).unwrap();
       setEdits({});
-      toast.success("Attendance settings saved");
+      // A window changed after tonight's opened waits a night: say so (user, 2026-11-15).
+      toast.success(saved.windowStartsOn
+        ? `Saved. The new window starts ${windowStartsOnLabel(saved.windowStartsOn)}`
+        : "Attendance settings saved");
     } catch (caught) {
       setRefusal(errorMessage(caught));
       void query.refetch();
@@ -147,7 +152,15 @@ export default function OwnerRollCallSettingsScreen() {
         <SettingsSkeleton />
       ) : (
         <View style={{ gap: spacing.lg }}>
-          <View style={[card, { alignItems: "center", flexDirection: "row", gap: spacing.md }]}>
+          {/* On a blue gradient, as the notice cards are (user, 2026-11-22). */}
+          <View style={[card, { overflow: "hidden", padding: 0 }]}>
+          <LinearGradient
+            colors={["#EAF2FF", "#FFFFFF"]}
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={{ alignItems: "center", flexDirection: "row", gap: spacing.md, padding: spacing.md }}
+          >
+            <RollCallArt size={40} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>Take attendance</Text>
               <Text style={[type.caption, { color: colors.muted }]}>
@@ -162,10 +175,13 @@ export default function OwnerRollCallSettingsScreen() {
               raised
               renderIcon={(color) => <ScanLine color={color} size={14} strokeWidth={2.4} />}
             />
+          </LinearGradient>
           </View>
 
           {/* Right under the roll call switch (user, 2026-11-15). */}
           <View style={[card, { alignItems: "center", flexDirection: "row", gap: spacing.md }]}>
+            {/* Its own colour drawing (user, 2026-11-22). */}
+            <AutoCheckInArt size={40} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>Automatic check-in</Text>
               <Text style={[type.caption, { color: colors.muted }]}>
@@ -184,9 +200,7 @@ export default function OwnerRollCallSettingsScreen() {
 
           {/* Asked for once roll call is turned on (user, 2026-11-15). */}
           {view!.enabled ? (
-            <View style={{ gap: spacing.sm }}>
-              {/* "Attendance window", its line under the heading, the labels in the borders (user, 2026-11-15). */}
-              <SectionHeading title="Attendance window" />
+            <SettingsSection art={BookingHistoryArt} title="Attendance window">
               {/* No helper line (user, 2026-11-15). Only the error, under the fields, when both times match. */}
               <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs }}>
                 <WindowTime label="Opens" minutes={view!.windowStartMinute} onPick={(minutes) => edit({ windowStartMinute: minutes })} />
@@ -194,71 +208,79 @@ export default function OwnerRollCallSettingsScreen() {
               </View>
               {view!.windowStartMinute != null && view!.windowStartMinute === view!.windowEndMinute ? (
                 <Text style={[type.caption, { color: colors.danger }]}>Pick different times for opening and closing.</Text>
+              ) : settings?.windowStartsOn && edits.windowStartMinute === undefined && edits.windowEndMinute === undefined ? (
+                // A saved change still waiting for its night, and the window tonight keeps meanwhile.
+                <View style={{ alignItems: "center", flexDirection: "row", gap: 6 }}>
+                  <Clock color={colors.warningText} size={14} strokeWidth={2.3} />
+                  <Text style={[type.caption, { color: colors.warningText, flex: 1, fontFamily: fonts.sansSemiBold }]}>
+                    {`New window starts ${windowStartsOnLabel(settings.windowStartsOn)}. Tonight runs ${minutesLabel(settings.tonightStartMinute ?? null)} - ${minutesLabel(settings.tonightEndMinute ?? null)}.`}
+                  </Text>
+                </View>
               ) : null}
-            </View>
+            </SettingsSection>
           ) : null}
 
           {view!.autoCheckIn ? (
             <>
-              <View style={{ gap: spacing.sm }}>
-                <SectionHeading
-                  title="Property WiFi"
-                  trailingInline
-                  trailing={
-                    <AnimatedPressable accessibilityLabel="How property WiFi works" accessibilityRole="button" hitSlop={10}
-                      onPress={() => setWifiHelpOpen(true)} style={{ alignItems: "center", height: 26, justifyContent: "center", width: 26 }}>
-                      <CircleHelp color={colors.kicker} size={20} strokeWidth={2.4} />
-                    </AnimatedPressable>
-                  }
-                />
-                {/* Every network the property has added, in one grey box (user, 2026-11-15): one per floor
-                    or wing, any of them marks a tenant present. No Connected chip in here. */}
-                <View style={{ backgroundColor: colors.neutralSoft, borderCurve: "continuous", borderRadius: radii.card, gap: spacing.xs, padding: spacing.sm }}>
-                  {settings.wifi.length === 0 ? (
-                    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, padding: spacing.sm }}>
-                      <Wifi color={colors.muted} size={20} strokeWidth={2.2} />
-                      <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 14 }}>No WiFi added yet</Text>
-                    </View>
-                  ) : settings.wifi.map((router) => (
-                    <View key={router.id} style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, padding: spacing.sm }}>
-                      <Wifi color={colors.primary} size={20} strokeWidth={2.2} />
-                      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                        <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>{router.ssid ?? "Unnamed network"}</Text>
-                        <Text style={[type.caption, { color: colors.muted }]}>{router.bssid}</Text>
-                      </View>
-                      <AnimatedPressable accessibilityLabel={`Remove ${router.ssid ?? "this WiFi"}`} accessibilityRole="button" hitSlop={8} onPress={() => setRemoving(router)}>
-                        <Trash2 color={colors.danger} size={19} strokeWidth={2.2} />
-                      </AnimatedPressable>
-                    </View>
-                  ))}
-                </View>
+              <SettingsSection
+                art={WifiRouterArt}
+                title="Property WiFi"
+                trailing={
+                  <AnimatedPressable accessibilityLabel="How property WiFi works" accessibilityRole="button" hitSlop={10}
+                    onPress={() => setWifiHelpOpen(true)} style={{ alignItems: "center", height: 26, justifyContent: "center", width: 26 }}>
+                    <CircleHelp color={colors.kicker} size={19} strokeWidth={2.4} />
+                  </AnimatedPressable>
+                }
+              >
+                {/* Every network the property has added (user, 2026-11-15): one per floor or wing, any of
+                    them marks a tenant present. A bordered list, hairlines between (user, 2026-11-22). */}
+                {settings.wifi.length === 0 ? (
+                  <View style={{ alignItems: "center", borderColor: colors.borderStrong, borderCurve: "continuous", borderRadius: 12, borderStyle: "dashed", borderWidth: 1.5, gap: 4, paddingHorizontal: spacing.md, paddingVertical: spacing.md }}>
+                    <WifiRouterArt size={36} />
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>No WiFi added yet</Text>
+                    <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12.5, textAlign: "center" }}>Connect to the property's WiFi, then tap Use this WiFi.</Text>
+                  </View>
+                ) : (
+                  <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, overflow: "hidden" }}>
+                    {settings.wifi.map((router, index) => (
+                      <WifiRow
+                        bssid={router.bssid}
+                        first={index === 0}
+                        key={router.id}
+                        name={router.ssid ?? "Unnamed network"}
+                        trailing={
+                          <AnimatedPressable
+                            accessibilityLabel={`Remove ${router.ssid ?? "this WiFi"}`}
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() => setRemoving(router)}
+                            style={{ alignItems: "center", backgroundColor: colors.neutralSoft, borderRadius: 999, height: 32, justifyContent: "center", width: 32 }}
+                          >
+                            <Trash2 color={colors.danger} size={16} strokeWidth={2.3} />
+                          </AnimatedPressable>
+                        }
+                      />
+                    ))}
+                  </View>
+                )}
                 {/* The phone's own network, under the box, until it is added and moves in. */}
                 {current && !currentAdded ? (
-                  <View style={[card, { alignItems: "center", flexDirection: "row", gap: spacing.sm }]}>
-                    <Wifi color={colors.successText} size={20} strokeWidth={2.2} />
-                    <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                      <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>{current.ssid ?? "This network"}</Text>
-                      <Text style={[type.caption, { color: colors.muted }]}>{current.bssid}</Text>
-                    </View>
-                    <ConnectedLabel />
+                  <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, overflow: "hidden" }}>
+                    <WifiRow bssid={current.bssid} connected first name={current.ssid ?? "This network"} trailing={<ConnectedLabel />} />
                   </View>
                 ) : null}
                 <View style={{ flexDirection: "row" }}>
                   <ActionButton disabled={addState.isLoading || Platform.OS === "web" || currentAdded} icon={Wifi} label={addState.isLoading ? "Adding" : "Use this WiFi"} onPress={() => void useThisWifi()} variant="secondary" />
                 </View>
-              </View>
+              </SettingsSection>
 
-              <View style={{ gap: spacing.sm }}>
-                <SectionHeading title="Location" />
-                <View style={[card, { alignItems: "center", flexDirection: "row", gap: spacing.sm }]}>
-                  <MapPin color={colors.danger} size={20} strokeWidth={2.2} />
-                  <Text style={[type.caption, { color: colors.muted, flex: 1 }]}>
-                    {property?.latitude != null
-                      ? `Within ${settings.radiusMeters} m of the property's pin, when WiFi does not match. Fake locations are refused.`
-                      : "Set the property's location on its profile to check by location."}
-                  </Text>
-                </View>
-              </View>
+              <SettingsSection art={LocationPinArt} title="Location">
+                <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 19 }}>
+                  {property?.latitude != null
+                    ? `Within ${settings.radiusMeters} m of the property's pin, when WiFi does not match. Fake locations are refused.`
+                    : "Set the property's location on its profile to check by location."}
+                </Text>
+              </SettingsSection>
             </>
           ) : null}
         </View>
@@ -289,6 +311,29 @@ export default function OwnerRollCallSettingsScreen() {
         <ActionButton disabled={!canSave} label={saveState.isLoading ? "Saving" : "Save"} onPress={() => void saveSettings()} />
       </View>
     </PinnedFooter>
+    </View>
+  );
+}
+
+/**
+ * A part of the settings as a card (user, 2026-11-22): its colour drawing and title in a
+ * header row, a hairline, then its fields. In place of the blue-bar sub headings.
+ */
+function SettingsSection({ art: Art, children, title, trailing }: {
+  art: React.ComponentType<{ size?: number | string }>;
+  children: React.ReactNode;
+  title: string;
+  trailing?: React.ReactNode;
+}) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden", ...cardShadow(colors.shadow) }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 12 }}>
+        <Art size={30} />
+        <Text style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 15.5 }}>{title}</Text>
+        {trailing}
+      </View>
+      <View style={{ borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, padding: spacing.md }}>{children}</View>
     </View>
   );
 }
@@ -327,6 +372,32 @@ const WIFI_HOW_IT_WORKS = [
 ];
 
 /** Green "Connected" beside the network this phone is on (user, 2026-11-15). */
+/**
+ * One network (user, 2026-11-22): the WiFi mark in an outlined square, green for the phone's
+ * own network, the name in bold and the router's id in mono under it, an action at the right.
+ */
+function WifiRow({ bssid, connected = false, first, name, trailing }: {
+  bssid: string;
+  connected?: boolean;
+  first: boolean;
+  name: string;
+  trailing: React.ReactNode;
+}) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ alignItems: "center", borderTopColor: colors.border, borderTopWidth: first ? 0 : 1, flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 10 }}>
+      <View style={{ alignItems: "center", borderColor: connected ? colors.successText : colors.border, borderCurve: "continuous", borderRadius: 10, borderWidth: 1, height: 38, justifyContent: "center", width: 38 }}>
+        <Wifi color={connected ? colors.successText : colors.primary} size={19} strokeWidth={2.4} />
+      </View>
+      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>{name}</Text>
+        <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.mono, fontSize: 11.5, letterSpacing: 0.3 }}>{bssid}</Text>
+      </View>
+      {trailing}
+    </View>
+  );
+}
+
 function ConnectedLabel() {
   const { colors, fonts } = useTheme();
   return (

@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.tenancy.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -23,6 +26,15 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class PendingExitScheduler {
 
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     private final PendingExitService pendingExitService;
@@ -34,7 +46,7 @@ public class PendingExitScheduler {
     @EventListener(ApplicationReadyEvent.class)
     @SchedulerLock(name = "tenancy-markPendingExit-startupCatchUp", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void markDueOnStartup() {
-        markDue(LocalDate.now(IST));
+        markDue(LocalDate.now(clock.withZone(IST)));
     }
 
     @Scheduled(
@@ -42,7 +54,7 @@ public class PendingExitScheduler {
             zone = "${app.tenancy.pending-exit-zone:Asia/Kolkata}")
     @SchedulerLock(name = "tenancy-markPendingExit", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void markDueNightly() {
-        markDue(LocalDate.now(IST));
+        markDue(LocalDate.now(clock.withZone(IST)));
     }
 
     /** Returns how many stays became pending exit. */

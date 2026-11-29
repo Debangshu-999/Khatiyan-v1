@@ -21,7 +21,9 @@ import com.khatiyan.d_modules.verification.model.VerificationGrantStatus;
 public record TenantIdentityChecksResponse(
         List<VerificationGrantResponse> ekycChecks,
         ManualCheck manualCheck,
-        boolean verifiedBeforeKhatiyan) {
+        boolean verifiedBeforeKhatiyan,
+        /** The tenant's Verified tenant badge, whatever this stay used (user, 2026-11-28). Null without one. */
+        com.khatiyan.a_auth.api.dto.VerifiedTenantBadge verifiedTenant) {
 
     /** @param checkedByName null when that account is gone */
     public record ManualCheck(
@@ -30,13 +32,24 @@ public record TenantIdentityChecksResponse(
             Gender gender,
             boolean ageChecked,
             Instant checkedAt,
-            String checkedByName) {
+            String checkedByName,
+            /** OWNER or MANAGER, beside the name (user, 2026-11-21). Null when not known. */
+            String checkedByRole) {
     }
 
     public static TenantIdentityChecksResponse of(
             List<VerificationGrant> grants,
             IdCheckRecord idCheck,
             String checkedByName,
+            boolean verifiedBeforeKhatiyan) {
+        return of(grants, idCheck, checkedByName, null, verifiedBeforeKhatiyan);
+    }
+
+    public static TenantIdentityChecksResponse of(
+            List<VerificationGrant> grants,
+            IdCheckRecord idCheck,
+            String checkedByName,
+            String checkedByRole,
             boolean verifiedBeforeKhatiyan) {
         return new TenantIdentityChecksResponse(
                 grants.stream()
@@ -51,7 +64,14 @@ public record TenantIdentityChecksResponse(
                                 idCheck.gender(),
                                 idCheck.ageChecked(),
                                 idCheck.checkedAt(),
-                                checkedByName),
-                verifiedBeforeKhatiyan);
+                                checkedByName,
+                                checkedByRole),
+                verifiedBeforeKhatiyan,
+                null);
+    }
+
+    /** The same, with the tenant's badge (2026-11-28). */
+    public TenantIdentityChecksResponse withVerifiedTenant(com.khatiyan.a_auth.api.dto.VerifiedTenantBadge badge) {
+        return new TenantIdentityChecksResponse(ekycChecks, manualCheck, verifiedBeforeKhatiyan, badge);
     }
 }

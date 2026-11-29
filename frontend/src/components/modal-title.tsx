@@ -1,5 +1,7 @@
 import { Text, type TextProps } from "react-native";
 
+import { fonts } from "@/theme/typography";
+
 export type ModalTitleProps = Omit<TextProps, "adjustsFontSizeToFit" | "numberOfLines"> & {
   minimumFontScale?: number;
   /** A person's name stays on one line and shrinks to fit, never broken across lines. */
@@ -27,7 +29,7 @@ export function ModalTitle({ style, fullWidth = false, minimumFontScale = 0.65, 
       adjustsFontSizeToFit
       minimumFontScale={minimumFontScale}
       numberOfLines={1}
-      style={[style, { flexShrink: 1, maxWidth: span, minWidth: 0, width: span }]}
+      style={[style, TITLE_FACE, { flexShrink: 1, maxWidth: span, minWidth: 0, width: span }]}
     />;
   }
   return <Text
@@ -35,6 +37,9 @@ export function ModalTitle({ style, fullWidth = false, minimumFontScale = 0.65, 
     android_hyphenationFrequency="normal"
     textBreakStrategy="highQuality"
     {...props}
-    style={[style, { flexShrink: 1, maxWidth: span, minWidth: 0, width: span }]}
+    style={[style, TITLE_FACE, { flexShrink: 1, maxWidth: span, minWidth: 0, width: span }]}
   />;
 }
+
+/** Every modal title in the slab (user, 2026-11-26), whatever face its caller passed. */
+const TITLE_FACE = { fontFamily: fonts.modalTitle };

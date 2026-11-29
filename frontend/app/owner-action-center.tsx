@@ -2,26 +2,23 @@ import { useCallback, useMemo, useState } from "react";
 import { LoadFailed } from "@/components/load-failed";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import { useRouteGate } from "@/features/owner/route-gates";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { Check } from "lucide-react-native";
 
 import { EmptyState } from "@/components/empty-state";
 import { FilterPillRow } from "@/components/filter-bubbles";
-import { LedgerRow } from "@/components/ledger-row";
+import { ActionCard } from "@/features/owner/action-card";
 import { OwnerActionCenterSkeleton } from "@/components/skeletons/owner";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { useFocusEffect } from "expo-router";
 import { useAppSelector } from "@/store/hooks";
 import { useGetOwnerDashboardQuery } from "@/store/services/dashboard-api";
-import type { ThemeColors } from "@/theme/colors";
 import { spacing } from "@/theme/spacing";
-import { useTheme } from "@/theme/use-theme";
 
 const ALL_CAUGHT_UP_ILLUSTRATION = require("../assets/empty-states/All-Caught-Up_512x512.png");
 
-import { ACTION_FILTERS as FILTERS, buildActionItems, countActionItems, type ActionFilter, type ActionItem, type ActionTone } from "@/features/owner/action-center";
-import { FitText } from "@/components/fit-text";
+import { ACTION_FILTERS as FILTERS, buildActionItems, countActionItems, type ActionFilter } from "@/features/owner/action-center";
 
 export default function OwnerActionCenterScreen() {
   const router = useGuardedRouter();
@@ -90,10 +87,10 @@ export default function OwnerActionCenterScreen() {
               }
             />
           ) : (
-            <View style={{ gap: spacing.sm }}>
+            <View style={{ gap: spacing.md }}>
               {visibleItems.map((item) => (
                 // No moving red glow any more (user, 2026-10-27): the card's fill says how urgent it is.
-                <ActionRow item={item} key={item.key} onPress={() => routeGate(item.route, () => router.push(item.route))} />
+                <ActionCard item={item} key={item.key} onPress={() => routeGate(item.route, () => router.push(item.route))} />
               ))}
             </View>
           )}
@@ -104,36 +101,5 @@ export default function OwnerActionCenterScreen() {
       ) : null}
       {routeGateDialog}
     </ScreenScrollView>
-  );
-}
-
-/**
- * The card's pale fill and its count's colour, by how urgent the item is (user, 2026-10-27). The
- * ordinary ones are pale grey, not pale blue: pale blue fills are kept off cards app-wide.
- */
-function toneColors(colors: ThemeColors, tone: ActionTone) {
-  if (tone === "danger") return { accent: colors.danger, soft: colors.dangerSoft };
-  if (tone === "warning") return { accent: colors.warningText, soft: colors.warningSoft };
-  return { accent: colors.primary, soft: colors.neutralSoft };
-}
-
-
-function ActionRow({ item, onPress }: { item: ActionItem; onPress: () => void }) {
-  const { colors, fonts } = useTheme();
-  const palette = toneColors(colors, item.tone);
-
-  return (
-    <LedgerRow
-      caption={item.detail}
-      fill={palette.soft}
-      icon={item.icon}
-      onPress={onPress}
-      title={item.label}
-      trailing={
-        <FitText numberOfLines={1} style={{ color: palette.accent, fontFamily: fonts.display, fontSize: 16, fontVariant: ["tabular-nums"], }}>
-          {item.badge}
-        </FitText>
-      }
-    />
   );
 }

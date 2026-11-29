@@ -429,6 +429,12 @@ export type ManagerResource =
   | "NOTICES"
   | "CONCERNS"
   | "FOOD"
+  /** The Dashboard insights, one per division, View only (2026-11-27). */
+  | "DASHBOARD_BILLING"
+  | "DASHBOARD_FINANCE"
+  | "DASHBOARD_TENANCY"
+  | "DASHBOARD_CONCERNS"
+  | "DASHBOARD_LEADS"
   /**
    * The property's shared conversations — the chat screen's Tenants section.
    *

@@ -34,7 +34,8 @@ export function NotificationRow({ notification, onPress, unread }: Props) {
   const urgency = urgencySignal(notification.priority);
   const allDetails = notificationDetails(notification);
   // The property names the place, so it rides the time line rather than a row.
-  const place = allDetails.find((detail) => detail.label === "Property")?.value;
+  // Read for every kind, not only the ones whose details list it (user, 2026-11-27).
+  const place = notification.data?.propertyName || allDetails.find((detail) => detail.label === "Property")?.value;
   const details = allDetails.filter((detail) => detail.label !== "Property");
   const when = formatRelative(notification.createdAt);
 
@@ -45,7 +46,8 @@ export function NotificationRow({ notification, onPress, unread }: Props) {
         // Unread is pale blue with a blue border (user, 2026-10-31). The New pill
         // says what it means, for a reader who cannot tell the colour.
         backgroundColor: isUnread ? colors.primarySoft : colors.surface,
-        borderColor: isUnread ? colors.primary : colors.borderStrong,
+        // No blue outline on unread (user, 2026-11-15): the edge takes the fill, so nothing shifts.
+        borderColor: isUnread ? colors.primarySoft : colors.borderStrong,
         borderCurve: "continuous",
         borderRadius: radii.card,
         borderWidth: 1,
@@ -224,6 +226,11 @@ function notificationDetails(notification: NotificationItem) {
       add(details, "Reason", data.reason);
       add(details, "Tenancy", code(data.tenancyReferenceCode));
       break;
+    // A disputed move-in checklist and its answer (2026-11-21).
+    case "MOVE_IN_CHECKLIST_DISPUTED":
+    case "MOVE_IN_CHECKLIST_RESOLVED":
+      add(details, "Property", data.propertyName);
+      break;
     case "TENANCY_ROOM_TRANSFERRED":
       add(details, "Property", data.propertyName);
       add(details, "New room", data.newRoomNumber);
@@ -277,7 +284,9 @@ function notificationDetails(notification: NotificationItem) {
     case "CONCERN_RELEASED":
     case "CONCERN_RESOLVED":
     case "CONCERN_REOPENED":
+    case "CONCERN_ESCALATION_REMINDER":
       add(details, "Property", data.propertyName);
+      add(details, "Escalation", data.escalationLabel);
       add(details, "Concern", data.concernTitle);
       add(details, "Status", titleCase(data.status));
       add(details, "Reference", code(data.concernReferenceCode));

@@ -11,7 +11,7 @@ import com.khatiyan.d_modules.property.model.ManagerResource;
  * Every metric the analytics screens can show, with what it takes to see it.
  *
  * <p>The string key is the contract with the app and the AI. The constant name
- * is Java's alone. The Concerns phase adds its keys here.
+ * is Java's alone.
  */
 public enum MetricKey {
 
@@ -62,7 +62,17 @@ public enum MetricKey {
     TENANTS_TRANSITIONED_VS_NEW("tenants.transitioned_vs_new", AnalyticsDivision.TENANTS, MetricScope.PERIOD, false, ManagerResource.TENANCIES),
     TENANTS_TIME_TO_SIGN("tenants.time_to_sign", AnalyticsDivision.TENANTS, MetricScope.PERIOD, false, ManagerResource.TENANCIES),
     /** Left out of the response entirely when food is off for the property. */
-    TENANTS_FOOD_SUBSCRIPTIONS("tenants.food_subscriptions", AnalyticsDivision.TENANTS, MetricScope.PERIOD, false, ManagerResource.FOOD);
+    TENANTS_FOOD_SUBSCRIPTIONS("tenants.food_subscriptions", AnalyticsDivision.TENANTS, MetricScope.PERIOD, false, ManagerResource.FOOD),
+
+    /** Concerns, spec §5.5 #36–42 (P1.2, 2026-11-25). */
+    CONCERNS_OPEN_AGEING("concerns.open_ageing", AnalyticsDivision.CONCERNS, MetricScope.NOW, false, ManagerResource.CONCERNS),
+    CONCERNS_RESPONSE_TIME("concerns.response_time", AnalyticsDivision.CONCERNS, MetricScope.PERIOD, false, ManagerResource.CONCERNS),
+    CONCERNS_RESOLUTION_TIME("concerns.resolution_time", AnalyticsDivision.CONCERNS, MetricScope.PERIOD, false, ManagerResource.CONCERNS),
+    CONCERNS_CATEGORIES("concerns.categories", AnalyticsDivision.CONCERNS, MetricScope.PERIOD, false, ManagerResource.CONCERNS),
+    /** Owner only: staff matters are the owner's (spec §6.7). */
+    CONCERNS_STAFF_PERFORMANCE("concerns.staff_performance", AnalyticsDivision.CONCERNS, MetricScope.PERIOD, true, ManagerResource.CONCERNS),
+    CONCERNS_ESCALATIONS_REOPENS("concerns.escalations_reopens", AnalyticsDivision.CONCERNS, MetricScope.PERIOD, false, ManagerResource.CONCERNS),
+    CONCERNS_RAISED_VS_RESOLVED("concerns.raised_vs_resolved", AnalyticsDivision.CONCERNS, MetricScope.PERIOD, false, ManagerResource.CONCERNS);
 
     private final String key;
     private final AnalyticsDivision division;
@@ -98,7 +108,10 @@ public enum MetricKey {
         if (ownerOnly) {
             return false;
         }
-        return resources.stream().allMatch(resource -> levels.getOrDefault(resource, ManagerAccessLevel.NONE).canView());
+        // The division's Dashboard permission shows all of it (user, 2026-11-27).
+        // The per-metric resources record which module a figure comes from; they
+        // no longer decide who sees it.
+        return division.resources().stream().anyMatch(resource -> levels.getOrDefault(resource, ManagerAccessLevel.NONE).canView());
     }
 
     public static EnumSet<MetricKey> visibleIn(

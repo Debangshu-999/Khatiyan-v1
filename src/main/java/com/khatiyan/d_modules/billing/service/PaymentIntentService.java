@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
@@ -59,6 +62,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class PaymentIntentService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     /** The two states that block a fresh attempt. */
     /**
@@ -468,12 +480,12 @@ public class PaymentIntentService {
     /** Defaults to the current IST month, so a missing or unusable param still answers. */
     private YearMonth parseMonth(String month) {
         if (month == null || month.isBlank()) {
-            return YearMonth.now(IST);
+            return YearMonth.now(clock.withZone(IST));
         }
         try {
             return YearMonth.parse(month.trim());
         } catch (DateTimeParseException ignored) {
-            return YearMonth.now(IST);
+            return YearMonth.now(clock.withZone(IST));
         }
     }
 
@@ -497,9 +509,9 @@ public class PaymentIntentService {
         // Oldest first out of the repository, so the head is the longest wait.
         long oldestDays = waiting.isEmpty()
                 ? 0
-                : Duration.between(waiting.get(0).getCreatedAt(), Instant.now()).toDays();
+                : Duration.between(waiting.get(0).getCreatedAt(), Instant.now(clock)).toDays();
 
-        YearMonth thisMonth = YearMonth.now(IST);
+        YearMonth thisMonth = YearMonth.now(clock.withZone(IST));
         long resolvedThisMonth = paymentIntentRepository
                 .countByPropertyIdAndStatusInAndOwnerDecidedAtGreaterThanEqualAndOwnerDecidedAtLessThan(
                         propertyId, RESOLVED, monthStart(thisMonth), monthStart(thisMonth.plusMonths(1)));

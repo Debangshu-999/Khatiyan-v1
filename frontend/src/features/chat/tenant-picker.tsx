@@ -4,7 +4,9 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { SheetShell } from "@/components/sheet-shell";
 import { ChatAvatar } from "@/features/chat/chat-avatar";
 import type { ChatThread } from "@/store/services/chat-api";
-import { spacing } from "@/theme/spacing";
+import { PersonArt } from "@/features/account/settings-art";
+import { cardShadow } from "@/theme/shadows";
+import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
 
@@ -23,23 +25,48 @@ import { FitText } from "@/components/fit-text";
 export function TenantPicker({
   onClose,
   onPick,
-  tenants,
+  tenants: allTenants,
 }: {
   onClose: () => void;
   onPick: (tenant: ChatThread) => void;
   /** Every current tenant, conversation or not. */
   tenants: ChatThread[];
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
+  // Not anyone whose agreement is unsigned: they are not a tenant until they accept it (user, 2026-11-21).
+  const tenants = allTenants.filter((tenant) => !tenant.pendingAgreement);
 
   return (
-    <SheetShell size="tall" dismissOnDrag onClose={onClose} title="Message a tenant">
+    // Drawn as the My chats picker is (user, 2026-11-21): no title, a bold heading,
+    // rows with no box and no lines, the face further left.
+    // No cross (user, 2026-11-29): swipe down or back closes it.
+    <SheetShell closeHidden size="tall" dismissOnDrag onClose={onClose} title="">
       {tenants.length === 0 ? (
         <Text style={[type.modalDescription, { color: colors.muted, paddingVertical: spacing.md }]}>
           There are no active tenants on this property yet.
         </Text>
       ) : null}
 
+      {tenants.length > 0 ? (
+        // A card like the My chats picker's groups (user, 2026-11-29): the
+        // drawing and title inside, a line under them, then the tenants.
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderCurve: "continuous",
+            borderRadius: radii.card,
+            borderWidth: 1,
+            marginBottom: spacing.md,
+            paddingHorizontal: spacing.md,
+            ...cardShadow(colors.shadow),
+          }}
+        >
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.sm + 2 }}>
+            <PersonArt size={24} />
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>Tenants</Text>
+          </View>
+          <View style={{ backgroundColor: colors.border, height: 1, marginBottom: spacing.xs, marginHorizontal: -spacing.md }} />
       {tenants.map((tenant) => (
         <AnimatedPressable
           accessibilityRole="button"
@@ -47,12 +74,11 @@ export function TenantPicker({
           onPress={() => onPick(tenant)}
           style={{
             alignItems: "center",
-            borderColor: colors.border,
             borderRadius: 12,
-            borderWidth: 1,
             flexDirection: "row",
             gap: spacing.sm,
-            paddingHorizontal: spacing.sm,
+            paddingLeft: spacing.xs,
+            paddingRight: spacing.sm,
             paddingVertical: spacing.sm,
           }}
         >
@@ -62,6 +88,8 @@ export function TenantPicker({
           </FitText>
         </AnimatedPressable>
       ))}
+        </View>
+      ) : null}
     </SheetShell>
   );
 }

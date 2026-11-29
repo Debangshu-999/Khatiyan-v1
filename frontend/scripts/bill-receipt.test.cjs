@@ -11,22 +11,40 @@ const spacing = { xs: 6, sm: 10, md: 14, lg: 18 };
 const theme = { colors: {}, fonts: { mono: "Mono" }, type: {} };
 const dependencies = {
   "react/jsx-runtime": { jsx, jsxs: jsx },
-  "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" },
+  "react-native": { Image: "Image", Platform: { OS: "android" }, ScrollView: "ScrollView", Text: "Text", View: "View" },
   "react-native-safe-area-context": { useSafeAreaInsets: () => ({ bottom: 0 }) },
-  "lucide-react-native": { FileDown: "Download", Mail: "Mail", MapPin: "MapPin", Phone: "Phone" },
+  "lucide-react-native": { FileDown: "Download", X: "X" },
+  "@expo/vector-icons": { MaterialCommunityIcons: "MCI" },
   "@/components/modal-title-rule": { ModalTitleRule: "Rule" },
   "@/components/modal-title": { ModalTitle: "Title" },
   "@/components/bottom-sheet-modal": { BottomSheetModal: "Sheet" },
   "@/components/help-modal-header": { SheetCloseButton: "SheetCloseButton" },
   "@/components/fit-text": { FitText: "FitText" },
+  "@/components/whatsapp-icon": { WhatsAppIcon: "WhatsAppIcon" },
+  "@/lib/whatsapp": { billShareText: () => "", openWhatsApp: async () => true },
+  // WhatsApp shares the receipt PDF itself (user, 2026-11-29).
+  "@/components/toast": { useToast: () => ({ error() {}, ok() {}, success() {} }) },
+  "@/auth/session-refresh": { freshAccessToken: async () => null },
+  "@/store/hooks": { useAppSelector: () => "http://api" },
+  "@/store/store": { store: {} },
+  "@/features/billing/download-bill-receipt": { shareBillReceipt: async () => {} },
   "@/features/owner/bill-views": { formatDate: () => "29 Oct" },
   "@/features/owner/owner-ui": { humanizeToken: (text) => text, ActionButton: "Button" },
   "@/features/owner/phone-display": { formatIndianPhone: (text) => text },
   "@/store/services/billing-api": { billTitle: (cycle) => cycle.cycleNumber != null ? `Rent cycle #${cycle.cycleNumber}` : cycle.lineItems[0]?.label ?? "One-off bill", bookingTokenPaise: () => 0 },
   "@/theme/spacing": { spacing },
   "@/theme/use-theme": { useTheme: () => theme },
-  "../../../assets/icons/brand/logo-light-no-tagline.png": "logo",
+  "../../../assets/icons/brand/app-icon-rounded.png": "logo",
 };
+// The real electricity label readers, so the receipt's charge row is tested as shipped.
+{
+  const api = ts.createSourceFile("billing-api.ts", read("src/store/services/billing-api.ts"), ts.ScriptTarget.Latest, true);
+  const pick = (name) => api.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(api);
+  const readers = {};
+  vm.runInNewContext(ts.transpileModule([pick("parseElectricityLabel"), pick("electricityChargeLabel"),
+    "exports.electricityChargeLabel = electricityChargeLabel;"].join("\n"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: readers });
+  dependencies["@/store/services/billing-api"].electricityChargeLabel = readers.electricityChargeLabel;
+}
 const exportsForTest = {};
 const code = ts.transpileModule(read("src/features/billing/bill-receipt-sheet.tsx") + "\nexports.chargeLabel = receiptChargeLabel;", {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
@@ -149,4 +167,20 @@ test("damage bill letterheads use the owner's contacts, never a manager's", () =
     assert.equal(result.props.contact.email, owner ? "owner@example.com" : null);
     assert.equal(result.props.cycle.id, "bill");
   }
+});
+
+test("an electricity charge reads as the bill's period and the stay's nights (user, 2026-11-24)", () => {
+  const format = exportsForTest.chargeLabel;
+  assert.equal(format("Electricity · Room 101 · 1 Nov to 23 Nov · 2 of 24 nights · 85 units").label, "Electricity charge (1 Nov – 23 Nov). 2 nights");
+  assert.equal(format("Electricity · Room 101 · 1 Nov to 23 Nov · 1 of 24 nights · 85 units").label, "Electricity charge (1 Nov – 23 Nov). 1 night");
+  assert.equal(format("Electricity · fixed charge · 5 Oct to 5 Nov").label, "Electricity charge (5 Oct – 5 Nov)");
+  assert.equal(format("Electricity repair").label, "Electricity repair");
+});
+
+// Filled black icons on the letterhead, the same glyphs the PDF prints (user, 2026-11-27).
+test("the letterhead has a building before the property's name and a filled icon on every contact line", () => {
+  const tree = nodes(document(base, { phone: "9000000000", email: "owner@example.com" }));
+  const icons = tree.filter((node) => node.type === "MCI").map((node) => node.props.name);
+  assert.deepEqual(icons.slice(0, 3), ["office-building", "phone", "email"]);
+  for (const icon of tree.filter((node) => node.type === "MCI")) assert.equal(icon.props.color, "#111827");
 });

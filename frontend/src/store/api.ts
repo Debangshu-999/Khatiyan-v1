@@ -111,6 +111,8 @@ export const API_TAGS = [
   "Analytics",
   // Damage records and each room's item condition (2026-10-29).
   "DamageRecords",
+  // Electricity billing (2026-11-22): settings, room entries, fixed charges.
+  "Electricity",
 ] as const;
 
 /**
@@ -181,7 +183,7 @@ export const api = createApi({
           headers.set("Authorization", `Bearer ${token}`);
         }
         const walletToken = walletAccessToken((getState() as RootState).auth.user?.id ?? null);
-        if (walletToken && ["listServiceBalanceEntries", "startServiceBalanceTopUp", "getServiceBalanceTopUp"].includes(apiContext.endpoint)) headers.set("X-Wallet-Unlock", walletToken);
+        if (walletToken && ["listServiceBalanceEntries", "startServiceBalanceTopUp", "getServiceBalanceTopUp", "awaitServiceBalanceTopUp"].includes(apiContext.endpoint)) headers.set("X-Wallet-Unlock", walletToken);
         // Names this device in the signed-in devices list. Sent on every request
         // rather than only on sign-in: a token is minted by six endpoints, and
         // the server records a session from whichever one was used.

@@ -1011,7 +1011,12 @@ public class AuthService {
                 throw new ValidationException("User already has an active tenancy");
             }
 
-            if (fullName != null && !fullName.isBlank()) {
+            // A verified identity owns its name: the owner's form only echoes it
+            // back, and running it through the person's own profile edit refused
+            // every verified tenant (seen 2026-11-21). An unverified account still
+            // takes the name, which replaces a placeholder the owner typed earlier.
+            if (fullName != null && !fullName.isBlank() && !user.isIdentityLocked()
+                    && !fullName.trim().equals(user.getFullName())) {
                 user.updateProfile(fullName.trim());
             }
 
@@ -1144,11 +1149,75 @@ public class AuthService {
             String source,
             Instant verifiedAt) {
 
+        earnVerifiedTenantBadge(userId, fullName, dateOfBirth, gender, null, source, verifiedAt);
+        // The name locks now, the date of birth and gender at signing (2026-11-28).
+        log.info("Identity verified userId={} source={}", userId, source);
+    }
+
+    /** Fills the address from the Aadhaar the tenant verified with (user, 2026-11-28). */
+    @Transactional
+    public void prefillAddressFromId(UUID userId, String address, String pincode) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("User", userId.toString()));
-        user.applyVerifiedIdentity(fullName, dateOfBirth, gender, source, verifiedAt);
+        user.prefillAddressFromId(address, pincode);
         userRepository.save(user);
-        log.info("Identity verified and locked userId={} source={}", userId, source);
+    }
+
+    /**
+     * Locks the verified date of birth and gender (user, 2026-11-28). Called when
+     * the agreement is signed, after signing checked they still match the
+     * verified copy. Nothing happens for an unverified account.
+     */
+    @Transactional
+    public void lockVerifiedDetails(UUID userId, Instant at) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("User", userId.toString()));
+        // Every account, verified or not (user, 2026-11-28).
+        if (!user.areVerifiedDetailsLocked()) {
+            user.lockVerifiedDetails(at);
+            userRepository.save(user);
+            log.info("Name, date of birth and gender locked userId={}", userId);
+        }
+    }
+
+    /** Reopens name, date of birth and gender: the last signed tenancy ended (2026-11-28). */
+    @Transactional
+    public void unlockVerifiedDetails(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("User", userId.toString()));
+        if (user.areVerifiedDetailsLocked()) {
+            user.unlockVerifiedDetails();
+            userRepository.save(user);
+            log.info("Name, date of birth and gender unlocked userId={}", userId);
+        }
+    }
+
+    /**
+     * Awards the Verified tenant badge from a passed Aadhaar check (2026-11-28).
+     *
+     * @return the refusal in words, or empty when earned. Returned, not thrown:
+     *         an exception leaving this joined transaction would mark the
+     *         caller's rollback-only and lose its failed attempt.
+     */
+    @Transactional
+    public Optional<String> earnVerifiedTenantBadge(UUID userId, String fullName, LocalDate dateOfBirth, Gender gender,
+            String aadhaarLastFour, String source, Instant at) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("User", userId.toString()));
+        var refusal = user.verifiedTenantRefusal(fullName, dateOfBirth, gender, aadhaarLastFour);
+        if (refusal != null) {
+            log.info("Verified tenant badge refused userId={} code={}", userId, refusal.getCode());
+            return Optional.of(refusal.getMessage());
+        }
+        user.earnVerifiedTenantBadge(fullName, dateOfBirth, gender, aadhaarLastFour, source, at);
+        userRepository.save(user);
+        log.info("Verified tenant badge earned userId={} source={}", userId, source);
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<com.khatiyan.a_auth.api.dto.VerifiedTenantBadge> findVerifiedTenant(UUID userId) {
+        return userRepository.findById(userId).map(com.khatiyan.a_auth.api.dto.VerifiedTenantBadge::of);
     }
 
     /**

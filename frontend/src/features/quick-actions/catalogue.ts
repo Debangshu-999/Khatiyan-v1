@@ -1,20 +1,11 @@
 import type { ComponentType } from "react";
-import {
-  ArrowLeftRight, BadgeIndianRupee, BedDouble, CalendarCheck, CalendarClock, CalendarPlus, CalendarSearch, CalendarSync, CalendarX,
-  CircleCheck,
-  ClipboardClock, ClipboardPenLine, ClipboardPlus, CookingPot, DoorOpen, FileCheck2, FilePlus2, FolderPlus, Hammer, HandCoins, HousePlus,
-  LayoutGrid, ListPlus, LogOut, Megaphone, MessageCircle, MessagesSquare, MessageSquareReply,
-  MessageSquareText, Pencil, Percent, ReceiptIndianRupee, Repeat2, Search,
-  ReceiptText, SlidersHorizontal, TrendingUp,
-  Undo2, UserCheck, UserCog, UserPlus, UserRoundCheck, UserRoundMinus, Utensils, Wallet, WalletMinimal, Wrench,
-  AlarmClock, Archive, BadgeCheck, Banknote, CalendarDays, CalendarFold, CalendarOff, CirclePlay, HandHelping, Repeat, Scale, Shapes,
-  ShieldPlus, TimerOff, TriangleAlert, UserRoundPlus, Users,
-  type LucideProps,
-} from "lucide-react-native";
+import type { LucideProps } from "lucide-react-native";
 import type { ManagerPermissions, ManagerResource } from "@/store/services/property-api";
 import type { ActionItem } from "@/features/owner/action-center";
-import { RupeeBanknoteIcon } from "@/components/rupee-banknote-icon";
-import { CalendarArrowRightIcon } from "@/components/calendar-arrow-right-icon";
+// The thing and a mark for what is done to it, every action (user, 2026-11-22).
+import {
+  BillChargeIcon, BillDiscountIcon, BillLateFeeIcon, BillNewIcon, BillPaymentIcon, BillVerifyIcon, BoardCategoryIcon, BoardItemIcon, BookingCancelIcon, BookingConfirmIcon, BookingCounterIcon, BookingNewIcon, BookingReviewIcon, BudgetRaiseIcon, ConcernAssignIcon, ConcernResolveIcon, ConcernStartIcon, ConcernTakeIcon, ConcernUpdateIcon, DepositAddIcon, DepositCloseIcon, DepositDeductIcon, DepositSettleIcon, EnquiryAssignIcon, EnquiryFollowUpIcon, EnquiryReplyIcon, ExpenseAddIcon, ExpenseRecurringIcon, ItemAddIcon, ItemDamageIcon, ItemRepairIcon, ManagerAddIcon, MealQuantitiesIcon, MenuEditIcon, MenuItemIcon, NoticePostIcon, NoticeRepeatIcon, NoticeScheduleIcon, RoomAddIcon, RoomBulkIcon, RoomEditIcon, RoomMaintenanceIcon, RoomReopenIcon, RoomTypeIcon, RoomVacancyIcon, SalaryAdjustIcon, SalaryMonthIcon, SalaryRecordIcon, StaffAddIcon, StaffEndIcon, TenancyEndIcon, TenancyExistingIcon, TenancyExitsIcon, TenancyMoveInIcon, TenancyNewIcon, TenancyRoomChangeIcon, TokenRecordIcon, TokenRefundIcon, TokenVerifyIcon, VisitAttendanceIcon, VisitCancelIcon, VisitFeedbackIcon, VisitRescheduleIcon, VisitScheduleIcon, VisitWalkInIcon,
+} from "./action-icons";
 
 export const QUICK_ACTION_CATEGORIES = [
   { id: "tenancy", label: "Tenancies" },
@@ -35,7 +26,8 @@ export type QuickAction = {
   id: string;
   label: string;
   category: QuickActionCategory;
-  icon: ComponentType<LucideProps>;
+  /** Takes `knockout`: the tile colour the mark is cut into (2026-11-22). */
+  icon: ComponentType<LucideProps & { knockout?: string }>;
   pathname: string;
   /** Other screens that perform this same action, never arbitrary Action center destinations. */
   alternatePaths?: string[];
@@ -54,95 +46,95 @@ function group(category: QuickActionCategory, resource: ManagerResource | undefi
 /** One catalogue drives Home, search and the full screen. No business rules live here. */
 export const QUICK_ACTIONS: QuickAction[] = [
   ...group("tenancy", "TENANCY_CREATE", [
-    { id: "new-tenancy", label: "New tenancy", icon: UserPlus, pathname: "/owner-onboard-tenant", aliases: "create onboard tenant monthly daily stay" },
-    { id: "existing-tenancy", label: "Add existing stay", icon: UserRoundCheck, pathname: "/owner-onboard-tenant", aliases: "existing tenant import tenancy already moved in", params: { existing: "true" } },
+    { id: "new-tenancy", label: "New tenancy", icon: TenancyNewIcon, pathname: "/owner-onboard-tenant", aliases: "create onboard tenant monthly daily stay" },
+    { id: "existing-tenancy", label: "Add existing stay", icon: TenancyExistingIcon, pathname: "/owner-onboard-tenant", aliases: "existing tenant import tenancy already moved in", params: { existing: "true" } },
   ]),
-  { id: "booking-onboarding", category: "tenancy", resource: "TENANCY_CREATE", alsoView: ["BOOKINGS"], label: "Move in booking", icon: CalendarArrowRightIcon, pathname: "/owner-booking-onboarding", aliases: "onboard convert confirmed pending booking tenancy" },
-  { id: "exit-requests", category: "tenancy", resource: "EXIT_REQUESTS", label: "Review exits", icon: ClipboardClock, pathname: "/owner-exit-requests", aliases: "approve reject exit request notice" },
-  { id: "room-changes", category: "tenancy", resource: "ROOM_CHANGES", label: "Room changes", icon: ArrowLeftRight, pathname: "/owner-room-change-requests", aliases: "approve reject transfer tenant room change request" },
-  { id: "end-tenancy", category: "tenancy", resource: "TENANCIES", label: "End tenancy", icon: LogOut, pathname: "/owner-tenancy", alternatePaths: ["/owner-end-tenancy"], aliases: "checkout check out move out end stay" },
+  { id: "booking-onboarding", category: "tenancy", resource: "TENANCY_CREATE", alsoView: ["BOOKINGS"], label: "Move in booking", icon: TenancyMoveInIcon, pathname: "/owner-booking-onboarding", aliases: "onboard convert confirmed pending booking tenancy" },
+  { id: "exit-requests", category: "tenancy", resource: "EXIT_REQUESTS", label: "Review exits", icon: TenancyExitsIcon, pathname: "/owner-exit-requests", aliases: "approve reject exit request notice" },
+  { id: "room-changes", category: "tenancy", resource: "ROOM_CHANGES", label: "Room changes", icon: TenancyRoomChangeIcon, pathname: "/owner-room-change-requests", aliases: "approve reject transfer tenant room change request" },
+  { id: "end-tenancy", category: "tenancy", resource: "TENANCIES", label: "End tenancy", icon: TenancyEndIcon, pathname: "/owner-tenancy", alternatePaths: ["/owner-end-tenancy"], aliases: "checkout check out move out end stay" },
   ...group("booking", "BOOKINGS", [
-    { id: "new-booking", label: "New booking", icon: CalendarPlus, pathname: "/owner-external-booking", aliases: "create external walk in phone reservation" },
-    { id: "review-booking", label: "Review booking", icon: CalendarSearch, pathname: "/owner-bookings", params: { attention: "RESPONSE" }, aliases: "accept respond request awaiting handler" },
-    { id: "counter-rent", label: "Counter rent", icon: MessagesSquare, pathname: "/owner-bookings", params: { attention: "RESPONSE" }, aliases: "negotiate counter final offer booking price" },
-    { id: "verify-token", label: "Verify token", icon: FileCheck2, pathname: "/owner-bookings", params: { attention: "TOKEN_CLAIMS" }, aliases: "payment proof claim token received not received" },
-    { id: "record-token", label: "Record token", icon: BadgeIndianRupee, pathname: "/owner-bookings", aliases: "record token receipt received payment" },
-    { id: "confirm-booking", label: "Confirm booking", icon: CalendarCheck, pathname: "/owner-bookings", params: { attention: "CONFIRMATION" }, aliases: "final confirmation token received accept booking" },
-    { id: "cancel-booking", label: "Cancel booking", icon: CalendarX, pathname: "/owner-bookings", aliases: "cancel reservation withdraw reason" },
-    { id: "token-refunds", label: "Token refunds", icon: Undo2, pathname: "/owner-booking-tokens", params: { status: "DECISION_PENDING" }, aliases: "refund keep token no show decision" },
+    { id: "new-booking", label: "New booking", icon: BookingNewIcon, pathname: "/owner-external-booking", aliases: "create external walk in phone reservation" },
+    { id: "review-booking", label: "Review booking", icon: BookingReviewIcon, pathname: "/owner-bookings", params: { attention: "RESPONSE" }, aliases: "accept respond request awaiting handler" },
+    { id: "counter-rent", label: "Counter rent", icon: BookingCounterIcon, pathname: "/owner-bookings", params: { attention: "RESPONSE" }, aliases: "negotiate counter final offer booking price" },
+    { id: "verify-token", label: "Verify token", icon: TokenVerifyIcon, pathname: "/owner-bookings", params: { attention: "TOKEN_CLAIMS" }, aliases: "payment proof claim token received not received" },
+    { id: "record-token", label: "Record token", icon: TokenRecordIcon, pathname: "/owner-bookings", aliases: "record token receipt received payment" },
+    { id: "confirm-booking", label: "Confirm booking", icon: BookingConfirmIcon, pathname: "/owner-bookings", params: { attention: "CONFIRMATION" }, aliases: "final confirmation token received accept booking" },
+    { id: "cancel-booking", label: "Cancel booking", icon: BookingCancelIcon, pathname: "/owner-bookings", aliases: "cancel reservation withdraw reason" },
+    { id: "token-refunds", label: "Token refunds", icon: TokenRefundIcon, pathname: "/owner-booking-tokens", params: { status: "DECISION_PENDING" }, aliases: "refund keep token no show decision" },
   ]),
   ...group("enquiry", undefined, [
-    { id: "reply-enquiry", label: "Reply to enquiry", icon: MessageSquareReply, pathname: "/owner-enquiries", params: { attention: "RESPONSE" }, aliases: "respond answer enquiry inquiry message chat call" },
-    { id: "follow-up", label: "Follow up", icon: MessageCircle, pathname: "/owner-enquiries", aliases: "follow up enquiry inquiry call chat" },
-    { id: "assign-enquiry", label: "Assign enquiry", icon: UserCog, pathname: "/owner-enquiries", ownerOnly: true, params: { attention: "UNASSIGNED" }, aliases: "assign handler enquiry manager" },
-    { id: "schedule-visit", label: "Schedule visit", icon: CalendarDays, pathname: "/owner-enquiries", aliases: "book arrange visit viewing tour enquiry" },
+    { id: "reply-enquiry", label: "Reply to enquiry", icon: EnquiryReplyIcon, pathname: "/owner-enquiries", params: { attention: "RESPONSE" }, aliases: "respond answer enquiry inquiry message chat call" },
+    { id: "follow-up", label: "Follow up", icon: EnquiryFollowUpIcon, pathname: "/owner-enquiries", aliases: "follow up enquiry inquiry call chat" },
+    { id: "assign-enquiry", label: "Assign enquiry", icon: EnquiryAssignIcon, pathname: "/owner-enquiries", ownerOnly: true, params: { attention: "UNASSIGNED" }, aliases: "assign handler enquiry manager" },
+    { id: "schedule-visit", label: "Schedule visit", icon: VisitScheduleIcon, pathname: "/owner-enquiries", aliases: "book arrange visit viewing tour enquiry" },
   ]),
   ...group("visit", undefined, [
-    { id: "walk-in-visit", label: "Walk-in visit", icon: DoorOpen, pathname: "/owner-external-visit", aliases: "record external visitor walkin phone visit" },
-    { id: "attendance", label: "Mark attendance", icon: UserCheck, pathname: "/owner-visits", alternatePaths: ["/owner-visits-earlier"], aliases: "check in scan visitor arrival attendance" },
-    { id: "visit-feedback", label: "Visit feedback", icon: ClipboardPenLine, pathname: "/owner-visits-earlier", aliases: "complete visit form feedback interest" },
-    { id: "reschedule-visit", label: "Reschedule visit", icon: CalendarClock, pathname: "/owner-enquiries", aliases: "change visiting slot appointment time date" },
-    { id: "cancel-visit", label: "Cancel visit", icon: CalendarOff, pathname: "/owner-enquiries", aliases: "cancel appointment visiting slot" },
+    { id: "walk-in-visit", label: "Walk-in visit", icon: VisitWalkInIcon, pathname: "/owner-external-visit", aliases: "record external visitor walkin phone visit" },
+    { id: "attendance", label: "Mark attendance", icon: VisitAttendanceIcon, pathname: "/owner-visits", alternatePaths: ["/owner-visits-earlier"], aliases: "check in scan visitor arrival attendance" },
+    { id: "visit-feedback", label: "Visit feedback", icon: VisitFeedbackIcon, pathname: "/owner-visits-earlier", aliases: "complete visit form feedback interest" },
+    { id: "reschedule-visit", label: "Reschedule visit", icon: VisitRescheduleIcon, pathname: "/owner-enquiries", aliases: "change visiting slot appointment time date" },
+    { id: "cancel-visit", label: "Cancel visit", icon: VisitCancelIcon, pathname: "/owner-enquiries", aliases: "cancel appointment visiting slot" },
   ]),
   ...group("billing", "BILLING_CYCLES", [
-    { id: "new-bill", label: "One-off bill", icon: ReceiptIndianRupee, pathname: "/owner-tenant-bills", aliases: "raise create one off bill tenant charge" },
-    { id: "record-payment", label: "Record payment", icon: RupeeBanknoteIcon, pathname: "/owner-billing", aliases: "rent bill payment cash upi bank transfer receipt" },
-    { id: "verify-payment", label: "Verify payment", icon: BadgeCheck, pathname: "/owner-payment-claims", ownerOnly: true, aliases: "verify approve reject bill rent payment claim proof" },
-    { id: "discount", label: "Add discount", icon: Percent, pathname: "/owner-billing", aliases: "bill discount rent concession" },
-    { id: "extra-charge", label: "Add charge", icon: FilePlus2, pathname: "/owner-billing", aliases: "bill extra charge additional fee" },
-    { id: "remove-late-fee", label: "Waive late fee", icon: TimerOff, pathname: "/owner-billing", aliases: "remove waive late fee overdue bill" },
+    { id: "new-bill", label: "One-off bill", icon: BillNewIcon, pathname: "/owner-tenant-bills", aliases: "raise create one off bill tenant charge" },
+    { id: "record-payment", label: "Record payment", icon: BillPaymentIcon, pathname: "/owner-billing", aliases: "rent bill payment cash upi bank transfer receipt" },
+    { id: "verify-payment", label: "Verify payment", icon: BillVerifyIcon, pathname: "/owner-payment-claims", ownerOnly: true, aliases: "verify approve reject bill rent payment claim proof" },
+    { id: "discount", label: "Add discount", icon: BillDiscountIcon, pathname: "/owner-billing", aliases: "bill discount rent concession" },
+    { id: "extra-charge", label: "Add charge", icon: BillChargeIcon, pathname: "/owner-billing", aliases: "bill extra charge additional fee" },
+    { id: "remove-late-fee", label: "Waive late fee", icon: BillLateFeeIcon, pathname: "/owner-billing", aliases: "remove waive late fee overdue bill" },
   ]),
   ...group("deposit", "DEPOSITS", [
-    { id: "add-deposit", label: "Add to deposit", icon: Wallet, pathname: "/owner-deposit-manager", aliases: "add deposit credit correction adjustment" },
-    { id: "deduct-deposit", label: "Deduct deposit", icon: WalletMinimal, pathname: "/owner-deposit-manager", aliases: "deduct debit deposit adjustment" },
-    { id: "settle-deposit", label: "Settle deposit", icon: HandCoins, pathname: "/owner-deposit-manager", aliases: "settle refund deposit close account" },
-    { id: "close-deposit", label: "Close deposit", icon: Archive, pathname: "/owner-deposit-manager", aliases: "close deposit account settlement" },
+    { id: "add-deposit", label: "Add to deposit", icon: DepositAddIcon, pathname: "/owner-deposit-manager", aliases: "add deposit credit correction adjustment" },
+    { id: "deduct-deposit", label: "Deduct deposit", icon: DepositDeductIcon, pathname: "/owner-deposit-manager", aliases: "deduct debit deposit adjustment" },
+    { id: "settle-deposit", label: "Settle deposit", icon: DepositSettleIcon, pathname: "/owner-deposit-manager", aliases: "settle refund deposit close account" },
+    { id: "close-deposit", label: "Close deposit", icon: DepositCloseIcon, pathname: "/owner-deposit-manager", aliases: "close deposit account settlement" },
   ]),
   ...group("expense", "EXPENSES", [
-    { id: "add-expense", label: "Add expense", icon: ReceiptText, pathname: "/owner-expenses", aliases: "create expense spending cost purchase" },
-    { id: "recurring-expense", label: "Recurring expense", icon: CalendarSync, pathname: "/owner-expenses", aliases: "add create repeat recurring expense cost subscription" },
-    { id: "raise-budget", label: "Raise budget", icon: TrendingUp, pathname: "/owner-expenses", aliases: "increase raise monthly expense budget" },
+    { id: "add-expense", label: "Add expense", icon: ExpenseAddIcon, pathname: "/owner-expenses", aliases: "create expense spending cost purchase" },
+    { id: "recurring-expense", label: "Recurring expense", icon: ExpenseRecurringIcon, pathname: "/owner-expenses", aliases: "add create repeat recurring expense cost subscription" },
+    { id: "raise-budget", label: "Raise budget", icon: BudgetRaiseIcon, pathname: "/owner-expenses", aliases: "increase raise monthly expense budget" },
   ]),
   ...group("property", "ROOMS", [
-    { id: "add-room", label: "Add room", icon: HousePlus, pathname: "/owner-add-rooms", aliases: "create new room bed" },
-    { id: "bulk-rooms", label: "Bulk add rooms", icon: LayoutGrid, pathname: "/owner-add-rooms", params: { mode: "bulk" }, aliases: "multiple many rooms bulk import" },
-    { id: "edit-room", label: "Edit room", icon: Pencil, pathname: "/owner-rooms", aliases: "edit room amenities rent occupancy" },
-    { id: "room-maintenance", label: "Room maintenance", icon: Wrench, pathname: "/owner-rooms", aliases: "mark room maintenance unavailable status" },
-    { id: "reopen-room", label: "Reopen room", icon: BedDouble, pathname: "/owner-rooms", aliases: "take off remove maintenance activate room" },
+    { id: "add-room", label: "Add room", icon: RoomAddIcon, pathname: "/owner-add-rooms", aliases: "create new room bed" },
+    { id: "bulk-rooms", label: "Bulk add rooms", icon: RoomBulkIcon, pathname: "/owner-add-rooms", params: { mode: "bulk" }, aliases: "multiple many rooms bulk import" },
+    { id: "edit-room", label: "Edit room", icon: RoomEditIcon, pathname: "/owner-rooms", aliases: "edit room amenities rent occupancy" },
+    { id: "room-maintenance", label: "Room maintenance", icon: RoomMaintenanceIcon, pathname: "/owner-rooms", aliases: "mark room maintenance unavailable status" },
+    { id: "reopen-room", label: "Reopen room", icon: RoomReopenIcon, pathname: "/owner-rooms", aliases: "take off remove maintenance activate room" },
   ]),
-  { id: "find-vacancy", category: "property", resource: "VACANCY_FINDER", access: "VIEW", label: "Find vacancy", icon: Search, pathname: "/owner-vacancy-finder", aliases: "available empty vacant rooms beds search" },
-  { id: "new-room-type", category: "property", resource: "ROOMS", label: "New room type", icon: Shapes, pathname: "/owner-room-types", aliases: "create room type ac non ac occupancy amenities mold" },
-  { id: "catalogue-item", category: "property", resource: "TENANCY_RULES", label: "Add catalogue item", icon: ListPlus, pathname: "/owner-exit-policies", aliases: "item catalogue bathroom damage price add item" },
-  { id: "record-damage", category: "property", resource: "TENANCY_RULES", label: "Record damage", icon: TriangleAlert, pathname: "/owner-damages", aliases: "damage broken item room tenant charge bill record" },
-  { id: "repair-item", category: "property", resource: "TENANCY_RULES", label: "Mark repaired", icon: Hammer, pathname: "/owner-damages", aliases: "damaged item repair replace fix" },
+  { id: "find-vacancy", category: "property", resource: "VACANCY_FINDER", access: "VIEW", label: "Find vacancy", icon: RoomVacancyIcon, pathname: "/owner-vacancy-finder", aliases: "available empty vacant rooms beds search" },
+  { id: "new-room-type", category: "property", resource: "ROOMS", label: "New room type", icon: RoomTypeIcon, pathname: "/owner-room-types", aliases: "create room type ac non ac occupancy amenities mold" },
+  { id: "catalogue-item", category: "property", resource: "TENANCY_RULES", label: "Add catalogue item", icon: ItemAddIcon, pathname: "/owner-exit-policies", aliases: "item catalogue bathroom damage price add item" },
+  { id: "record-damage", category: "property", resource: "TENANCY_RULES", label: "Record damage", icon: ItemDamageIcon, pathname: "/owner-damages", aliases: "damage broken item room tenant charge bill record" },
+  { id: "repair-item", category: "property", resource: "TENANCY_RULES", label: "Mark repaired", icon: ItemRepairIcon, pathname: "/owner-damages", aliases: "damaged item repair replace fix" },
   ...group("notice", "NOTICES", [
-    { id: "new-notice", label: "Post notice", icon: Megaphone, pathname: "/owner-notice-create", aliases: "publish create new notice announcement" },
-    { id: "schedule-notice", label: "Schedule notice", icon: AlarmClock, pathname: "/owner-notice-create", aliases: "future scheduled notice announcement" },
-    { id: "repeat-notice", label: "Repeat notice", icon: Repeat, pathname: "/owner-notice-create", aliases: "recurring daily weekly monthly notice" },
+    { id: "new-notice", label: "Post notice", icon: NoticePostIcon, pathname: "/owner-notice-create", aliases: "publish create new notice announcement" },
+    { id: "schedule-notice", label: "Schedule notice", icon: NoticeScheduleIcon, pathname: "/owner-notice-create", aliases: "future scheduled notice announcement" },
+    { id: "repeat-notice", label: "Repeat notice", icon: NoticeRepeatIcon, pathname: "/owner-notice-create", aliases: "recurring daily weekly monthly notice" },
   ]),
   ...group("notice", "PROPERTY_BOARD", [
-    { id: "board-item", label: "Add board item", icon: ClipboardPlus, pathname: "/owner-board", aliases: "property board information rules contacts timings item" },
-    { id: "board-category", label: "New board category", icon: FolderPlus, pathname: "/owner-board", aliases: "property board add category group" },
+    { id: "board-item", label: "Add board item", icon: BoardItemIcon, pathname: "/owner-board", aliases: "property board information rules contacts timings item" },
+    { id: "board-category", label: "New board category", icon: BoardCategoryIcon, pathname: "/owner-board", aliases: "property board add category group" },
   ]),
   ...group("concern", "CONCERNS", [
-    { id: "take-concern", label: "Take up concern", icon: HandHelping, pathname: "/owner-concerns", aliases: "take review open issue complaint concern" },
-    { id: "assign-concern", label: "Assign concern", icon: Users, pathname: "/owner-concerns", ownerOnly: true, aliases: "assign manager handler concern complaint" },
-    { id: "start-concern", label: "Start concern work", icon: CirclePlay, pathname: "/owner-concerns", aliases: "concern complaint in progress start work" },
-    { id: "update-concern", label: "Update concern", icon: MessageSquareText, pathname: "/owner-concerns", aliases: "progress status note update concern complaint" },
-    { id: "resolve-concern", label: "Resolve concern", icon: CircleCheck, pathname: "/owner-concerns", aliases: "resolve fix close complaint issue concern" },
+    { id: "take-concern", label: "Take up concern", icon: ConcernTakeIcon, pathname: "/owner-concerns", aliases: "take review open issue complaint concern" },
+    { id: "assign-concern", label: "Assign concern", icon: ConcernAssignIcon, pathname: "/owner-concerns", ownerOnly: true, aliases: "assign manager handler concern complaint" },
+    { id: "start-concern", label: "Start concern work", icon: ConcernStartIcon, pathname: "/owner-concerns", aliases: "concern complaint in progress start work" },
+    { id: "update-concern", label: "Update concern", icon: ConcernUpdateIcon, pathname: "/owner-concerns", aliases: "progress status note update concern complaint" },
+    { id: "resolve-concern", label: "Resolve concern", icon: ConcernResolveIcon, pathname: "/owner-concerns", aliases: "resolve fix close complaint issue concern" },
   ]),
   ...group("food", "FOOD", [
-    { id: "edit-menu", label: "Edit menu", icon: Utensils, pathname: "/owner-food", aliases: "weekly menu meals food edit" },
-    { id: "add-menu-item", label: "Add menu item", icon: CookingPot, pathname: "/owner-food", aliases: "add food meal menu dish" },
-    { id: "meal-quantities", label: "Meal quantities", icon: Scale, pathname: "/owner-food-forecast", aliases: "cooking food forecast quantities portions adjust" },
+    { id: "edit-menu", label: "Edit menu", icon: MenuEditIcon, pathname: "/owner-food", aliases: "weekly menu meals food edit" },
+    { id: "add-menu-item", label: "Add menu item", icon: MenuItemIcon, pathname: "/owner-food", aliases: "add food meal menu dish" },
+    { id: "meal-quantities", label: "Meal quantities", icon: MealQuantitiesIcon, pathname: "/owner-food-forecast", aliases: "cooking food forecast quantities portions adjust" },
   ]),
   ...group("team", undefined, [
-    { id: "add-manager", label: "Add manager", icon: ShieldPlus, pathname: "/owner-add-manager", ownerOnly: true, aliases: "invite add manager team" },
-    { id: "add-staff", label: "Add staff", icon: UserRoundPlus, pathname: "/owner-staff", ownerOnly: true, aliases: "new staff member employee team" },
-    { id: "salary-month", label: "Open salary month", icon: CalendarFold, pathname: "/owner-staff", ownerOnly: true, aliases: "payroll salary month open" },
-    { id: "pay-salary", label: "Record salary", icon: Banknote, pathname: "/owner-staff", ownerOnly: true, aliases: "pay staff manager salary record payment payroll" },
-    { id: "salary-adjustment", label: "Adjust salary", icon: SlidersHorizontal, pathname: "/owner-staff", ownerOnly: true, aliases: "salary addition deduction bonus adjustment payroll" },
-    { id: "end-employment", label: "End employment", icon: UserRoundMinus, pathname: "/owner-staff", ownerOnly: true, aliases: "staff employee manager end employment schedule departure" },
+    { id: "add-manager", label: "Add manager", icon: ManagerAddIcon, pathname: "/owner-add-manager", ownerOnly: true, aliases: "invite add manager team" },
+    { id: "add-staff", label: "Add staff", icon: StaffAddIcon, pathname: "/owner-staff", ownerOnly: true, aliases: "new staff member employee team" },
+    { id: "salary-month", label: "Open salary month", icon: SalaryMonthIcon, pathname: "/owner-staff", ownerOnly: true, aliases: "payroll salary month open" },
+    { id: "pay-salary", label: "Record salary", icon: SalaryRecordIcon, pathname: "/owner-staff", ownerOnly: true, aliases: "pay staff manager salary record payment payroll" },
+    { id: "salary-adjustment", label: "Adjust salary", icon: SalaryAdjustIcon, pathname: "/owner-staff", ownerOnly: true, aliases: "salary addition deduction bonus adjustment payroll" },
+    { id: "end-employment", label: "End employment", icon: StaffEndIcon, pathname: "/owner-staff", ownerOnly: true, aliases: "staff employee manager end employment schedule departure" },
   ]),
 ];
 

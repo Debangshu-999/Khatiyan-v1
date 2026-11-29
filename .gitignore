@@ -95,3 +95,9 @@ frontend/tsc-trace/
 *.a.conf
 *.i.olf
 *.i.conf
+
+# Real Aadhaar QR text or images for the hand check (2026-11-28). Personal data, never committed.
+*.aadhaar.txt
+*.aadhaar.png
+*.aadhaar.jpg
+aadhaar-check/

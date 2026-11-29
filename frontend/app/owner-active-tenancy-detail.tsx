@@ -1,14 +1,20 @@
 import type { PropsWithChildren, ReactNode } from "react";
+import { ActionButton } from "@/features/owner/owner-ui";
+import { MoveInChecklistProfileCard } from "@/features/tenancy/move-in-dispute";
 import { useState } from "react";
-import { Image, Text, View } from "react-native";
+import { ActivityIndicator, Image, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { ClipboardList } from "lucide-react-native";
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
 import { ActionCard } from "@/components/action-card";
-import { useGetMoveInChecklistQuery } from "@/store/services/tenancy-api";
+import { useGetMoveInChecklistQuery, type MoveInChecklist } from "@/store/services/tenancy-api";
 import { openDialer } from "@/lib/dial";
+import { openWhatsApp, whatsappNumber } from "@/lib/whatsapp";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
-import { ChevronRight, Info, MessageCircle, Phone } from "lucide-react-native";
+import { BadgeCheck, ChevronRight, Info, MessageCircle, Phone } from "lucide-react-native";
+import { useGetTenantIdentityChecksQuery } from "@/store/services/compliance-api";
+import { VerifiedTenantModal } from "@/features/account/verified-tenant-modal";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
@@ -21,9 +27,16 @@ import { AlertModal } from "@/components/alert-modal";
 import { errorMessage } from "@/features/forms/server-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { ConfirmDialog } from "@/features/owner/owner-ui";
-import { useGetManagedTenancyDepositQuery } from "@/store/services/billing-api";
+import { useGetManagedTenancyDepositQuery, useGetMyTenancyDepositQuery } from "@/store/services/billing-api";
 import { useAppSelector } from "@/store/hooks";
-import { tenancyStatusLabel, useListPropertyTenanciesQuery, type TenancyStatus } from "@/store/services/tenancy-api";
+import {
+  tenancyStatusLabel,
+  useGetMyActiveTenancyQuery,
+  useListPropertyTenanciesQuery,
+  type TenancyStatus,
+  type TenancySummary,
+  type TenantActiveTenancy,
+} from "@/store/services/tenancy-api";
 import { useListTenantThreadsQuery, useOpenTeamThreadMutation, type ChatThread } from "@/store/services/chat-api";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -34,8 +47,100 @@ import { TenantVerificationSection } from "@/features/tenancy/tenant-verificatio
 import { istToday } from "@/features/analytics/period";
 
 export default function OwnerActiveTenancyDetailScreen() {
+  return <TenancyProfile viewer="owner" />;
+}
+
+type ProfileParams = {
+  agreementValidityMonths?: string;
+  billingStarted?: string;
+  billingType?: string;
+  dailyRatePaise?: string;
+  depositAmountPaise?: string;
+  fixedTerm?: string;
+  guestStay?: string;
+  plannedEndDate?: string;
+  referenceCode?: string;
+  rentAmountPaise?: string;
+  roomLabel?: string;
+  startDate?: string;
+  status?: string;
+  tenantName?: string;
+  tenantPhone?: string;
+  tenantPhoneVerified?: string;
+  tenantProfileCompleted?: string;
+  tenancyId?: string;
+  userId?: string;
+};
+
+/**
+ * The tenant's own stay, in the shape the owner's screen is opened with (user,
+ * 2026-11-15): their view of the tenant profile reads only their own data, never
+ * anything passed in when the screen opens.
+ */
+function paramsFromOwnStay(mine: TenantActiveTenancy | undefined): ProfileParams {
+  if (!mine) return {};
+  const stay = mine.tenancy;
+  const text = (value: number | null | undefined) => (value == null ? "" : String(value));
+  return {
+    agreementValidityMonths: text(stay.agreementValidityMonths),
+    billingStarted: stay.billingStarted ? "true" : "false",
+    billingType: stay.billingType,
+    dailyRatePaise: text(stay.dailyRatePaise),
+    depositAmountPaise: text(stay.depositAmountPaise),
+    fixedTerm: stay.fixedTerm ? "true" : "false",
+    guestStay: "false",
+    plannedEndDate: stay.plannedEndDate ?? "",
+    referenceCode: stay.referenceCode,
+    rentAmountPaise: text(stay.rentAmountPaise),
+    roomLabel: mine.room?.roomNumber ?? "",
+    startDate: stay.startDate,
+    status: stay.status,
+    tenantName: mine.user?.fullName ?? stay.tenantName ?? "",
+    tenantPhone: mine.user?.phone ?? stay.tenantPhone ?? "",
+    tenantPhoneVerified: (mine.user?.phoneVerified ?? stay.tenantPhoneVerified) ? "true" : "false",
+    tenantProfileCompleted: (mine.user?.profileCompleted ?? stay.tenantProfileCompleted) ? "true" : "false",
+    tenancyId: stay.id,
+    userId: mine.user?.id ?? stay.userId ?? "",
+  };
+}
+
+/** The route's fields from a stay in the property's list, for a profile opened by its id alone. */
+function paramsFromSummary(stay: TenancySummary, roomLabel: string): ProfileParams {
+  const text = (value: number | null | undefined) => (value == null ? "" : String(value));
+  return {
+    agreementValidityMonths: text(stay.agreementValidityMonths),
+    billingStarted: stay.billingStarted ? "true" : "false",
+    billingType: stay.billingType,
+    dailyRatePaise: text(stay.dailyRatePaise),
+    depositAmountPaise: text(stay.depositAmountPaise),
+    fixedTerm: stay.fixedTerm ? "true" : "false",
+    guestStay: stay.guestStay ? "true" : "false",
+    plannedEndDate: stay.plannedEndDate ?? "",
+    referenceCode: stay.referenceCode,
+    rentAmountPaise: text(stay.rentAmountPaise),
+    roomLabel,
+    startDate: stay.startDate,
+    status: stay.status,
+    tenantName: stay.tenantName ?? "",
+    tenantPhone: stay.tenantPhone ?? "",
+    tenantPhoneVerified: stay.tenantPhoneVerified ? "true" : "false",
+    tenantProfileCompleted: stay.tenantProfileCompleted ? "true" : "false",
+    tenancyId: stay.id,
+    userId: stay.userId ?? "",
+  };
+}
+
+/**
+ * The tenant profile. The owner opens it from a stay's card. The tenant opens
+ * their own from Your profile (user, 2026-11-15): the same screen, read-only,
+ * from their own data, with no Call or Chat.
+ */
+export function TenancyProfile({ viewer }: { viewer: "owner" | "tenant" }) {
   const router = useGuardedRouter();
-  const params = useLocalSearchParams<{
+  const tenantView = viewer === "tenant";
+  const mineQuery = useGetMyActiveTenancyQuery(undefined, { skip: !tenantView });
+  const mine = mineQuery.data;
+  const routeParams = useLocalSearchParams<{
     agreementValidityMonths?: string;
     billingStarted?: string;
     billingType?: string;
@@ -56,6 +161,19 @@ export default function OwnerActiveTenancyDetailScreen() {
     tenancyId?: string;
     userId?: string;
   }>();
+  // Opened with only the stay's id (the action centre's dispute rows, 2026-11-21): the rest
+  // is read from the property's stays rather than carried in the route.
+  const selectedPropertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId);
+  const tenanciesQuery = useListPropertyTenanciesQuery(
+    { includePast: true, propertyId: selectedPropertyId ?? "" },
+    { skip: tenantView || !selectedPropertyId },
+  );
+  const listedStay = tenantView ? null : tenanciesQuery.data?.find((item) => item.id === routeParams.tenancyId) ?? null;
+  const params: ProfileParams = tenantView
+    ? paramsFromOwnStay(mine)
+    : !routeParams.tenantName && listedStay
+      ? paramsFromSummary(listedStay, stringParam(routeParams.roomLabel))
+      : routeParams;
   const { colors, fonts, type } = useTheme();
   // Both refusals here happen on tap, with nothing on screen to correct.
   const opErrors = useFormErrors<never>();
@@ -73,6 +191,10 @@ export default function OwnerActiveTenancyDetailScreen() {
   const billingType = stringParam(params.billingType) || "-";
   const billingAmount = billingType === "DAILY" ? dailyRatePaise ?? rentAmountPaise : rentAmountPaise ?? dailyRatePaise;
   const tenancyId = stringParam(params.tenancyId);
+  // The same read the verification section makes (cached): it carries the tenant's badge.
+  const identityChecks = useGetTenantIdentityChecksQuery(tenancyId, { skip: !tenancyId });
+  const verifiedTenant = identityChecks.data?.verifiedTenant ?? null;
+  const [badgeOpen, setBadgeOpen] = useState(false);
 
   // A deposit account is only created once the tenant's first cycle is paid, so
   // its presence is our "first cycle paid" signal. Until then we hold back the
@@ -82,19 +204,16 @@ export default function OwnerActiveTenancyDetailScreen() {
   // Read from the tenancy record rather than threaded through as more route
   // params: whether a stay is fixed-term, and the date it ends, are exactly the
   // fields a stale param would get wrong — and the caller had neither.
-  const selectedPropertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId);
-  const tenanciesQuery = useListPropertyTenanciesQuery(
-    { includePast: true, propertyId: selectedPropertyId ?? "" },
-    { skip: !selectedPropertyId },
-  );
-  const tenancy = tenanciesQuery.data?.find((item) => item.id === tenancyId) ?? null;
+  const tenancy = tenantView
+    ? mine?.tenancy ?? null
+    : tenanciesQuery.data?.find((item) => item.id === tenancyId) ?? null;
   const moveInQuery = useGetMoveInChecklistQuery(tenancyId ?? "", { skip: !tenancyId });
 
   // The Tenants roster, which carries a row per tenancy whether or not a
   // conversation exists behind it. Skipped for a guest — there is no account to
   // hold a thread, and asking would be a query whose answer cannot be used.
   const tenantThreadsQuery = useListTenantThreadsQuery(selectedPropertyId ?? "", {
-    skip: !selectedPropertyId || guestStay,
+    skip: tenantView || !selectedPropertyId || guestStay,
   });
   const existingThread = tenantThreadsQuery.data?.find((thread) => thread.originId === tenancyId) ?? null;
   const [openTeamThread] = useOpenTeamThreadMutation();
@@ -134,7 +253,10 @@ export default function OwnerActiveTenancyDetailScreen() {
   const stayedUntil = tenancy?.endDate && tenancy.endDate < today ? tenancy.endDate : today;
 
   const depositEligible = billingType !== "DAILY";
-  const depositQuery = useGetManagedTenancyDepositQuery(tenancyId, { skip: !tenancyId || !depositEligible });
+  const managedDepositQuery = useGetManagedTenancyDepositQuery(tenancyId, { skip: tenantView || !tenancyId || !depositEligible });
+  // The tenant reads their own deposit account, never the owner's ledger.
+  const ownDepositQuery = useGetMyTenancyDepositQuery(tenancyId, { skip: !tenantView || !tenancyId || !depositEligible });
+  const depositQuery = tenantView ? ownDepositQuery : managedDepositQuery;
   const depositAccount = depositQuery.data;
   const firstCyclePaid = Boolean(depositAccount);
   const securityValue = !depositEligible
@@ -150,7 +272,7 @@ export default function OwnerActiveTenancyDetailScreen() {
       opErrors.failFromServer("This tenancy has no deposit ledger yet.");
       return;
     }
-    router.push({ params: { tenancyId }, pathname: "/owner-deposit-manager" });
+    router.push({ params: { tenancyId }, pathname: tenantView ? "/tenancy-deposit" : "/owner-deposit-manager" });
   }
 
   async function handleCall() {
@@ -199,9 +321,17 @@ export default function OwnerActiveTenancyDetailScreen() {
     }
   }
 
-  const loadFailed = loadFailure(tenanciesQuery);
+  const loadFailed = loadFailure(tenantView ? mineQuery : tenanciesQuery);
   if (loadFailed) {
     return <LoadFailedScreen failure={loadFailed} />;
+  }
+  if (tenantView && !mine) {
+    return (
+      <ScreenScrollView safeAreaEdges={["top", "bottom"]} surface={colors.surface}>
+        <ScreenHeader title="Tenant" italicTail="profile." subtitle="Your stay as your property sees it." />
+        <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
+      </ScreenScrollView>
+    );
   }
 
   return (
@@ -214,15 +344,33 @@ export default function OwnerActiveTenancyDetailScreen() {
       <ScreenHeader
         title="Tenant"
         italicTail="profile."
-        subtitle="Stay, rent and contact details for this tenant."
+        subtitle={tenantView ? "Your stay as your property sees it." : "Stay, rent and contact details for this tenant."}
       />
 
       <View style={{ alignItems: "center", gap: spacing.md }}>
-        <InitialsAvatar name={tenantName} photoUrl={tenancy?.tenantPhotoUrl ?? null} />
+        <InitialsAvatar name={tenantName} photoUrl={tenancy?.tenantPhotoUrl ?? mine?.user?.profilePhotoUrl ?? null} />
         <View style={{ alignItems: "center", gap: spacing.xxs }}>
-          <FitText style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 20, }}>
-            {cardName(tenantName)}
-          </FitText>
+          {/* The green badge after a Verified tenant's name (user, 2026-11-28). */}
+          {/* The name centred on its own, the badge outside it: an equal spacer on the left
+              balances the badge on the right (user, 2026-11-28). Tapping the badge opens it. */}
+          <View style={{ alignItems: "center", flexDirection: "row" }}>
+            {verifiedTenant ? <View style={{ width: 23 }} /> : null}
+            {/* The whole name and its badge open the badge (user, 2026-11-28). */}
+            <AnimatedPressable
+              accessibilityLabel={verifiedTenant ? `${cardName(tenantName)}, verified tenant. Open the badge` : undefined}
+              accessibilityRole={verifiedTenant ? "button" : undefined}
+              disabled={!verifiedTenant}
+              hitSlop={8}
+              onPress={() => setBadgeOpen(true)}
+              style={{ alignItems: "center", flexDirection: "row", gap: 3 }}
+            >
+              <FitText style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 20, }}>
+                {cardName(tenantName)}
+              </FitText>
+              {verifiedTenant ? <BadgeCheck color="#FFFFFF" fill="#4ADE80" size={20} strokeWidth={2.2} /> : null}
+            </AnimatedPressable>
+          </View>
+          {badgeOpen && verifiedTenant ? <VerifiedTenantModal badge={verifiedTenant} maskDob onClose={() => setBadgeOpen(false)} /> : null}
           {/* The reference code alone. The room already has its own field in
               Rent details, and repeating it in brackets here made the code look
               like it contained the room. */}
@@ -230,10 +378,17 @@ export default function OwnerActiveTenancyDetailScreen() {
             {params.referenceCode ?? "-"}
           </Text>
         </View>
-        <View style={{ flexDirection: "row", gap: spacing.sm, width: "100%" }}>
-          <ProfileActionButton icon={Phone} label="Call now" onPress={handleCall} primary />
-          <ProfileActionButton icon={MessageCircle} label="Chat" onPress={handleChat} />
-        </View>
+        {/* Calling or chatting with yourself means nothing: the owner's view only. */}
+        {tenantView ? null : (
+          <View style={{ flexDirection: "row", gap: spacing.sm, width: "100%" }}>
+            <ProfileActionButton icon={Phone} label="Call now" onPress={handleCall} primary />
+            <ProfileActionButton icon={MessageCircle} label="Chat" onPress={handleChat} />
+            {/* Their WhatsApp, from the owner's own number (user, 2026-11-15), when the phone is a mobile. */}
+            {whatsappNumber(tenantPhone) ? (
+              <ProfileActionButton gap={4} icon={WhatsAppIcon} label="WhatsApp" onPress={() => void openWhatsApp(tenantPhone)} />
+            ) : null}
+          </View>
+        )}
       </View>
 
       {/* Flat cards with ruled rows, the same shape as the owner's own profile.
@@ -259,20 +414,19 @@ export default function OwnerActiveTenancyDetailScreen() {
           {/* Blank for an indefinite agreement until someone gives notice — see above. */}
           <FieldPair
             left={<ReadonlyField label={stayEndLabel} value={formatDate(stayEndDate)} />}
-            right={<ReadonlyField label="Stay duration" value={formatDuration(stayStartDate, stayedUntil)} />}
+            right={<ReadonlyField label="Current stay" value={formatDuration(stayStartDate, stayedUntil)} />}
           />
           <CardRule />
-          <FieldRow>
-            <ReadonlyField
+          {/* Rent and the deposit account side by side, like the rows above (user, 2026-11-28). */}
+          <FieldPair
+            left={<ReadonlyField
               label={billingType === "DAILY" ? "Daily rent" : "Monthly rent"}
               value={formatMoney(billingAmount)}
-            />
-          </FieldRow>
-          <CardRule />
-          <FieldRow>
-            {/* Names what it opens. The row is a doorway into the deposit
+            />}
+            right={
+            /* Names what it opens. The row is a doorway into the deposit
                 ledger, not a standalone figure — and every other screen calls
-                that the deposit account. */}
+                that the deposit account. */
             <ReadonlyField
               label="Deposit account"
               value={securityValue}
@@ -289,8 +443,8 @@ export default function OwnerActiveTenancyDetailScreen() {
                         "Daily tenancies are billed per night and do not carry a refundable security deposit.",
                       ),
                   })}
-            />
-          </FieldRow>
+            />}
+          />
         </FlatCard>
       </View>
 
@@ -298,16 +452,12 @@ export default function OwnerActiveTenancyDetailScreen() {
       {moveInQuery.data ? (
         <View style={{ gap: spacing.sm }}>
           <SectionTitle title="Move-in checklist" />
-          <ActionCard
-            badge={moveInQuery.data.status === "NOTED" ? 1 : undefined}
-            description={moveInQuery.data.status === "NOTED"
-              ? "The tenant noted a difference."
-              : moveInQuery.data.status === "PENDING"
-                ? "Waiting for the tenant to answer."
-                : "Accepted by the tenant."}
-            icon={ClipboardList}
-            onPress={() => router.push({ pathname: "/move-in-checklist", params: { role: "owner", tenancyId } })}
-            title={`${moveInQuery.data.items.length} items, ${moveInQuery.data.items.reduce((total, item) => total + item.photoUrls.length, 0)} photos`}
+          {/* Its status as a chip, and Resolve inside it while disputed (user, 2026-11-21). */}
+          <MoveInChecklistProfileCard
+            checklist={moveInQuery.data}
+            onOpen={() => router.push({ pathname: "/move-in-checklist", params: { role: tenantView ? "tenant" : "owner", tenancyId } })}
+            onResolve={!tenantView && moveInQuery.data.canResolve ? () => router.push({ pathname: "/owner-resolve-dispute", params: { tenancyId } }) : undefined}
+            tenantView={tenantView}
           />
         </View>
       ) : null}
@@ -422,9 +572,10 @@ function InitialsAvatar({ name, photoUrl }: { name: string; photoUrl: string | n
       // disc made the tenant avatar read as a placeholder next to the owner's.
       style={{
         alignItems: "center",
-        borderColor: colors.border,
+        // A dark ring round the initials when there is no photo (user, 2026-11-28).
+        borderColor: photoUrl && !failed ? colors.border : colors.ink,
         borderRadius: 54,
-        borderWidth: 1,
+        borderWidth: photoUrl && !failed ? 1 : 2,
         height: 108,
         justifyContent: "center",
         overflow: "hidden",
@@ -449,11 +600,14 @@ function InitialsAvatar({ name, photoUrl }: { name: string; photoUrl: string | n
 }
 
 function ProfileActionButton({
+  gap = spacing.sm,
   icon: Icon,
   label,
   onPress,
   primary,
 }: {
+  /** Closer for the WhatsApp mark, whose picture carries its own margin (user, 2026-11-15). */
+  gap?: number;
   icon: typeof Phone;
   label: string;
   onPress: () => void;
@@ -470,7 +624,7 @@ function ProfileActionButton({
         borderRadius: 12,
         flex: 1,
         flexDirection: "row",
-        gap: spacing.sm,
+        gap,
         justifyContent: "center",
         minHeight: 48,
       }}
@@ -621,6 +775,12 @@ function formatDuration(start?: string | null, end?: string | null) {
   const to = new Date(`${end}T00:00:00`);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to < from) {
     return "-";
+  }
+
+  // Up to 30 days it counts days, the first day included (user, 2026-11-21): "1 day" on move-in day.
+  const days = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
+  if (days <= 30) {
+    return `${days} ${days === 1 ? "day" : "days"}`;
   }
 
   let whole = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());

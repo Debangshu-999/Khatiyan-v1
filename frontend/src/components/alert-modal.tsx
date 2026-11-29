@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import type { ReactNode } from "react";
 import { usePathname, useRouter } from "expo-router";
 import { CenterModal } from "@/components/center-modal";
 import { Modal, Text, View } from "react-native";
@@ -36,12 +37,18 @@ import { useTheme } from "@/theme/use-theme";
  * A list stays where it is. See `leave-on-stale`.
  */
 export function AlertModal({
+  art,
   message,
   onClose,
+  title,
   tone = "error",
 }: {
+  /** A drawing for what the message is about, in place of the status mark (user, 2026-11-21). */
+  art?: ReactNode;
   message: string;
   onClose: () => void;
+  /** A heading above the message, for a refusal that has a name (user, 2026-11-28: "Unverified document"). */
+  title?: string;
   /**
    * "info" for a plain "not yet" that nothing went wrong to cause, such as a
    * request that opens once the stay starts. Refusals keep the red mark.
@@ -91,7 +98,10 @@ export function AlertModal({
             width: "100%",
           }}
         >
-          <StatusIcon size={38} tone={tone} />
+          {art ?? <StatusIcon size={38} tone={tone} />}
+          {title ? (
+            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18, textAlign: "center" }}>{title}</Text>
+          ) : null}
           <Text style={[type.modalDescription, { color: colors.muted, textAlign: "center" }]}>
             {message}
           </Text>

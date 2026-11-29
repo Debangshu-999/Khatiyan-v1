@@ -88,6 +88,8 @@ export const stayOutApi = api.injectEndpoints({
       query: (propertyId) => `/api/v1/properties/${propertyId}/stay-outs`,
     }),
   }),
+  // Fast Refresh re-runs this module on every edit; see dashboard-api.ts.
+  overrideExisting: __DEV__ ? true : "throw",
 });
 
 export const {

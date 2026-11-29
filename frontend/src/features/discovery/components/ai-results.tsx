@@ -1,6 +1,6 @@
 import { Image, ScrollView, Text, View } from "react-native";
 import { EmptySearch } from "@/components/empty-art";
-import { Search } from "lucide-react-native";
+import { Search, Sparkles } from "lucide-react-native";
 
 import { AiGradient, aiGradientSpans } from "@/components/ai-style";
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -60,7 +60,7 @@ export function AiResults({
   const { colors, fonts, type } = useTheme();
   const found = result.matching.length;
   const foundLine =
-    found === 0 ? "No results match your search" : `Found ${found} result${found === 1 ? "" : "s"} matching your search`;
+    found === 0 ? "No results match your search" : `Found ${found} matching result${found === 1 ? "" : "s"}`;
   // The matching section fills first: those are the answers, and the related
   // ones only start appearing once somebody has scrolled past them.
   const matching = sortListings(result.matching, sort).slice(0, visible);
@@ -173,10 +173,7 @@ export function AiResults({
 
       {related.length > 0 ? (
         <>
-          {/* The heading of the AI review card, closer in on both sides than the list's own spacing. */}
-          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 15, marginBottom: -spacing.xs, marginTop: -spacing.xs }}>
-            Related results
-          </Text>
+          <RelatedResultsDivider count={result.related.length} />
           {related.map((listing) => (
             <Listing
               hideDeviceDistance={result.landmark !== null}
@@ -244,4 +241,38 @@ function toMatch(listing: SmartSearchListing): FilterMatch {
     matchedTags: listing.matchedTags,
     strength,
   };
+}
+
+/**
+ * Where the answers end and the near misses begin (user, 2026-11-21): a ruled
+ * break across the list with the heading in a gradient-edged pill, so it is
+ * not read as one more card's title.
+ */
+function RelatedResultsDivider({ count }: { count: number }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ alignItems: "center", gap: 6, marginVertical: spacing.xs }}>
+      <View style={{ alignItems: "center", alignSelf: "stretch", flexDirection: "row", gap: spacing.sm }}>
+        <View style={{ backgroundColor: colors.borderStrong, flex: 1, height: 1 }} />
+        <View style={{ backgroundColor: colors.surface, borderRadius: 999, ...cardShadow(colors.shadow) }}>
+          <View style={{ borderCurve: "continuous", borderRadius: 999, overflow: "hidden", padding: 1.5 }}>
+            <AiGradient />
+            <View style={{ alignItems: "center", backgroundColor: colors.surface, borderCurve: "continuous", borderRadius: 999, flexDirection: "row", gap: 6, paddingHorizontal: spacing.md, paddingVertical: 6 }}>
+              <View>
+                <Sparkles color="#C8508E" size={14} strokeWidth={2.4} />
+              </View>
+              <Text style={{ fontFamily: fonts.display, fontSize: 14 }}>{aiGradientSpans("Related results")}</Text>
+              <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 }}>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 11 }}>{count}</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+        <View style={{ backgroundColor: colors.borderStrong, flex: 1, height: 1 }} />
+      </View>
+      <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 11.5, textAlign: "center" }}>
+        Close to what you asked, without every requirement
+      </Text>
+    </View>
+  );
 }

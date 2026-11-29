@@ -99,12 +99,12 @@ public class TenancyReminderScannerService {
     private String title(long daysUntilEnd, boolean forManagement) {
         if (forManagement) {
             if (daysUntilEnd == 0) {
-                return "Tenant checkout due today — inspect the room and collect keys";
+                return "Tenant checkout due today, inspect the room and collect keys";
             }
             if (daysUntilEnd == 1) {
-                return "Tenant checkout due tomorrow — prepare for move-out";
+                return "Tenant checkout due tomorrow, prepare for move-out";
             }
-            return "Upcoming tenant checkout — prepare for move-out";
+            return "Upcoming tenant checkout, prepare for move-out";
         }
         if (daysUntilEnd == 0) {
             return "Tenancy ends today, vacate your room and submit keys at front desk";

@@ -470,6 +470,18 @@ public class Property extends BaseEntity {
         }
     }
 
+    /**
+     * What the property offers, taken from its active room types (P3.11.a, user,
+     * 2026-11-27). The only writer after creation: the list is never typed in
+     * separately, so it cannot drift from the room types.
+     */
+    public void syncSharingTypes(java.util.Collection<SharingType> fromActiveRoomTypes) {
+        this.availableSharingTypes.clear();
+        if (fromActiveRoomTypes != null) {
+            this.availableSharingTypes.addAll(fromActiveRoomTypes);
+        }
+    }
+
     private void updateDiscoveryFilters(
             PgFor pgFor,
             PreferredTenantType preferredFor,

@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.expense.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -36,6 +39,15 @@ import com.khatiyan.d_modules.staff.StaffModule;
 /** Manual expense entry, corrections (reversal), paginated history and summary. */
 @Service
 public class ExpenseService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final ExpenseRepository expenseRepository;
     private final ExpenseCategoryRepository categoryRepository;
@@ -83,11 +95,11 @@ public class ExpenseService {
             throw new ValidationException("This expense has already been reversed");
         }
         // An earlier month has been closed and reported on (user, 2026-11-01).
-        if (original.incurredBefore(YearMonth.now(ZoneId.of("Asia/Kolkata")))) {
+        if (original.incurredBefore(YearMonth.now(clock.withZone(ZoneId.of("Asia/Kolkata"))))) {
             throw new ValidationException("Only this month's expenses can be reversed");
         }
         Expense reversal = expenseRepository.save(
-                Expense.reversalOf(original, request.reason(), actorUserId, LocalDate.now()));
+                Expense.reversalOf(original, request.reason(), actorUserId, LocalDate.now(clock)));
         return ExpenseResponse.from(reversal, categoryName(propertyId, reversal.getCategoryId()), false);
     }
 
@@ -158,7 +170,7 @@ public class ExpenseService {
     // for the current and future months. Back-projecting it onto past months would
     // make every month's total look identical (it doesn't vary by month).
     public long projectedSalaryPaise(UUID propertyId, LocalDate monthStart) {
-        if (YearMonth.from(monthStart).isBefore(YearMonth.now(ZoneId.of("Asia/Kolkata")))) {
+        if (YearMonth.from(monthStart).isBefore(YearMonth.now(clock.withZone(ZoneId.of("Asia/Kolkata"))))) {
             return 0L;
         }
         return staffModule.estimatedMonthlySalaryPaise(propertyId, monthStart);

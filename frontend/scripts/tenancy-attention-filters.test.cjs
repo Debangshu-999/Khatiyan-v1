@@ -40,7 +40,7 @@ const ui = Object.fromEntries([
   "CenterModal", "View", "ModalTitle", "IconButton", "HelpModalClose", "StayStatusMark", "BillStatusMark", "PickerOptionRow", "X", "CheckCircle2",
   "AlertTriangle", "Clock3", "CircleAlert", "IndianRupee", "CalendarClock", "CalendarX2", "ExitTenancyIcon",
   "UpcomingExitsIcon", "Check", "ScreenScrollView", "ScreenHeader", "EmptyState", "FilterPillRow",
-  "OwnerActionCenterSkeleton", "MovingBorder", "ActionRow", "Banknote", "ShieldAlert", "AlertCircle",
+  "OwnerActionCenterSkeleton", "MovingBorder", "ActionRow", "ActionCard", "Banknote", "ShieldAlert", "AlertCircle",
   "Repeat2", "KeyRound", "MessageSquare", "Wallet", "HandCoins", "FileSignature", "BedDouble",
   "TrendingUp", "Gauge", "AnimatedPressable", "DoorOpen",
 ].map((name) => [name, name]));
@@ -118,7 +118,7 @@ function actionHarness(attention) {
     declaration(file, "OwnerActionCenterScreen"),
     "exports.render = OwnerActionCenterScreen; exports.buildActionItems = buildActionItems;",
   ].join("\n"), {
-    ...shared, ...h, ALL_CAUGHT_UP_ILLUSTRATION: "caught-up", BookingsIcon: "BookingsIcon", BookingTokenAmountIcon: "BookingTokenAmountIcon", EnquiriesIcon: "EnquiriesIcon", PropertyVisitsIcon: "PropertyVisitsIcon", useMemo: (fn) => fn(), useCallback: (fn) => fn, useFocusEffect() {},
+    ...shared, ...h, ALL_CAUGHT_UP_ILLUSTRATION: "caught-up", BookingsIcon: "BookingsIcon", PendingChecklistIcon: "PendingChecklistIcon", AgreementArt: "AgreementArt", EndedTenancyArt: "EndedTenancyArt", EscalatedConcernArt: "EscalatedConcernArt", ExitRequestArt: "ExitRequestArt", ExpenseArt: "ExpenseArt", InReviewConcernArt: "InReviewConcernArt", NetArt: "NetArt", OccupiedBedArt: "OccupiedBedArt", OnNoticeTenancyArt: "OnNoticeTenancyArt", OpenConcernArt: "OpenConcernArt", OverdueBillArt: "OverdueBillArt", PastEmployeesArt: "PastEmployeesArt", ReopenedConcernArt: "ReopenedConcernArt", RoomChangeArt: "RoomChangeArt", UnpaidBillArt: "UnpaidBillArt", UpcomingExitsArt: "UpcomingExitsArt", EnquiriesIcon: "EnquiriesIcon", PropertyVisitsIcon: "PropertyVisitsIcon", useMemo: (fn) => fn(), useCallback: (fn) => fn, useFocusEffect() {},
     useGuardedRouter: () => ({ push: (route) => routes.push(route) }),
     useAppSelector: (selector) => selector({ ownerWorkspace: { selectedPropertyId: "property-1" } }),
     useRouteGate: (propertyId) => ({ dialog: null, gate: (route, action) => { gates.push({ propertyId, route }); if (allowed) action(); } }),
@@ -129,12 +129,12 @@ function actionHarness(attention) {
 test("due-today action appears in All and Tenancy, refreshes property data and preserves gated navigation", () => {
   const h = actionHarness({ exitsDueToday: 2, paymentsOverdue: 3 });
   let tree = h.render();
-  assert.equal(nodes(tree).filter((node) => node.type === "ActionRow").length, 2);
+  assert.equal(nodes(tree).filter((node) => node.type === "ActionCard").length, 2);
   assert.deepEqual(plain(h.queries[0]), ["property-1", { skip: false, refetchOnMountOrArgChange: true,
     refetchOnFocus: true, refetchOnReconnect: true, pollingInterval: 60_000, skipPollingIfUnfocused: true }]);
   nodes(tree).find((node) => node.type === "FilterPillRow").props.onChange("tenancy");
   tree = h.render();
-  const rows = nodes(tree).filter((node) => node.type === "ActionRow");
+  const rows = nodes(tree).filter((node) => node.type === "ActionCard");
   assert.equal(rows.length, 1);
   assert.equal(rows[0].props.item.key, "due-today-exits");
   assert.equal(rows[0].props.item.badge, "2");

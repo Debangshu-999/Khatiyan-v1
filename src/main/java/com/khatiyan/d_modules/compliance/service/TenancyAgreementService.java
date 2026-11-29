@@ -578,11 +578,13 @@ public class TenancyAgreementService {
                     property.ownerId(),
                     request.propertyId(),
                     tenancy.userId(),
-                    request.verification().stream()
-                            .collect(java.util.stream.Collectors.toMap(
-                                    OnboardTenancyWithAgreementRequest.VerificationOrderInput::serviceCode,
-                                    OnboardTenancyWithAgreementRequest.VerificationOrderInput::attempts)),
+                    attemptsByService(request.verification()),
                     actorUserId);
+        }
+        // The tenant's Verified tenant badge stands as the check (user, 2026-11-28).
+        if (request.usesVerifiedTenantBadge()) {
+            new VerifiedTenantBadgeRoute(authModule, verificationModule).apply(
+                    tenancy.id(), property.ownerId(), request.propertyId(), tenancy.userId(), actorUserId);
         }
     }
 
@@ -683,7 +685,7 @@ public class TenancyAgreementService {
         boolean verifiedBefore = request.declaredVerifiedBefore();
         if (verifiedBefore) {
             boolean ordered = request.verification() != null && !request.verification().isEmpty();
-            if (request.idCheck() != null || ordered) {
+            if (request.idCheck() != null || ordered || request.usesVerifiedTenantBadge()) {
                 throw new ValidationException(
                         "Choose one way to establish this tenant's identity: verified before, an ID check, or a verification");
             }
@@ -932,11 +934,17 @@ public class TenancyAgreementService {
         return getAgreementByTenancyId(tenancyId);
     }
 
-    /** Tenant view of their own (pending or accepted) agreement. */
-    @Transactional(readOnly = true)
+    /**
+     * Tenant view of their own (pending or accepted) agreement. A pending one is
+     * brought up to date with their details first (2026-11-28), so what they
+     * read, and the version they sign against, is the current deed.
+     */
+    @Transactional
     public TenancyAgreement getMyAgreement(UUID tenantUserId) {
         TenancyResponse tenancy = getMyTenancy(tenantUserId);
-        return getAgreementByTenancyId(tenancy.id());
+        TenancyAgreement agreement = getAgreementByTenancyId(tenancy.id());
+        refreshParties(agreement, tenancy);
+        return agreement;
     }
 
     /**
@@ -966,6 +974,27 @@ public class TenancyAgreementService {
         AgreementTemplate applied = template != null ? template : AgreementTemplate.starter();
         PropertyResponse property = propertyModule.getActiveProperty(tenancy.propertyId());
 
+        DeedFacts facts = currentFacts(tenancy, property);
+
+        // The preamble is rebuilt too, not carried over. Either party may have
+        // completed their profile since onboarding, and a deed that still named
+        // them by a half-filled block would be amended in its clauses while
+        // keeping stale parties.
+        agreement.replace(applied, currentPreamble(tenancy, property, facts), assembler.assemble(applied, facts));
+
+        log.info(
+                "Tenancy agreement template updated agreementId={} tenancyId={} actorUserId={} clauses={} dropped={}",
+                agreement.getId(),
+                tenancyId,
+                actorUserId,
+                agreement.getClauses().size(),
+                applied.excludedMainClauses().size());
+
+        return agreement;
+    }
+
+    /** The deed's facts as the stay stands now. */
+    private DeedFacts currentFacts(TenancyResponse tenancy, PropertyResponse property) {
         DeedFacts facts = facts(
                 property,
                 tenancy.roomId(),
@@ -979,31 +1008,95 @@ public class TenancyAgreementService {
         if (tenancy.moveOutChecklist() != null) {
             facts = facts.withExitChecklist(tenancy.moveOutChecklist());
         }
+        return facts;
+    }
 
-        // The preamble is rebuilt too, not carried over. Either party may have
-        // completed their profile since onboarding, and a deed that still named
-        // them by a half-filled block would be amended in its clauses while
-        // keeping stale parties.
-        agreement.replace(
-                applied,
-                preambleTemplate.render(
-                        landlordOf(property, tenancy.startDate()),
-                        tenantOf(tenancy.userId(), tenancy.startDate(),
-                                tenancyModule.findIdCheckedParticulars(tenancy.id())),
-                        premisesOf(property, tenancy.roomId()),
-                        facts,
-                        null),
-                assembler.assemble(applied, facts));
+    /** The parties and premises as they stand now, for a deed not yet signed. */
+    private AgreementPreamble currentPreamble(TenancyResponse tenancy, PropertyResponse property, DeedFacts facts) {
+        return currentPreamble(tenancy, property, facts,
+                tenantOf(tenancy.userId(), tenancy.startDate(), tenancyModule.findIdCheckedParticulars(tenancy.id())));
+    }
 
-        log.info(
-                "Tenancy agreement template updated agreementId={} tenancyId={} actorUserId={} clauses={} dropped={}",
-                agreement.getId(),
-                tenancyId,
-                actorUserId,
-                agreement.getClauses().size(),
-                applied.excludedMainClauses().size());
+    private AgreementPreamble currentPreamble(
+            TenancyResponse tenancy, PropertyResponse property, DeedFacts facts, PartyDetails tenant) {
+        return preambleTemplate.render(
+                landlordOf(property, tenancy.startDate()),
+                tenant,
+                premisesOf(property, tenancy.roomId()),
+                facts,
+                null);
+    }
 
-        return agreement;
+    /**
+     * The tenant as their passed Aadhaar check verified them (user, 2026-11-28):
+     * name, age, gender, residing address and pincode from the verified copy,
+     * not the profile. The phone and email, which an Aadhaar does not carry,
+     * come from the account. Whatever the check did not return falls back to it.
+     */
+    static PartyDetails verifiedPartyDetails(
+            String verifiedName,
+            LocalDate verifiedDob,
+            Gender verifiedGender,
+            String verifiedAddress,
+            String verifiedPincode,
+            UserIdentityResponse account,
+            LocalDate on) {
+        LocalDate dob = verifiedDob != null ? verifiedDob : account.dateOfBirth();
+        return new PartyDetails(
+                verifiedName,
+                dob == null ? null : Integer.valueOf(Period.between(dob, on).getYears()),
+                label(verifiedGender != null ? verifiedGender : account.gender()),
+                account.phone(),
+                account.email(),
+                verifiedAddress != null ? verifiedAddress : account.permanentAddress(),
+                verifiedPincode != null ? verifiedPincode : account.permanentAddressPincode(),
+                true);
+    }
+
+    /**
+     * Writes the tenant's verified Aadhaar details into an unsigned deed (user,
+     * 2026-11-28): once a check has passed, before signing starts. Read from the
+     * verified copy the check kept, never the profile, so a later profile edit
+     * does not move the deed. Nothing happens without a passed check, and a
+     * signed deed is frozen. Written only when it changes, so it happens once.
+     *
+     * @return true when the deed was changed just now
+     */
+    private boolean refreshParties(TenancyAgreement agreement, TenancyResponse tenancy) {
+        if (agreement.getStatus() != AgreementStatus.PENDING_ACCEPTANCE || tenancy.userId() == null) {
+            return false;
+        }
+        var verified = verificationModule.grantsForTenancy(tenancy.id()).stream()
+                .filter(grant -> grant.getStatus()
+                        == com.khatiyan.d_modules.verification.model.VerificationGrantStatus.VERIFIED)
+                .filter(grant -> grant.getVerifiedName() != null)
+                .reduce((first, second) -> second)
+                .orElse(null);
+        if (verified == null) {
+            return false;
+        }
+        UserIdentityResponse account = authModule.findIdentity(tenancy.userId()).orElse(null);
+        if (account == null) {
+            return false;
+        }
+        PartyDetails tenant = verifiedPartyDetails(
+                verified.getVerifiedName(),
+                verified.getVerifiedDob(),
+                verified.getVerifiedGender(),
+                verified.getVerifiedAddress(),
+                verified.getVerifiedAddressPincode(),
+                account,
+                tenancy.startDate());
+        PropertyResponse property = propertyModule.getActiveProperty(tenancy.propertyId());
+        AgreementPreamble fresh = currentPreamble(tenancy, property, currentFacts(tenancy, property), tenant);
+        if (fresh.equals(agreement.getPreamble())) {
+            return false;
+        }
+        agreement.replace(agreement.getTemplate(), fresh, agreement.getClauses());
+        agreementRepository.save(agreement);
+        log.info("Pending agreement now names the tenant from their verified Aadhaar agreementId={} tenancyId={}",
+                agreement.getId(), tenancy.id());
+        return true;
     }
 
     /**
@@ -1034,9 +1127,21 @@ public class TenancyAgreementService {
                     "VERIFICATION_PENDING",
                     "Complete your identity verification before signing the agreement.");
         }
+        // Before a code is sent, so a tenant whose details moved is not texted
+        // a code that cannot be used (user, 2026-11-28).
+        verificationModule.requireVerifiedIdentityUnchanged(tenancy.id(), tenantUserId);
+        // The deed carries the verified details before signing starts. Normally
+        // already done when the agreement was read after the check passed. If it
+        // only changes now, the tenant reads it first rather than signing text
+        // they have not seen.
+        if (refreshParties(agreement, tenancy)) {
+            throw new BusinessException(
+                    "AGREEMENT_UPDATED_FROM_AADHAAR",
+                    "Your agreement now shows your verified Aadhaar details. Read it again, then sign.");
+        }
 
         String sentTo = authModule.startAgreementSigning(tenantUserId, requestIpAddress);
-        LegalStatement statement = LegalStatement.TENANCY_AGREEMENT_ACCEPTANCE;
+        LegalStatement statement = acceptanceStatementFor(tenancy);
 
         return new AgreementSigningChallengeResponse(
                 contentHash(agreement),
@@ -1081,7 +1186,7 @@ public class TenancyAgreementService {
         VersionGuard.claim(agreement);
         ensurePending(agreement);
 
-        LegalStatement statement = LegalStatement.TENANCY_AGREEMENT_ACCEPTANCE;
+        LegalStatement statement = acceptanceStatementFor(tenancy);
         if (!statement.text().equals(request.statementText())) {
             throw new ValidationException(
                     "This version of the app is showing outdated terms. Update the app and try again.");
@@ -1093,6 +1198,10 @@ public class TenancyAgreementService {
                     "This agreement changed while you were reading it. Review it again before accepting.");
         }
 
+        // The date of birth and gender still the verified ones (user, 2026-11-28),
+        // checked again here because they could change while the code was out.
+        verificationModule.requireVerifiedIdentityUnchanged(tenancy.id(), tenantUserId);
+
         // Last, and only once everything else holds: a code spent on a check
         // that was going to fail anyway would make the tenant ask for another.
         String sentTo = authModule.completeAgreementSigning(tenantUserId, request.otp());
@@ -1100,6 +1209,8 @@ public class TenancyAgreementService {
 
         agreement.accept(tenantUserId, currentHash, now);
         tenancyModule.acceptTermsAndActivate(tenancy.id(), tenantUserId);
+        // Signed over the verified details, so they lock now (user, 2026-11-28).
+        authModule.lockVerifiedDetails(tenantUserId, now);
         // The term is NOT read back off the deed here any more. It is stamped on
         // the tenancy at onboarding, before the deed is written, so the document
         // states the term the tenancy already carries rather than the tenancy
@@ -1129,6 +1240,21 @@ public class TenancyAgreementService {
                 agreement.getContentHash());
 
         return agreement;
+    }
+
+    /**
+     * The words this tenant signs (user, 2026-11-28). A stay whose tenant passed
+     * an e-KYC check adds the declaration that the Aadhaar was their own. A
+     * manually verified one keeps the plain acceptance. The same choice for the
+     * code and for the signature, so the text checked is the text sent.
+     */
+    private LegalStatement acceptanceStatementFor(TenancyResponse tenancy) {
+        boolean ekycPassed = verificationModule.grantsForTenancy(tenancy.id()).stream()
+                .anyMatch(grant -> grant.getStatus()
+                        == com.khatiyan.d_modules.verification.model.VerificationGrantStatus.VERIFIED);
+        return ekycPassed
+                ? LegalStatement.TENANCY_AGREEMENT_ACCEPTANCE_EKYC
+                : LegalStatement.TENANCY_AGREEMENT_ACCEPTANCE;
     }
 
     /** Null-safe, because a device that reported nothing is still allowed to sign. */
@@ -1208,23 +1334,37 @@ public class TenancyAgreementService {
 
     /**
      * How this stay's tenant was verified, for the tenant profile. Open to anyone
-     * who can see the stays here, unlike the sheet above, which spends money.
+     * who can see the stays here, unlike the sheet above, which spends money, and
+     * to the tenant themselves for their own stay (user, 2026-11-15: their own view
+     * of the tenant profile).
      */
     @Transactional(readOnly = true)
     public com.khatiyan.d_modules.compliance.api.dto.TenantIdentityChecksResponse identityChecks(
             UUID actorUserId, UUID tenancyId) {
         TenancyResponse tenancy = tenancyModule.findById(tenancyId)
                 .orElseThrow(() -> new NotFoundException("Tenancy", tenancyId.toString()));
-        propertyModule.ensureCanView(actorUserId, tenancy.propertyId(), ManagerResource.TENANCIES);
+        boolean ownStay = actorUserId != null && actorUserId.equals(tenancy.userId());
+        if (!ownStay) {
+            propertyModule.ensureCanView(actorUserId, tenancy.propertyId(), ManagerResource.TENANCIES);
+        }
         var idCheck = tenancyModule.findIdCheckRecord(tenancyId).orElse(null);
         String checkedByName = idCheck == null || idCheck.checkedByUserId() == null
                 ? null
                 : authModule.findById(idCheck.checkedByUserId()).map(user -> user.fullName()).orElse(null);
+        // Who checked it, as the property knows them: its owner, or one of its managers.
+        String checkedByRole = idCheck == null || idCheck.checkedByUserId() == null
+                ? null
+                : idCheck.checkedByUserId().equals(propertyModule.getActiveProperty(tenancy.propertyId()).ownerId())
+                        ? "OWNER" : "MANAGER";
         return com.khatiyan.d_modules.compliance.api.dto.TenantIdentityChecksResponse.of(
                 verificationModule.grantsForTenancy(tenancyId),
                 idCheck,
                 checkedByName,
-                tenancy.verifiedBeforeKhatiyan());
+                checkedByRole,
+                tenancy.verifiedBeforeKhatiyan())
+                // The tenant's own badge, shown to the property beside their name (user, 2026-11-28).
+                .withVerifiedTenant(tenancy.userId() == null ? null
+                        : authModule.findVerifiedTenant(tenancy.userId()).orElse(null));
     }
 
     /**
@@ -1252,11 +1392,23 @@ public class TenancyAgreementService {
                 property.ownerId(),
                 tenancy.propertyId(),
                 tenancy.userId(),
-                verification.stream().collect(java.util.stream.Collectors.toMap(
-                        OnboardTenancyWithAgreementRequest.VerificationOrderInput::serviceCode,
-                        OnboardTenancyWithAgreementRequest.VerificationOrderInput::attempts,
-                        Integer::sum)),
+                attemptsByService(verification),
                 actorUserId);
+    }
+
+    /**
+     * The order as the verification module takes it. Attempts may be left out
+     * (Aadhaar has none, 2026-11-28), which a stream collector would choke on,
+     * so a missing count is 0 and the grant decides what that means.
+     */
+    private static java.util.Map<com.khatiyan.d_modules.servicebalance.model.ServiceCode, Integer> attemptsByService(
+            List<OnboardTenancyWithAgreementRequest.VerificationOrderInput> verification) {
+        java.util.Map<com.khatiyan.d_modules.servicebalance.model.ServiceCode, Integer> byService =
+                new java.util.LinkedHashMap<>();
+        for (OnboardTenancyWithAgreementRequest.VerificationOrderInput input : verification) {
+            byService.merge(input.serviceCode(), input.attempts() == null ? 0 : input.attempts(), Integer::sum);
+        }
+        return byService;
     }
 
     /** When each of a property's unsigned agreements expires, for the owner's pending cards. */

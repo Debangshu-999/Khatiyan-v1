@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Sparkles } from "lucide-react-native";
 import Svg, { Circle, Defs, Ellipse, LinearGradient as SvgGradient, Path, RadialGradient, Stop } from "react-native-svg";
 import { OnNoticeTenancyArt, RollCallArt } from "@/components/control-art";
+import { ChecklistArt } from "@/components/checklist-art";
 import { BillingArt, ConcernArt, MealsArt, NoticeArt } from "@/features/owner/workspace-module-icons";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -15,7 +15,7 @@ import { useListMyVisibleNoticesQuery } from "@/store/services/notice-api";
 import { NOTIFICATION_REFETCH_OPTIONS, useGetRecentNotificationsQuery } from "@/store/services/notification-api";
 import { useGetMyRollCallQuery } from "@/store/services/roll-call-api";
 import { useGetMyStayOutsQuery } from "@/store/services/stay-out-api";
-import { useGetMyActiveTenancyQuery } from "@/store/services/tenancy-api";
+import { useGetMoveInChecklistQuery, useGetMyActiveTenancyQuery } from "@/store/services/tenancy-api";
 import { softShadow } from "@/theme/shadows";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -33,7 +33,9 @@ const MAX_DOTS = 3;
  */
 const KIND_ART: Record<TenantStatusKind, (props: { size: number }) => ReactNode> = {
   bill: BillingArt,
-  calm: ({ size }) => <Sparkles color="#7C4DDB" size={size - 4} strokeWidth={2.2} />,
+  calm: ({ size }) => <CalmTick size={size} />,
+  // The move-in checklist's own clipboard (user, 2026-11-22).
+  checklist: ({ size }) => <ChecklistArt pending size={size} />,
   concern: ConcernArt,
   meal: MealsArt,
   notice: NoticeArt,
@@ -42,9 +44,27 @@ const KIND_ART: Record<TenantStatusKind, (props: { size: number }) => ReactNode>
   "stay-out": OnNoticeTenancyArt,
 };
 
+/** The calm line's mark (user, 2026-11-21): a green tick on its disc, not sparkles. */
+function CalmTick({ size }: { size: number }) {
+  return (
+    <Svg height={size} viewBox="0 0 48 48" width={size}>
+      <Defs>
+        <SvgGradient id="calmTick" x1="0" x2="1" y1="0" y2="1">
+          <Stop offset="0" stopColor="#34C77B" />
+          <Stop offset="1" stopColor="#15895A" />
+        </SvgGradient>
+      </Defs>
+      <Circle cx={24} cy={24} fill="url(#calmTick)" r={19} />
+      <Circle cx={24} cy={24} fill="none" r={14} stroke="#FFFFFF" strokeOpacity={0.35} strokeWidth={1.6} />
+      <Path d="M16 24.5l5.5 5.5L32.5 18.5" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeLinejoin="round" strokeWidth={4} />
+    </Svg>
+  );
+}
+
 const KIND_TINT: Record<TenantStatusKind, string> = {
   bill: "#2F6FEB",
   calm: "#7C4DDB",
+  checklist: "#D97706",
   concern: "#E0662B",
   meal: "#1F9D6B",
   notice: "#2443B0",
@@ -67,6 +87,8 @@ export function useTenantStatusItems(): TenantStatusItem[] {
   const rollCall = useGetMyRollCallQuery(undefined, { skip: !signed }).data;
   // The same cache the meal pass card reads, so no extra request.
   const mealPass = useGetMyMealPassQuery(undefined, { pollingInterval: 30_000, skip: !signed }).data;
+  // The same cache the Tenancy tab's checklist card reads.
+  const checklist = useGetMoveInChecklistQuery(tenancyId, { skip: !signed || !tenancyId }).data;
 
   return useMemo(() => buildTenantStatusItems({
     bills: bills ?? [],
@@ -77,10 +99,11 @@ export function useTenantStatusItems(): TenantStatusItem[] {
     now: Date.now(),
     propertyName: tenancy?.property.name ?? null,
     mealPass: mealPass ?? null,
+    moveInChecklist: checklist ? { canRespond: checklist.canRespond, status: checklist.status, tenancyId: checklist.tenancyId } : null,
     rollCall: rollCall ?? null,
     stayOuts: stayOuts ?? [],
     today: todayInIndia(),
-  }), [bills, concerns, mealPass, nextMeal, notices, notifications, rollCall, stayOuts, tenancy?.property.name]);
+  }), [bills, checklist, concerns, mealPass, nextMeal, notices, notifications, rollCall, stayOuts, tenancy?.property.name]);
 }
 
 /**
@@ -96,7 +119,13 @@ export function dotWindow(count: number, index: number): number[] {
   return Array.from({ length: size }, (_, offset) => start + offset);
 }
 
+/** Not while the agreement is unsigned: Home then shows only the agreement (user, 2026-11-21). */
 export function TenantStatusBar() {
+  const awaitingSignature = useGetMyActiveTenancyQuery().data?.tenancy.status === "PENDING_ACCEPTANCE";
+  return awaitingSignature ? null : <TenantStatusLine />;
+}
+
+function TenantStatusLine() {
   const { colors, fonts, isDark } = useTheme();
   const router = useGuardedRouter();
   const items = useTenantStatusItems();
@@ -216,9 +245,13 @@ export function TenantStatusBar() {
           >
             {/* Each run of digits in its own span, a size up, so "1 notice" reads at the
                 words' height on every platform (user, 2026-11-15). */}
-            {current.text.split(/(\d+)/).map((part, at) => (/^\d+$/.test(part)
-              ? <Text key={at} style={{ fontSize: 16.5, fontVariant: ["lining-nums"] }}>{part}</Text>
-              : part))}
+            {/* The rupee too, in the app's sans: Playfair has no ₹, and the phone's stand-in
+                was clipped on "₹21,000 due" (user, 2026-11-21). */}
+            {current.text.split(/(\d+|₹)/).map((part, at) => (part === "₹"
+              ? <Text key={at} style={{ fontFamily: fonts.sansBold, fontSize: 15 }}>{part}</Text>
+              : /^\d+$/.test(part)
+                ? <Text key={at} style={{ fontSize: 16.5, fontVariant: ["lining-nums"] }}>{part}</Text>
+                : part))}
           </Text>
         </Animated.View>
         {items.length > 1 ? (

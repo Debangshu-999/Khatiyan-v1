@@ -3,6 +3,7 @@ import { Animated, Image, Modal, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MoreVertical, X } from "lucide-react-native";
 
+import { useLeavableSurface } from "@/components/leave-on-stale";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -110,6 +111,8 @@ export function Lightbox({
   const [index, setIndex] = useState(initialIndex);
   const [menuOpen, setMenuOpen] = useState(false);
   const scrollX = useRef(new Animated.Value(0)).current;
+  // The whole-app failure screen closes this too (user, 2026-11-29).
+  useLeavableSurface(onClose);
 
   return (
     <Modal animationType="fade" navigationBarTranslucent onRequestClose={onClose} statusBarTranslucent transparent visible>

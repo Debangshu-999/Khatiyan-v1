@@ -6,8 +6,6 @@ import { FILTER_CHIP_RADIUS } from "@/components/filter-bubbles";
 import { useAppSelector } from "@/store/hooks";
 import {
   NOTIFICATION_REFETCH_OPTIONS,
-  useGetOlderNotificationsQuery,
-  useGetRecentNotificationsQuery,
   useGetUnreadNotificationCountQuery,
   type NotificationItem,
 } from "@/store/services/notification-api";
@@ -133,53 +131,27 @@ export function usePropertyAlertScope() {
  * Unread count for the tab badge, counting exactly the rows the notifications
  * screen would show.
  *
- * The server count is account-wide and cannot be property-scoped: the property
- * lives in the jsonb `data.propertyId`, and scoping is a client-side choice.
- * Counting server-side while rendering client-side scoped meant an unread alert
- * on property B lit the badge while the owner sat on property A looking at an
- * empty list — a badge with nothing behind it and no way to clear it.
- *
- * So: use the cheap server count when nothing is being filtered out, and derive
- * from the feed itself when it is. Both feeds are already in the RTK Query
- * cache whenever the screen is open, so the scoped path usually costs nothing.
+ * Counted on the server for the property in view since P3.10 (2026-11-27):
+ * that property's unread plus the account-level ones, as the screen shows them.
+ * It used to download both whole feeds every 30 seconds to count them here.
  */
 export function useScopedUnreadCount({ enabled = true }: { enabled?: boolean } = {}) {
-  const { activeAccount, inPropertyScope, isManagement, selectedProperty } = usePropertyAlertScope();
-  const scoped = isManagement && Boolean(selectedProperty);
+  const { activeAccount, isManagement, selectedProperty } = usePropertyAlertScope();
 
-  const countQuery = useGetUnreadNotificationCountQuery(activeAccount, {
-    ...NOTIFICATION_REFETCH_OPTIONS,
-    skip: !enabled || scoped,
-    pollingInterval: 30_000,
-  });
-  const recentQuery = useGetRecentNotificationsQuery(activeAccount, {
-    ...NOTIFICATION_REFETCH_OPTIONS,
-    skip: !enabled || !scoped,
-    pollingInterval: 30_000,
-  });
-  const olderQuery = useGetOlderNotificationsQuery(activeAccount, {
-    ...NOTIFICATION_REFETCH_OPTIONS,
-    skip: !enabled || !scoped,
-    pollingInterval: 30_000,
-  });
+  const countQuery = useGetUnreadNotificationCountQuery(
+    isManagement && selectedProperty ? { account: activeAccount, propertyId: selectedProperty.id } : activeAccount,
+    {
+      ...NOTIFICATION_REFETCH_OPTIONS,
+      // Management with no property chosen: the feed is empty, so nothing to count.
+      skip: !enabled || (isManagement && !selectedProperty),
+      pollingInterval: 30_000,
+    },
+  );
 
-  if (!enabled) {
+  if (!enabled || (isManagement && !selectedProperty)) {
     return 0;
   }
-  // Management mode with nothing selected is NOT the same as "no scope". The
-  // server count spans every property, so it lit the badge with a number the
-  // owner could not act on — the feed they would open is empty until a property
-  // is chosen. Distinguishing the two is the difference between "you have one
-  // unread" and "one exists somewhere you are not looking".
-  if (isManagement && !selectedProperty) {
-    return 0;
-  }
-  if (!scoped) {
-    return countQuery.data ?? 0;
-  }
-  return [...(recentQuery.data ?? []), ...(olderQuery.data ?? [])].filter(
-    (notification) => !notification.readAt && inPropertyScope(notification),
-  ).length;
+  return countQuery.data ?? 0;
 }
 
 /** Reaches past the screen's gutter but stops a thin margin short of the edge. */

@@ -86,14 +86,14 @@ class AnalyticsServiceTest {
 
     @Test
     void aManagerIsFilteredBeforeTheAssemblerRuns() {
-        grant(false, ManagerResource.BILLING_CYCLES);
+        grant(false, ManagerResource.DASHBOARD_BILLING);
         service.divisionAnalytics(actor, property, AnalyticsDivision.BILLING, PeriodPreset.THIS_MONTH, null, null, TODAY);
         assertThat(seen.get(0).visible()).contains(MetricKey.BILLING_DUES).doesNotContain(MetricKey.BILLING_UPI_CLAIMS_PENDING);
     }
 
     @Test
     void aManagerWithNoneOfTheDivisionsResourcesIsRefused() {
-        grant(false, ManagerResource.CONCERNS);
+        grant(false, ManagerResource.BILLING_CYCLES);
         assertThatThrownBy(() -> service.divisionAnalytics(actor, property, AnalyticsDivision.BILLING,
                 PeriodPreset.THIS_MONTH, null, null, TODAY)).isInstanceOf(ForbiddenException.class);
         assertThat(seen).isEmpty();

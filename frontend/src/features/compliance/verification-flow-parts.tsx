@@ -1,3 +1,5 @@
+import { IdentityCardArt } from "@/components/id-card-art";
+import type { ComponentType } from "react";
 import { Text, View } from "react-native";
 import { ShieldCheck, X } from "lucide-react-native";
 
@@ -17,12 +19,26 @@ import { useTheme } from "@/theme/use-theme";
  * The card's top row. The mark leads, the way out closes. No back control at
  * any step: it would promise a previous one that no longer exists.
  */
-export function CheckHeader({ label, onClose }: { label: string; onClose: () => void }) {
+export function CheckHeader({
+  art: Art,
+  label,
+  onClose,
+}: {
+  /** A colour art in place of the grey shield (2026-11-28: the Aadhaar card). */
+  art?: ComponentType<{ size?: number }>;
+  label: string;
+  /** Absent where the check is the only way, so nothing to close to (user, 2026-11-29). */
+  onClose?: () => void;
+}) {
   const { colors, fonts } = useTheme();
   return (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-      <ShieldCheck color={colors.muted} size={18} strokeWidth={2} />
+    // The mark a little left and closer to the title (user, 2026-11-29).
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
+      <View style={{ marginLeft: -4 }}>
+        {Art ? <Art size={26} /> : <ShieldCheck color={colors.muted} size={18} strokeWidth={2} />}
+      </View>
       <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 17 }}>{label}</Text>
+      {onClose ? (
       <AnimatedPressable
         accessibilityLabel={`Close ${label.toLowerCase()}`}
         accessibilityRole="button"
@@ -40,6 +56,7 @@ export function CheckHeader({ label, onClose }: { label: string; onClose: () => 
       >
         <X color={colors.ink} size={17} strokeWidth={2.4} />
       </AnimatedPressable>
+      ) : null}
     </View>
   );
 }
@@ -100,10 +117,17 @@ export function StepCaption({ children }: { children: string }) {
  * How an attempt ended.
  *
  * <p>The attempts left are said plainly, because they decide whether the
- * tenant tries now or goes to get the owner to fix something first.
+ * tenant tries now or goes to get the owner to fix something first. Null
+ * attempts left means no limit (Aadhaar, 2026-11-28): retry always, no count.
  */
 export function CheckResult({
   attemptsLeft,
+  buttonsInRow = false,
+  doneBelow = false,
+  retryInFooter = false,
+  cardArt = false,
+  messageAlign = "center",
+  hideAttempts = false,
   message,
   onClose,
   onRetry,
@@ -111,7 +135,20 @@ export function CheckResult({
   title,
   verified,
 }: {
-  attemptsLeft: number;
+  /** Null when the check has no limit on tries. */
+  attemptsLeft: number | null;
+  /** Once verified, the caller draws Done below the card, not in it (user, 2026-11-28). */
+  doneBelow?: boolean;
+  /** Not verified, the caller pins Not now and Try again in the screen's footer (user, 2026-11-29). */
+  retryInFooter?: boolean;
+  /** The ID card with a tick or a cross in place of the status disc (user, 2026-11-29: Aadhaar). */
+  cardArt?: boolean;
+  /** The message's alignment: centred under the heading, or left as a paragraph. */
+  messageAlign?: "center" | "left";
+  /** Try again and Not now side by side (user, 2026-11-28: the Aadhaar card). */
+  buttonsInRow?: boolean;
+  /** Nothing about attempts: no count, no "no attempts left" (user, 2026-11-28). */
+  hideAttempts?: boolean;
   message: string;
   onClose: () => void;
   onRetry: () => void;
@@ -121,25 +158,27 @@ export function CheckResult({
   verified: boolean;
 }) {
   const { colors, fonts, type } = useTheme();
-  const canRetry = !verified && attemptsLeft > 0;
+  const unlimited = attemptsLeft === null;
+  const canRetry = !verified && (unlimited || attemptsLeft > 0);
   return (
     <View style={{ alignItems: "center", gap: spacing.md, paddingTop: spacing.xs }}>
       {/* The app's one status mark: a filled disc with the glyph knocked out,
           the same shape a toast and a refusal use. */}
-      <StatusIcon size={38} tone={verified ? "success" : "error"} />
+      {/* The ID card with a green tick or a red cross where asked (user, 2026-11-29). */}
+      {cardArt ? <IdentityCardArt size={72} status={verified ? "verified" : "failed"} /> : <StatusIcon size={38} tone={verified ? "success" : "error"} />}
 
       <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18, textAlign: "center" }}>
-        {verified ? "Identity verified" : (title ?? (attemptsLeft > 0 ? "Not verified" : "No attempts left"))}
+        {verified ? "Identity verified" : (title ?? (hideAttempts || unlimited || attemptsLeft > 0 ? "Not verified" : "No attempts left"))}
       </Text>
 
       <Text
-        style={{ fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, color: colors.muted,
-          textAlign: "center" }}
+        style={{ alignSelf: messageAlign === "left" ? "stretch" : undefined, fontFamily: fonts.sans, fontSize: 12,
+          lineHeight: 16, color: colors.muted, textAlign: messageAlign }}
       >
         {message}
       </Text>
 
-      {!verified ? (
+      {!verified && !hideAttempts && !unlimited ? (
         <Text style={[type.description, { color: colors.muted, textAlign: "center" }]}>
           {attemptsLeft > 0
             ? `${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left`
@@ -147,6 +186,13 @@ export function CheckResult({
         </Text>
       ) : null}
 
+      {(verified && doneBelow) || (!verified && retryInFooter) ? null : buttonsInRow && canRetry ? (
+        // Not now and Try again in one row, the retry on the right (user, 2026-11-28).
+        <View style={{ alignSelf: "stretch", flexDirection: "row", gap: spacing.sm }}>
+          <ActionButton label="Not now" onPress={onClose} variant="secondary" />
+          <ActionButton label="Try again" onPress={onRetry} />
+        </View>
+      ) : (
       <View style={{ alignSelf: "stretch", gap: spacing.sm }}>
         {canRetry ? <ActionButton label="Try again" onPress={onRetry} /> : null}
 
@@ -170,6 +216,7 @@ export function CheckResult({
           </Text>
         </AnimatedPressable>
       </View>
+      )}
     </View>
   );
 }

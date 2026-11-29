@@ -2,6 +2,8 @@ package com.khatiyan.b_config;
 
 import java.time.Clock;
 
+import com.khatiyan.c_shared.time.AppTime;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +20,9 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>{@code @ConditionalOnMissingBean} so a test slice can replace it with a
  * fixed clock without competing with this definition.
+ *
+ * <p>In India time (user, 2026-11-23), not the server's zone: a UTC server made
+ * {@code LocalDate.now(clock)} yesterday between midnight and 5:30 am. See {@link AppTime}.
  */
 @Configuration
 public class ClockConfig {
@@ -25,6 +30,6 @@ public class ClockConfig {
     @Bean
     @ConditionalOnMissingBean
     public Clock systemClock() {
-        return Clock.systemDefaultZone();
+        return AppTime.systemClock();
     }
 }

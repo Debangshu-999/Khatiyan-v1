@@ -6,7 +6,7 @@ import { ModalTitleRule } from "@/components/modal-title-rule";
 import { useQuickActionIntent } from "@/features/quick-actions/quick-action-intent";
 import { ModalTitle } from "@/components/modal-title";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
@@ -19,10 +19,12 @@ import { cardShadow } from "@/theme/shadows";
 import { Image, type ImageSourcePropType } from "react-native";
 
 import { PropertyIcon } from "@/components/property-icon";
+import { FilledPersonTabIcon, FilledPropertyTabIcon, OutlinePersonTabIcon, OutlinePropertyTabIcon } from "@/components/filled-tab-icons";
 import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
 import { MetricTile } from "@/components/metric-tile";
 import { PaginationBar } from "@/components/pagination-bar";
+import { ListEnd } from "@/components/list-end";
 import { FilteredSearch } from "@/components/filtered-queue";
 import { SearchField } from "@/components/search-field";
 import { filterByConcernCode } from "@/features/concerns/concern-search";
@@ -32,6 +34,9 @@ import { Section } from "@/components/section";
 import { TabSwitcher } from "@/components/tab-switcher";
 import { OwnerConcernMetricsSkeleton, OwnerConcernQueueSkeleton } from "@/components/skeletons/owner";
 import { ConcernMetaRow } from "@/features/concerns/concern-meta-row";
+import { EscalationBanner } from "@/features/concerns/escalation-banner";
+import { ConcernHistoryArt, ConcernMonitorArt } from "@/features/concerns/concern-route-art";
+import { escalationRank, sortEscalatedFirst } from "@/lib/concern-escalation";
 import { ActionButton, IconButton, humanizeToken, ViewOnlyChip } from "@/features/owner/owner-ui";
 import { useAppSelector } from "@/store/hooks";
 import {
@@ -55,18 +60,8 @@ type PropertyTab = "all" | "available" | "escalated";
 type MyTab = "all" | "review" | "progress" | "reopened" | "resolved" | "history";
 type QueueTab = "property" | "mine";
 
+/** How many more cards each scroll near the bottom adds (infinite scroll, user, 2026-11-27). */
 const CONCERNS_PER_PAGE = 8;
-
-/** Clamps the page so shrinking a list cannot strand the reader past its end. */
-function pageOf(items: ConcernSummary[], page: number) {
-  const totalPages = Math.max(1, Math.ceil(items.length / CONCERNS_PER_PAGE));
-  const safePage = Math.min(page, totalPages - 1);
-  return {
-    items: items.slice(safePage * CONCERNS_PER_PAGE, (safePage + 1) * CONCERNS_PER_PAGE),
-    page: safePage,
-    totalPages,
-  };
-}
 
 function myTabHeadingText(tab: MyTab) {
   if (tab === "all") return "All my concerns";
@@ -77,8 +72,6 @@ function myTabHeadingText(tab: MyTab) {
   return "Closed by me";
 }
 
-const CONCERN_MONITOR_ILLUSTRATION = require("../assets/images/workspace/concern-monitor.png");
-const CONCERN_HISTORY_ILLUSTRATION = require("../assets/images/workspace/concern-history.png");
 const CONCERN_EMPTY_ILLUSTRATION = require("../assets/empty-states/concern-empty_state.png");
 
 export default function OwnerConcernsScreen() {
@@ -189,7 +182,8 @@ export default function OwnerConcernsScreen() {
       : myTab === "reopened" ? myReopened
       : myTab === "resolved" ? myResolved
       : myHistoryRaw;
-  const myVisibleConcerns = filterByConcernCode(sortLatest(myRawConcerns), concernSearch);
+  // Escalated on top, highest level first, then the latest (user, 2026-11-27).
+  const myVisibleConcerns = filterByConcernCode(sortEscalatedFirst(sortLatest(myRawConcerns)), concernSearch);
   const undertakenLoading = undertakenQuery.isFetching && !undertakenQuery.data;
   const historyLoading = historyQuery.isFetching && !historyQuery.data;
   const myLoading = myTab === "all"
@@ -204,16 +198,25 @@ export default function OwnerConcernsScreen() {
   // Both queue endpoints return the whole list, so the paging is client-side.
   // A busy property accumulates open concerns faster than anyone works through
   // them, and an unbounded stack is what made this screen scroll forever.
-  const [propertyPage, setPropertyPage] = useState(0);
-  const [myPage, setMyPage] = useState(0);
+  // Infinite scroll in both tabs since 2026-11-27, not a pager: the list shows
+  // the first few and grows as the reader nears the bottom.
+  const [propertyShown, setPropertyShown] = useState(CONCERNS_PER_PAGE);
+  const [myShown, setMyShown] = useState(CONCERNS_PER_PAGE);
 
-  // Switching tab has to reset the page, or moving from a long queue to a short
-  // one lands on a page that no longer exists and looks empty.
-  useEffect(() => setPropertyPage(0), [propertyTab, concernSearch]);
-  useEffect(() => setMyPage(0), [myTab, concernSearch]);
+  // A new tab or search starts from the top again.
+  useEffect(() => setPropertyShown(CONCERNS_PER_PAGE), [propertyTab, concernSearch]);
+  useEffect(() => setMyShown(CONCERNS_PER_PAGE), [myTab, concernSearch]);
 
-  const propertyPaged = pageOf(propertyConcerns, propertyPage);
-  const myPaged = pageOf(myVisibleConcerns, myPage);
+  const propertyVisible = propertyConcerns.slice(0, propertyShown);
+  const myVisible = myVisibleConcerns.slice(0, myShown);
+  const { height: windowHeight } = useWindowDimensions();
+  function showMore() {
+    if (queueTab === "property") {
+      if (propertyShown < propertyConcerns.length) setPropertyShown((shown) => shown + CONCERNS_PER_PAGE);
+    } else if (myShown < myVisibleConcerns.length) {
+      setMyShown((shown) => shown + CONCERNS_PER_PAGE);
+    }
+  }
   const resolvedThisWeek = useMemo(() => {
     const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
     return (historyQuery.data?.items ?? []).filter((concern) => concern.status === "RESOLVED" && new Date(concern.resolvedAt ?? concern.updatedAt).getTime() >= weekStart).length;
@@ -232,7 +235,19 @@ export default function OwnerConcernsScreen() {
   }
 
   return (
-    <ScreenScrollView safeAreaEdges={["top", "bottom"]} surface={colors.surface}>
+    <ScreenScrollView
+      onContentSizeChange={(_width, height) => {
+        // A list shorter than the screen cannot be scrolled, so it grows itself.
+        if (height < windowHeight) showMore();
+      }}
+      onScroll={({ nativeEvent }) => {
+        const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+        if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 480) showMore();
+      }}
+      safeAreaEdges={["top", "bottom"]}
+      scrollEventThrottle={120}
+      surface={colors.surface}
+    >
       <ScreenHeader
         badge={!canWorkConcerns ? <ViewOnlyChip /> : null}
         title="Concern"
@@ -266,7 +281,7 @@ export default function OwnerConcernsScreen() {
               </View>
               <View style={{ flexDirection: "row", gap: spacing.sm }}>
                 <MetricTile icon={ResolvedConcernArt} iconPlacement="side" iconTone="ink" label="Resolved" value={String(resolvedThisWeek)} hint="This week" />
-                <MetricTile icon={ReopenedConcernArt} iconPlacement="side" iconTone="ink" label="Reopened" value={String(myReopened.length)} hint="Needs re-handling" tone={myReopened.length > 0 ? "primary" : "default"} />
+                <MetricTile icon={ReopenedConcernArt} iconPlacement="side" iconTone="ink" label="Reopened" value={String(myReopened.length)} hint="Opened again" tone={myReopened.length > 0 ? "primary" : "default"} />
               </View>
             </View>}
           </View>
@@ -275,13 +290,13 @@ export default function OwnerConcernsScreen() {
           {activeAccount === "owner" ? (
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <ConcernRouteTile
-                artwork={CONCERN_MONITOR_ILLUSTRATION}
+                art={<ConcernMonitorArt size={48} />}
                 line="Active progress"
                 onPress={() => router.push({ pathname: "/owner-concern-monitor", params: { propertyId: selectedProperty.id } })}
                 title="Concern monitor"
               />
               <ConcernRouteTile
-                artwork={CONCERN_HISTORY_ILLUSTRATION}
+                art={<ConcernHistoryArt size={48} />}
                 line={historyQuery.data ? `${historyQuery.data.totalElements} past concerns` : "Past concerns"}
                 onPress={() => router.push({ pathname: "/owner-concern-history", params: { propertyId: selectedProperty.id } })}
                 title="Concern history"
@@ -306,22 +321,16 @@ export default function OwnerConcernsScreen() {
                 <ConcernCountPill count={propertyLoading ? undefined : propertyConcerns.length} />
                 <QueueWindow loading={propertyLoading}>
                   {propertyConcerns.length > 0 ? (
-                    propertyPaged.items.map((concern) => (
+                    propertyVisible.map((concern) => (
                       <ConcernCard actionLabel="Review" concern={concern} key={concern.id} onPress={() => openConcern(concern, "property")} />
                     ))
                   ) : (
                     <EmptyState artworkTextGap={CONCERN_EMPTY_GAP} artwork={CONCERN_EMPTY_ILLUSTRATION} title="No property concerns" description="Available and escalated tenant concerns will appear here." />
                   )}
-                  {propertyConcerns.length > 0 ? (
-                    <PaginationBar
-                      hasNext={propertyPaged.page + 1 < propertyPaged.totalPages}
-                      hasPrevious={propertyPaged.page > 0}
-                      onNext={() => setPropertyPage(propertyPaged.page + 1)}
-                      onPrevious={() => setPropertyPage(Math.max(0, propertyPaged.page - 1))}
-                      page={propertyPaged.page}
-                      totalElements={propertyConcerns.length}
-                      totalPages={propertyPaged.totalPages}
-                    />
+                  {propertyConcerns.length > propertyShown ? (
+                    <OwnerConcernQueueSkeleton rows={1} />
+                  ) : propertyConcerns.length > 0 ? (
+                    <ListEnd message={`${propertyConcerns.length} ${propertyConcerns.length === 1 ? "concern" : "concerns"}`} />
                   ) : null}
                 </QueueWindow>
               </FilteredSearch>
@@ -353,7 +362,7 @@ export default function OwnerConcernsScreen() {
                 <ConcernCountPill count={myLoading ? undefined : myVisibleConcerns.length} />
                 <QueueWindow loading={myLoading}>
                   {myVisibleConcerns.length > 0 ? (
-                    myPaged.items.map((concern) => (
+                    myVisible.map((concern) => (
                       <ConcernCard
                         actionLabel="View"
                         concern={concern}
@@ -364,16 +373,10 @@ export default function OwnerConcernsScreen() {
                   ) : (
                     <EmptyState artworkTextGap={CONCERN_EMPTY_GAP} artwork={CONCERN_EMPTY_ILLUSTRATION} title="No concerns in this queue" description="Concerns you take up will appear here." />
                   )}
-                  {myVisibleConcerns.length > 0 ? (
-                    <PaginationBar
-                      hasNext={myPaged.page + 1 < myPaged.totalPages}
-                      hasPrevious={myPaged.page > 0}
-                      onNext={() => setMyPage(myPaged.page + 1)}
-                      onPrevious={() => setMyPage(Math.max(0, myPaged.page - 1))}
-                      page={myPaged.page}
-                      totalElements={myVisibleConcerns.length}
-                      totalPages={myPaged.totalPages}
-                    />
+                  {myVisibleConcerns.length > myShown ? (
+                    <OwnerConcernQueueSkeleton rows={1} />
+                  ) : myVisibleConcerns.length > 0 ? (
+                    <ListEnd message={`${myVisibleConcerns.length} ${myVisibleConcerns.length === 1 ? "concern" : "concerns"}`} />
                   ) : null}
                 </QueueWindow>
               </FilteredSearch>
@@ -393,15 +396,15 @@ function ConcernQueueTabs({ onChange, tab }: { onChange: (tab: QueueTab) => void
       active={tab}
       onChange={onChange}
       options={[
-        { icon: PropertyIcon, label: "Property", value: "property" },
-        { icon: UserRound, label: "My concerns", value: "mine" },
+        { icon: OutlinePropertyTabIcon, label: "Property", selectedIcon: FilledPropertyTabIcon, value: "property" },
+        { icon: OutlinePersonTabIcon, label: "My concerns", selectedIcon: FilledPersonTabIcon, value: "mine" },
       ]}
     />
   );
 }
 
-/** A half-width way into the monitor or the history (user, 2026-11-14): drawing, name, one line, arrow. */
-function ConcernRouteTile({ artwork, line, onPress, title }: { artwork: ImageSourcePropType; line: string; onPress: () => void; title: string }) {
+/** A half-width way into the monitor or the history (user, 2026-11-14): drawing, name, one line, arrow. Colour vector art since 2026-11-27. */
+function ConcernRouteTile({ art, line, onPress, title }: { art: React.ReactNode; line: string; onPress: () => void; title: string }) {
   const { colors, fonts, type } = useTheme();
   return (
     <AnimatedPressable
@@ -421,7 +424,7 @@ function ConcernRouteTile({ artwork, line, onPress, title }: { artwork: ImageSou
       }}
     >
       <View style={{ alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" }}>
-        <Image accessibilityIgnoresInvertColors resizeMode="contain" source={artwork} style={{ height: 48, width: 48 }} />
+        {art}
         <ChevronRight color={colors.muted} size={18} strokeWidth={2.3} />
       </View>
       <View style={{ gap: 2 }}>
@@ -514,8 +517,12 @@ export function ConcernCard({ actionLabel, concern, onPress }: { actionLabel: st
   const statusFill = concern.reopened ? colors.dangerSoft : completed ? colors.successSoft : inProgress ? colors.warningSoft : colors.primarySoft;
   const statusIcon = concern.reopened ? "restore" : completed ? "check" : inProgress ? "progress-wrench" : "clipboard-search";
   return (
-    <Card>
-      <View style={{ gap: spacing.sm }}>
+    // An escalated card opens with a full-width band, flush with its top edge
+    // (user, 2026-11-27), so the card keeps its padding on the content only.
+    // Compact (user, 2026-11-27): md padding, a smaller title and button.
+    <Card style={{ gap: 0, overflow: "hidden", padding: 0 }}>
+      <EscalationBanner concern={concern} inset={spacing.md} />
+      <View style={{ gap: spacing.sm, padding: spacing.md }}>
         <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={[type.eyebrow, { color: colors.kicker, flex: 1 }]}>
             {concern.referenceCode}
@@ -527,9 +534,9 @@ export function ConcernCard({ actionLabel, concern, onPress }: { actionLabel: st
             <Text style={{ color: statusColor, fontFamily: fonts.sansBold, fontSize: 11, lineHeight: 15 }}>{statusLabel}</Text>
           </View>
         </View>
-        <FitText style={[type.display, { color: colors.ink, fontSize: 21, lineHeight: 26 }]} numberOfLines={1}>{concern.title}</FitText>
+        <FitText style={[type.display, { color: colors.ink, fontSize: 18, lineHeight: 23 }]} numberOfLines={1}>{concern.title}</FitText>
         <ConcernMetaRow concern={concern} />
-        <ActionButton icon={viewing ? Eye : Clock3} label={actionLabel} onPress={onPress} variant={viewing ? "primary" : "secondary"} />
+        <ActionButton compact icon={viewing ? Eye : Clock3} label={actionLabel} onPress={onPress} variant={viewing ? "gradient" : "primary"} />
       </View>
     </Card>
   );
@@ -604,9 +611,8 @@ function HistoryModal({
 }
 
 function sortByEscalation(concerns: ConcernSummary[]) {
-  const escalationRank: Record<string, number> = { CRITICAL: 4, ESCALATED: 3, ATTENTION: 2, NONE: 1 };
   return [...concerns].sort((left, right) => {
-    const escalationDelta = (escalationRank[right.escalationLevel] ?? 0) - (escalationRank[left.escalationLevel] ?? 0);
+    const escalationDelta = escalationRank(right.escalationLevel) - escalationRank(left.escalationLevel);
     if (escalationDelta !== 0) return escalationDelta;
     return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
   });

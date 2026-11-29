@@ -70,7 +70,9 @@ export function RoomAmenityStrip({
           accessibilityLabel={expanded ? "Show fewer amenities" : `Show ${custom.length} more ${custom.length === 1 ? "amenity" : "amenities"}`}
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          hitSlop={8}
+          // No reach to its left: it sat over the last tile's own, so a tap on that
+          // tile's edge flipped the list instead of naming it (user, 2026-11-28).
+          hitSlop={{ bottom: 8, left: 0, right: 8, top: 8 }}
           onPress={() => setExpanded((current) => !current)}
           style={{ alignItems: "center", justifyContent: "center", minHeight: tiles ? tileSize : 20, paddingHorizontal: spacing.sm }}
         >
@@ -89,7 +91,9 @@ function Glyph({ children, label, tileSize, tiles }: { children: React.ReactNode
   const trigger = useRef<View>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  useEffect(() => setAnchor(null), [width, height]);
+  // Reset on a turn of the phone only. A height change (a bar showing or hiding)
+  // closed the name as it opened, so it blinked (user, 2026-11-28).
+  useEffect(() => setAnchor(null), [width]);
   const close = () => setAnchor(null);
   const open = () => trigger.current?.measureInWindow((x, y, w, h) => setAnchor({ x, y, width: w, height: h }));
   // Position the name in the icon's own view, never in the native Modal's

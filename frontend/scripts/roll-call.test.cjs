@@ -52,20 +52,22 @@ test("the app talks to the roll-call endpoints", () => {
   }
 });
 
-test("Roll call: a night stepper that stops at tonight, four counts, a sticky search and the warden's sheet", () => {
+test("Roll call: a night stepper that stops at tonight, four counts, a search that scrolls with the list and the warden's sheet", () => {
   assert.match(roll, /<RoundIconButton disabled=\{isTonight \|\| !shownNight\} icon=\{ChevronRight\}/);
   for (const label of ['label="Present"', 'label="Staying out"', 'label="Not marked"', 'label="Absent"']) assert.ok(roll.includes(label), label);
-  assert.match(roll, /stickyHeaderIndices=\{roll\?\.enabled \? \[3\] : \[\]\}/);
+  // Not sticky (user, 2026-11-22): the search row is not at the screen's top.
+  assert.doesNotMatch(roll, /stickyHeaderIndices/);
   assert.match(roll, /placeholder="Search name or room"/);
-  assert.match(roll, /label="Clear warden's mark"/);
+  assert.match(roll, />Clear warden's mark</);
   assert.match(roll, /router\.push\("\/owner-roll-call-settings"\)/);
 });
 
 test("Settings: roll call, Automatic check-in under it, the window once it is on, and Save in the footer", () => {
   // The order (user, 2026-11-15): the roll call switch, Automatic check-in, then the window.
   assert.ok(settings.indexOf('accessibilityLabel="Take roll call"') < settings.indexOf('accessibilityLabel="Automatic check-in"'));
-  assert.ok(settings.indexOf('accessibilityLabel="Automatic check-in"') < settings.indexOf('<SectionHeading title="Attendance window" />'));
-  assert.match(settings, /\{view!\.enabled \? \(\s*<View style=\{\{ gap: spacing\.sm \}\}>\s*\{\/\*[^*]*\*\/\}\s*<SectionHeading title="Attendance window" \/>/);
+  // The window is a section card of its own since 2026-11-22.
+  assert.ok(settings.indexOf('accessibilityLabel="Automatic check-in"') < settings.indexOf('<SettingsSection art={BookingHistoryArt} title="Attendance window">'));
+  assert.match(settings, /\{view!\.enabled \? \(\s*<SettingsSection art=\{BookingHistoryArt\} title="Attendance window">/);
   // Nothing saves until Save; Save waits for the window while roll call is on, and for a change.
   assert.match(settings, /const canSave = Boolean\(view\) && dirty && \(!view\?\.enabled \|\| hasWindow\) && !saveState\.isLoading;/);
   assert.match(settings, /<PinnedFooter>[\s\S]{0,200}<ActionButton disabled=\{!canSave\} label=\{saveState\.isLoading \? "Saving" : "Save"\}/);

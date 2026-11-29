@@ -31,8 +31,14 @@ const icons = new Proxy({}, { get(_, name) {
 } });
 const rupeeIcons = load("src/components/rupee-banknote-icon.tsx", { "react-native-svg": { __esModule: true, default: "Svg", Path: "Path", Rect: "Rect" } });
 const calendarIcons = load("src/components/calendar-arrow-right-icon.tsx", { "react-native-svg": { __esModule: true, default: "Svg", Path: "Path" } });
-const catalogue = load("src/features/quick-actions/catalogue.ts", { "lucide-react-native": icons, "@/components/rupee-banknote-icon": rupeeIcons, "@/components/calendar-arrow-right-icon": calendarIcons });
-const actionColors = load("src/features/quick-actions/action-colors.ts");
+// The composed thing-and-mark icons (2026-11-22): a distinct component per name.
+const actionIconCache = new Map();
+const actionIcons = new Proxy({}, { get(_, name) {
+  if (!actionIconCache.has(name)) actionIconCache.set(name, function ActionIcon() {});
+  return actionIconCache.get(name);
+} });
+const catalogue = load("src/features/quick-actions/catalogue.ts", { "lucide-react-native": icons, "@/components/rupee-banknote-icon": rupeeIcons, "@/components/calendar-arrow-right-icon": calendarIcons, "@/components/walk-in-icon": { WalkInIcon: function WalkInIcon() {} }, "./action-icons": actionIcons });
+const actionColors = load("src/features/quick-actions/action-colors.ts", { "./catalogue": catalogue });
 const { QUICK_ACTIONS: actions, QUICK_ACTION_CATEGORIES: categories, permittedQuickActions, searchQuickActions, suggestedQuickActions, quickActionRoute } = catalogue;
 const action = (id) => actions.find((item) => item.id === id);
 const permissions = (levels = {}, owner = false) => ({ propertyId: "p1", owner, levels });
@@ -129,14 +135,20 @@ test("four suggestions are filled without duplicates, even when preferred defaul
   assert.equal(suggestedQuickActions([], []).length, 0);
 });
 
-test("corrected icons represent booking stages, board items, move-ins and rupee payments", () => {
+// Each icon is the thing acted on and a mark for what is done to it (user, 2026-11-22).
+test("icons show the thing and what is done to it: bookings, deposits, rooms, visits and the team", () => {
   for (const [id, icon] of [
-    ["new-booking", icons.CalendarPlus], ["review-booking", icons.CalendarSearch],
-    ["confirm-booking", icons.CalendarCheck], ["cancel-booking", icons.CalendarX],
-    ["board-item", icons.ClipboardPlus], ["existing-tenancy", icons.UserRoundCheck],
-    ["booking-onboarding", calendarIcons.CalendarArrowRightIcon], ["walk-in-visit", icons.DoorOpen],
-    ["record-payment", rupeeIcons.RupeeBanknoteIcon], ["pay-salary", icons.Banknote],
+    ["new-booking", actionIcons.BookingNewIcon], ["review-booking", actionIcons.BookingReviewIcon],
+    ["confirm-booking", actionIcons.BookingConfirmIcon], ["cancel-booking", actionIcons.BookingCancelIcon],
+    ["add-deposit", actionIcons.DepositAddIcon], ["deduct-deposit", actionIcons.DepositDeductIcon],
+    ["close-deposit", actionIcons.DepositCloseIcon], ["edit-room", actionIcons.RoomEditIcon],
+    ["bulk-rooms", actionIcons.RoomBulkIcon], ["new-room-type", actionIcons.RoomTypeIcon],
+    ["find-vacancy", actionIcons.RoomVacancyIcon], ["add-manager", actionIcons.ManagerAddIcon],
+    ["existing-tenancy", actionIcons.TenancyExistingIcon], ["board-item", actionIcons.BoardItemIcon],
+    ["record-payment", actionIcons.BillPaymentIcon], ["pay-salary", actionIcons.SalaryRecordIcon],
   ]) assert.equal(action(id).icon, icon, id);
+  // The visit's door with someone walking in (user, 2026-11-29: colour icons).
+  assert.equal(action("walk-in-visit").icon, actionIcons.VisitWalkInIcon);
   // No two shortcuts share an icon (user, 2026-10-29).
   const byIcon = new Map();
   for (const item of actions) byIcon.set(item.icon, [...(byIcon.get(item.icon) ?? []), item.id]);
@@ -164,19 +176,20 @@ function luminance(hex) {
   });
   return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
 }
-test("every action uses the Move in booking blue palette, with readable light/dark text", () => {
+// Coloured icons (user, 2026-11-22): every action a hue of its own, a deeper outline over a pale fill,
+// and no two neighbours in the catalogue alike. The count badge keeps the one blue.
+test("every action's icon has its own hue, an outline that reads over its fill, and neighbours differ", () => {
+  actions.forEach((item, index) => {
+    const hue = actionColors.quickActionHue(item);
+    for (const color of Object.values(hue)) assert.match(color, /^#[A-F\d]{6}$/i);
+    const values = [luminance(hue.fill), luminance(hue.stroke)].sort((a, b) => b - a);
+    assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 3, item.id);
+    if (index > 0) assert.notDeepEqual(hue, actionColors.quickActionHue(actions[index - 1]), item.id);
+  });
   for (const dark of [false, true]) {
-    const reference = actionColors.quickActionColors(action("booking-onboarding"), dark);
-    for (const item of actions) {
-      const palette = actionColors.quickActionColors(item, dark);
-      for (const color of Object.values(palette)) assert.match(color, /^#[A-F\d]{6}$/i);
-      assert.deepEqual(palette, reference, item.id);
-      const values = [luminance(palette.fill), luminance(palette.ink)].sort((a, b) => b - a);
-      assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5, `${item.id} in ${dark ? "dark" : "light"}`);
-    }
+    const badge = actionColors.quickActionColors(action("booking-onboarding"), dark);
+    for (const item of actions) assert.deepEqual(actionColors.quickActionColors(item, dark), badge, item.id);
   }
-  assert.equal(actionColors.quickActionColors(action("booking-onboarding")).fill, "#EDF4FF");
-  assert.notEqual(actionColors.quickActionColors(action("new-booking")).fill, actionColors.quickActionColors(action("new-booking"), true).fill);
 });
 
 test("every launch carries explicit property scope and retains existing destination parameters", () => {
@@ -368,7 +381,8 @@ test("Home searches on the full screen and fills its tiles with what is waiting,
   const source = read("src/features/quick-actions/home-quick-actions.tsx");
   // No results inside Home: they scrolled inside a scrolling page (user, 2026-10-29).
   assert.doesNotMatch(source, /QuickActionSearchResults|SearchField/);
-  assert.match(source, /router\.prefetch\("\/owner-quick-actions"\)/);
+  // No prefetch: the preloaded screen caught Back on a device (2026-11-29).
+  assert.doesNotMatch(source, /router\.prefetch\(/);
   assert.match(source, /onPress=\{\(\) => router\.push\("\/owner-quick-actions"\)\}/);
   assert.doesNotMatch(source, /See more/);
   assert.match(source, /accessibilityLabel="Open quick actions"/);
@@ -421,7 +435,7 @@ test("search forgives one slip in a longer word, never in a short one, and ranks
 test("Home places Quick actions immediately after pinned services in both workspace layouts, keyed by property", () => {
   const source = read("app/(tabs)/index.tsx");
   const loaded = source.slice(source.indexOf("function WorkspaceTab("), source.indexOf("function WorkspaceTabLoading("));
-  const loading = source.slice(source.indexOf("function WorkspaceTabLoading("), source.indexOf("function HomeToolBox("));
+  const loading = source.slice(source.indexOf("function WorkspaceTabLoading("), source.indexOf("function PropertyToolsCard("));
   assert.match(loaded, /<FrequentlyVisited[^>]+\/>\s*<HomeQuickActions key=\{dashboard\.property\.propertyId\} dashboard=\{dashboard\} \/>/);
   assert.match(loading, /<FrequentlyVisited[^>]+\/>\s*<HomeQuickActions key=\{propertyId\} \/>/);
   for (const layout of [loaded, loading]) assert.ok(layout.indexOf("<HomeQuickActions") < layout.indexOf("<ServiceBalanceCard"));
@@ -507,7 +521,7 @@ for (const [mode, colors] of Object.entries(themes)) {
     circle.props.onPress(); assert.deepEqual(changes, [""]);
     assert.ok(!allNodes(module.SearchField({ ...props, clearButtonVariant: "circle" })).some((node) => node.props?.accessibilityLabel === "Clear search"));
   });
-  test(`${mode}: Home renders three suggested rows, expands the rest in place, and keeps the grey search arrow`, () => {
+  test(`${mode}: Home renders three suggested rows, expands the rest in place, under a bolt, a See all link and a search bar`, () => {
     const calls = [];
     const prefetched = [];
     const model = { actions, recent: [], loading: false, error: false, launch: (...args) => calls.push(args) };
@@ -519,27 +533,30 @@ for (const [mode, colors] of Object.entries(themes)) {
       "@/components/fit-text": { FitText: "FitText" },
       "@/components/search-field": { SEARCH_BAR_HEIGHT: 38, searchBarFrame: () => ({ borderRadius: 999 }) },
       "@/components/skeleton": { Skeleton: "Skeleton" },
-      "@/features/owner/action-center": { buildActionItems: () => [] }, "@/navigation/use-guarded-router": { useGuardedRouter: () => ({ push: (route) => calls.push(route), prefetch: (route) => prefetched.push(route) }) },
+      "@/features/owner/action-center": { buildActionItems: () => [] }, "@/features/owner/home-tool-art": { QuickActionsArt: "QuickActionsArt" }, "@/navigation/use-guarded-router": { useGuardedRouter: () => ({ push: (route) => calls.push(route), prefetch: (route) => prefetched.push(route) }) },
       "@/theme/spacing": { radii: { card: 10 }, spacing }, "@/theme/use-theme": { useTheme: () => theme },
       "./catalogue": catalogue, "./quick-action-ui": { QuickActionSuggestionRow: "SuggestionRow" }, "./use-quick-actions": { useQuickActions: () => model }, "./action-colors": actionColors,
     });
     let nodes = allNodes(module.HomeQuickActions({}));
-    assert.deepEqual(prefetched, ["/owner-quick-actions"]);
+    assert.deepEqual(prefetched, []);
     assert.equal(calls.length, 0, "Preloading must not navigate");
     const tiles = nodes.filter((node) => node.type === "SuggestionRow");
     assert.equal(tiles.length, 3);
     const tileRow = nodes.find((node) => Array.isArray(node.props?.children) && node.props.children.includes(tiles[0]));
-    assert.notEqual(tileRow.props.style.flexDirection, "row", "Each suggestion occupies its own full-width row");
-    assert.equal(tileRow.props.style.gap, spacing.sm);
+    assert.notEqual(tileRow.props.style?.flexDirection, "row", "Each suggestion occupies its own full-width row");
+    // One list, hairlines between the rows, no box round it (user, 2026-11-29).
+    assert.equal(tileRow.props.style?.borderWidth, undefined);
+    assert.deepEqual(tiles.map((tile) => tile.props.first), [true, false, false]);
     let more = nodes.find((node) => node.props?.accessibilityLabel === "Show 1 more suggested actions");
     assert.ok(more);
     assert.equal(more.props.accessibilityState.expanded, false);
     assert.ok(allNodes(more).some((node) => node.props?.children === "Show 1 more"));
     // Keep the standard top/side padding and the compact bottom inset.
-    assert.equal(nodes[0].props.style.padding, undefined);
+    // Compact on Home (user, 2026-11-28).
+    assert.equal(nodes[0].props.style.padding, spacing.md);
     assert.equal(nodes[0].props.style.backgroundColor, colors.surface);
     assert.equal(nodes[0].props.style.borderColor, colors.border);
-    assert.equal(nodes[0].props.style.paddingBottom, spacing.sm);
+    assert.equal(nodes[0].props.style.paddingBottom, spacing.xs);
     assert.ok(nodes[0].props.style.paddingBottom < spacing.lg);
     const open = nodes.find((node) => node.props?.accessibilityLabel === "Open quick actions");
     assert.equal(open.props.accessibilityRole, "button");
@@ -549,29 +566,22 @@ for (const [mode, colors] of Object.entries(themes)) {
     assert.equal(header.props.style.alignItems, "center");
     assert.equal(header.props.style.height, undefined, "The title must be able to grow with text size");
     const mark = header.props.children[0];
-    assert.equal(mark.type, icons.Zap, "The lightning has no filled wrapper behind it");
-    assert.equal(mark.props.color, "#111111");
-    assert.equal(mark.props.fill, "#FFD54F");
-    assert.equal(mark.props.size, 24);
+    // A colour bolt drawing, no lucide glyph (user, 2026-11-22).
+    assert.equal(mark.type, "QuickActionsArt");
     const title = header.props.children[1];
     assert.equal(title.props.style.includeFontPadding, false);
     assert.equal(title.props.style.textAlignVertical, "center");
-    assert.equal(title.props.style.lineHeight, mark.props.size);
-    const searchRow = open.props.children[1];
-    const [search, arrow] = searchRow.props.children;
-    assert.equal(arrow.props.style.backgroundColor, colors.neutralSoft);
-    assert.equal(arrow.props.style.borderRadius, 999);
-    assert.equal(arrow.props.style.width, 38); // As tall as the search bar beside it (user, 2026-11-13).
-    assert.equal(arrow.props.style.height, 38);
-    assert.equal(allNodes(arrow).find((node) => node.type === icons.ArrowRight).props.color, colors.ink);
+    const seeAll = header.props.children[2];
+    assert.ok(allNodes(seeAll).some((node) => node.props?.children === "See all"));
+    assert.ok(allNodes(seeAll).some((node) => node.type === icons.ChevronRight));
+    // The search bar alone: the arrow button beside it is gone.
+    const search = open.props.children[1];
+    assert.ok(!allNodes(open).some((node) => node.type === icons.ArrowRight));
     assert.ok(!nodes.some((node) => node.props?.children === "See more"));
-    assert.equal(arrow.props.onPress, undefined, "The arrow is scenery inside the whole-area button");
     assert.equal(search.props.onPress, undefined);
     open.props.onPress();
     assert.equal(calls.at(-1), "/owner-quick-actions");
-    assert.equal(searchRow.props.style.flexDirection, "row");
-    assert.ok(searchRow.props.style.marginBottom + nodes[0].props.style.gap > spacing.md);
-    assert.equal(Object.assign({}, ...[].concat(search.props.style)).flex, 1);
+    // The whole width now, with no arrow beside it (user, 2026-11-22).
     assert.equal(Object.assign({}, ...[].concat(search.props.style)).minWidth, 0);
     assert.equal(allNodes(search).find((node) => node.type === "FitText").props.numberOfLines, 1);
     assert.ok(!nodes.some((node) => node.props?.accessibilityRole === "search"), "Home is a screen launcher, not an editable input");
@@ -595,7 +605,7 @@ for (const [mode, colors] of Object.entries(themes)) {
     model.loading = true;
     nodes = allNodes(module.HomeQuickActions({}));
     assert.equal(nodes.filter((node) => node.type === "Skeleton").length, 3);
-    assert.ok(nodes.filter((node) => node.type === "Skeleton").every((node) => node.props.height === 48));
+    assert.ok(nodes.filter((node) => node.type === "Skeleton").every((node) => node.props.height === 44));
     assert.ok(!nodes.some((node) => node.props?.accessibilityState?.expanded != null));
     model.loading = false; model.error = true;
     nodes = allNodes(module.HomeQuickActions({}));
@@ -605,7 +615,7 @@ for (const [mode, colors] of Object.entries(themes)) {
 
   test(`${mode}: Home suggestion rows stretch full width with icons on the left and the pending count on the right`, () => {
     const module = load("src/features/quick-actions/quick-action-ui.tsx", {
-      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons,
+      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons, "@/components/empty-art": { EmptySearch: "EmptySearch" }, "@/components/section-heading": { SectionHeading: "SectionHeading" },
       "@/components/animated-pressable": { AnimatedPressable: "Button" }, "@/components/fit-text": { FitText: "FitText" },
       "@/theme/spacing": { spacing }, "@/theme/use-theme": { useTheme: () => theme },
       "./catalogue": catalogue, "./action-colors": actionColors,
@@ -617,12 +627,21 @@ for (const [mode, colors] of Object.entries(themes)) {
     assert.equal(row.props.style.alignSelf, "stretch");
     assert.equal(row.props.style.flex, undefined, "Rows must not stretch vertically in their column");
     assert.equal(row.props.style.flexDirection, "row");
-    assert.equal(row.props.style.backgroundColor, palette.fill);
-    assert.equal(row.props.style.borderColor, palette.border);
+    // A row of one grouped list: white, a hairline above all but the first (user, 2026-11-22).
+    assert.equal(row.props.style.backgroundColor, colors.surface);
+    assert.equal(row.props.style.borderTopWidth, 1);
+    assert.equal(module.QuickActionSuggestionRow({ ...props, first: true }).props.style.borderTopWidth, 0);
     assert.ok(row.props.style.minHeight >= 44);
-    const [icon, label, count] = row.props.children;
-    assert.equal(icon.type, props.action.icon);
-    assert.equal(icon.props.color, palette.ink);
+    // No chevron (user, 2026-11-29): the icon, the label and the count only.
+    const [iconBox, label, count] = row.props.children;
+    assert.ok(!allNodes(row).some((node) => node.type === icons.ChevronRight));
+    // The icon in an outlined square, never a fill behind it.
+    assert.equal(iconBox.props.style.borderWidth, 1);
+    assert.equal(iconBox.props.style.backgroundColor, undefined);
+    const icon = iconBox.props.children;
+    assert.equal(icon.type.name, "ColorIcon");
+    assert.equal(icon.props.action, props.action);
+    assert.equal(count.props.style.backgroundColor, palette.ink);
     assert.equal(label.type, "FitText");
     assert.equal(label.props.style.flex, 1);
     assert.equal(label.props.style.minWidth, 0);
@@ -639,7 +658,7 @@ for (const [mode, colors] of Object.entries(themes)) {
 
   test(`${mode}: compact tiles and catalogue rows share coloured icons and badges retain action counts`, () => {
     const module = load("src/features/quick-actions/quick-action-ui.tsx", {
-      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons,
+      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons, "@/components/empty-art": { EmptySearch: "EmptySearch" }, "@/components/section-heading": { SectionHeading: "SectionHeading" },
       "@/components/animated-pressable": { AnimatedPressable: "Button" }, "@/components/fit-text": { FitText: "FitText" },
       "@/theme/spacing": { spacing }, "@/theme/use-theme": { useTheme: () => theme },
       "./catalogue": catalogue, "./action-colors": actionColors,
@@ -648,33 +667,31 @@ for (const [mode, colors] of Object.entries(themes)) {
     const props = { action: action("confirm-booking"), count: 125, detail: "125 actions waiting", onPress: () => pressed++ };
     const tile = module.QuickActionTile(props);
     const nodes = allNodes(tile);
-    const palette = actionColors.quickActionColors(props.action, mode === "dark");
-    assert.equal(tile.props.style.backgroundColor, palette.fill);
+    assert.equal(tile.props.style.backgroundColor, colors.surface);
     assert.equal(tile.props.style.minHeight, 64);
     assert.equal(tile.props.style.flex, 1);
     assert.equal(tile.props.style.minWidth, 0);
-    assert.equal(nodes.find((node) => node.type === props.action.icon).props.color, palette.ink);
+    assert.equal(nodes.find((node) => node.type?.name === "ColorIcon").props.action, props.action);
     assert.equal(nodes.find((node) => node.type === "FitText").props.numberOfLines, 2);
     assert.ok(nodes.some((node) => node.props?.children === "99+"));
     assert.equal(tile.props.accessibilityLabel, "Confirm booking, 125 actions waiting");
     tile.props.onPress(); assert.equal(pressed, 1);
     const row = allNodes(module.QuickActionRow(props));
-    assert.equal(row.find((node) => node.type === props.action.icon).props.color, palette.ink);
-    assert.ok(row.some((node) => node.props?.style?.backgroundColor === palette.fill));
+    assert.equal(row.find((node) => node.type?.name === "ColorIcon").props.action, props.action);
     assert.equal(module.QuickActionTile({ ...props, square: true }).props.style.aspectRatio, 1);
     for (const item of actions) {
       for (const square of [false, true]) {
         const uniform = module.QuickActionTile({ action: item, square, onPress() {} });
-        assert.equal(uniform.props.style.backgroundColor, palette.fill, item.id);
-        assert.equal(uniform.props.style.borderColor, palette.border, item.id);
-        assert.equal(allNodes(uniform).find((node) => node.type === item.icon).props.color, palette.ink, item.id);
+        assert.equal(uniform.props.style.backgroundColor, colors.surface, item.id);
+        assert.equal(uniform.props.style.borderWidth, undefined, item.id);
+        assert.equal(allNodes(uniform).find((node) => node.type?.name === "ColorIcon").props.action, item, item.id);
       }
     }
   });
 
-  test(`${mode}: category grids keep three equal square columns, including a partially filled final row`, () => {
+  test(`${mode}: category grids keep three equal compact columns, including a partially filled final row`, () => {
     const module = load("src/features/quick-actions/quick-action-ui.tsx", {
-      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons,
+      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons, "@/components/empty-art": { EmptySearch: "EmptySearch" }, "@/components/section-heading": { SectionHeading: "SectionHeading" },
       "@/components/animated-pressable": { AnimatedPressable: "Button" }, "@/components/fit-text": { FitText: "FitText" },
       "@/theme/spacing": { spacing }, "@/theme/use-theme": { useTheme: () => theme },
       "./catalogue": catalogue, "./action-colors": actionColors,
@@ -690,7 +707,8 @@ for (const [mode, colors] of Object.entries(themes)) {
     }
     const tiles = allNodes(tree).filter((node) => node.type === module.QuickActionTile);
     assert.equal(tiles.length, 5);
-    assert.ok(tiles.every((node) => node.props.square));
+    // Compact tiles, not squares (user, 2026-11-22).
+    assert.ok(tiles.every((node) => node.props.compact && !node.props.square));
     tiles[4].props.onPress(); assert.equal(selected[0], items[4].id);
     const empty = rows[1].props.children[2];
     assert.equal(empty.props.pointerEvents, "none");
@@ -699,27 +717,27 @@ for (const [mode, colors] of Object.entries(themes)) {
 
   test(`${mode}: empty search uses Discovery's artwork at a smaller size, and matching searches do not show it`, () => {
     const module = load("src/features/quick-actions/quick-action-ui.tsx", {
-      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons,
+      "react-native": { Image: "Image", ScrollView: "ScrollView", Text: "Text", View: "View" }, "lucide-react-native": icons, "@/components/empty-art": { EmptySearch: "EmptySearch" }, "@/components/section-heading": { SectionHeading: "SectionHeading" },
       "@/components/animated-pressable": { AnimatedPressable: "Button" }, "@/components/fit-text": { FitText: "FitText" },
       "@/theme/spacing": { spacing }, "@/theme/use-theme": { useTheme: () => theme },
       "./catalogue": catalogue, "./action-colors": actionColors,
     });
     const props = { actions, query: "ghh", onSelect() {} };
     const emptyTree = module.QuickActionSearchResults(props);
-    assert.equal(emptyTree.props.style.paddingBottom, spacing.sm, "Inset the scroll viewport from the bottom border even when it is mid-scroll");
+    // The results box, with the other actions in a box of their own under it (user, 2026-11-29).
+    const resultsBox = (tree) => allNodes(tree).find((node) => node.props?.accessibilityLabel === "Quick action search results");
+    assert.equal(resultsBox(emptyTree).props.style.paddingBottom, spacing.sm, "Inset the scroll viewport from the bottom border even when it is mid-scroll");
     const nodes = allNodes(emptyTree);
-    const artwork = nodes.filter((node) => node.type === "Image");
+    // Discovery's vector drawing now, not the raster (user, 2026-11-29).
+    const artwork = nodes.filter((node) => node.type === "EmptySearch");
     assert.equal(artwork.length, 1);
-    assert.equal(artwork[0].props.source, path.join(root, "assets/empty-states/discovery-empty-search.png"));
-    assert.equal(artwork[0].props.resizeMode, "contain");
-    assert.equal(artwork[0].props.style.width, 96);
-    assert.equal(artwork[0].props.style.height, 96);
-    assert.ok(artwork[0].props.style.height < 138, "Discovery uses the larger 138px version");
+    assert.equal(artwork[0].props.size, 104);
+    assert.ok(artwork[0].props.size < 144, "Discovery uses the larger 144 version");
     assert.ok(!nodes.some((node) => node.type === icons.SearchX));
     assert.ok(nodes.some((node) => Array.isArray(node.props?.children) && node.props.children.includes("ghh")));
     const matches = module.QuickActionSearchResults({ ...props, query: "new booking" });
-    assert.equal(matches.props.style.paddingBottom, spacing.sm);
-    assert.equal(allNodes(matches).filter((node) => node.type === "Image").length, 0);
+    assert.equal(resultsBox(matches).props.style.paddingBottom, spacing.sm);
+    assert.equal(allNodes(matches).filter((node) => node.type === "EmptySearch").length, 0);
   });
 
   test(`${mode}: catalogue narrows by category and heads with recent search picks, not frequently used actions`, () => {
@@ -733,12 +751,12 @@ for (const [mode, colors] of Object.entries(themes)) {
       launch: (action) => launched.push(action.id), launchFromSearch: (action) => searched.push(action.id) };
     const module = load("app/owner-quick-actions.tsx", {
       react: { useMemo: (fn) => fn(), useState: () => (call++ % 2 === 0 ? [query, () => {}] : [category, () => {}]) }, "react-native": { Text: "Text", View: "View" }, "lucide-react-native": icons,
-      "expo-router": { useLocalSearchParams: () => ({}) }, "@/components/filter-bubbles": { FilterPillRow: "Pills" }, "@/components/section": { Section: "Section" },
+      "expo-router": { useLocalSearchParams: () => ({}) }, "@/components/filter-bubbles": { FilterPillRow: "Pills" }, "@/components/section": { Section: "Section" }, "@/components/section-heading": { SectionHeading: "SectionHeading" },
       "@/components/empty-state": { EmptyState: "EmptyState" }, "@/components/screen-header": { ScreenHeader: "Header" },
       "@/components/screen-scroll-view": { ScreenScrollView: "Screen" }, "@/components/search-field": { SearchField: "Search" },
       "@/components/skeletons/owner/modules/quick-actions": { QuickActionCategorySkeleton: "CategorySkeleton", QuickActionsScreenSkeleton: "ScreenSkeleton" },
       "@/features/owner/owner-ui": { ActionButton: "ActionButton" }, "@/features/quick-actions/catalogue": catalogue,
-      "@/features/quick-actions/quick-action-ui": { QuickActionGrid: "ActionGrid", QuickActionRow: "ActionRow", QuickActionSearchResults: "Results" },
+      "@/features/quick-actions/quick-action-ui": { QuickActionGrid: "ActionGrid", QuickActionRow: "ActionRow", QuickActionSearchResults: "Results", QuickActionSection: "Section" },
       "@/features/quick-actions/use-quick-actions": { useQuickActions: () => model }, "@/theme/spacing": { spacing }, "@/theme/use-theme": { useTheme: () => theme },
       "@/features/quick-actions/use-staged-categories": { useStagedCategories: (total) => Math.min(stage, total) },
     });
@@ -773,7 +791,7 @@ for (const [mode, colors] of Object.entries(themes)) {
     assert.ok(!nodes.some((node) => node.type === "Section" && node.props.title === "Used most"));
     model.searchPicks = ["add-room", "new-notice"];
     nodes = render();
-    assert.equal(nodes.find((node) => node.type === "Section").props.title, "Recent searches");
+    assert.equal(nodes.find((node) => node.type === "Section").props.title, "Recent actions");
     assert.equal(JSON.stringify(Array.from(nodes.filter((node) => node.type === "ActionGrid")[0].props.actions, (item) => item.id)), JSON.stringify(["add-room", "new-notice"]));
     nodes.filter((node) => node.type === "ActionGrid")[0].props.onSelect(action("new-notice"));
     assert.equal(searched.at(-1), "new-notice", "Opening a recent result refreshes search recency");
@@ -795,7 +813,7 @@ for (const [mode, colors] of Object.entries(themes)) {
     assert.ok(recentBlock(nodes));
     const recentNodes = (block) => allNodes(block.type({ ...block.props }));
     let recent = recentNodes(recentBlock(nodes));
-    assert.ok(recent.some((node) => node.props?.children === "No recent searches"));
+    assert.ok(recent.some((node) => node.props?.children === "No recent actions"));
     model.searchPicks = ["add-room", "new-notice"];
     nodes = render();
     recent = recentNodes(recentBlock(nodes));
@@ -831,7 +849,7 @@ test("catalogue staging advances one category after each commit, pauses for sear
   assert.equal(module.useStagedCategories(1, true), 1, "A category filter is immediately ready after staging");
 });
 
-test("Quick actions skeleton matches the category chips and three-column square tile layout", () => {
+test("Quick actions skeleton matches the category chips and the compact category cards", () => {
   const module = load("src/components/skeletons/owner/modules/quick-actions.tsx", {
     "react-native": { View: "View" }, "@/components/skeleton": { Skeleton: "Skeleton" }, "@/theme/spacing": { spacing },
     "@/theme/use-theme": { useTheme: () => ({ colors: themes.light }) },
@@ -843,7 +861,7 @@ test("Quick actions skeleton matches the category chips and three-column square 
   const category = module.QuickActionCategorySkeleton();
   assert.equal(category.props.pointerEvents, "none");
   assert.equal(category.props.accessibilityElementsHidden, true);
-  const tiles = allNodes(category).filter((node) => node.props?.style?.aspectRatio === 1);
+  const tiles = allNodes(category).filter((node) => node.props?.style?.height === 78);
   assert.equal(tiles.length, 3);
   assert.ok(tiles.every((node) => node.props.style.flex === 1 && node.props.style.minWidth === 0));
 });

@@ -1,5 +1,6 @@
+import { RingSpinner } from "@/components/ring-spinner";
 import { useState } from "react";
-import { ActivityIndicator, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Camera, FileText, HardDrive, ImagePlus } from "lucide-react-native";
@@ -31,6 +32,8 @@ import { FitText } from "@/components/fit-text";
 export function MultiImageField({
   disabled,
   documentTarget,
+  fieldLabel = false,
+  hideLabel = false,
   label,
   libraryLabel = "Gallery",
   max,
@@ -49,6 +52,10 @@ export function MultiImageField({
    * are files too, so there is no separate Gallery (user, 2026-10-28).
    */
   documentTarget?: UploadTarget;
+  /** The label in the field-label style of the inputs around it, not the small caption (2026-11-22). */
+  fieldLabel?: boolean;
+  /** No label row: the caller titles the field and carries the ⓘ itself (user, 2026-11-22). */
+  hideLabel?: boolean;
   label: string;
   /** Name shown on the photo-library action. Gallery, app-wide (user, 2026-10-28). */
   libraryLabel?: string;
@@ -195,12 +202,14 @@ export function MultiImageField({
     <View style={{ gap: spacing.xs }}>
       {/* The rules sit beside the label, where they can be read BEFORE picking
           — the alternative is choosing a photo and being told about it after. */}
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-        <Text style={[type.caption, { color: colors.muted, fontWeight: "700" }]}>
-          {label}
-        </Text>
-        <UploadRulesInfo documents={documentTarget ? "pdf" : false} max={max} />
-      </View>
+      {hideLabel ? null : (
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
+          <Text style={fieldLabel ? [type.label, { color: colors.muted }] : [type.caption, { color: colors.muted, fontWeight: "700" }]}>
+            {label}
+          </Text>
+          <UploadRulesInfo documents={documentTarget ? "pdf" : false} max={max} />
+        </View>
+      )}
 
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         {documentTarget ? (
@@ -229,7 +238,7 @@ export function MultiImageField({
         />
       </View>
 
-      {full ? (
+      {full && !hideLabel ? (
         <Text style={[type.caption, { color: colors.kicker }]}>
           {max} {documentTarget ? "files" : "photos"} attached. Remove one to add another.
         </Text>
@@ -237,7 +246,7 @@ export function MultiImageField({
 
       {uploading ? (
         <View style={rowStyle}>
-          <ActivityIndicator color={colors.primary} />
+          <RingSpinner size={22} stroke={3} />
           <Text style={[type.caption, { color: colors.muted, flex: 1 }]}>
             Uploading...
           </Text>

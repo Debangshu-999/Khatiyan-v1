@@ -305,6 +305,6 @@ function BookingLine({ booking, first, chip, onOpen }: { booking: LeadBooking; f
       </View>
       {chip ? <OwnerBookingStatus status={booking.status} /> : null}
     </View>
-    <View style={{ flexDirection: "row" }}><ActionButton compact label="View booking" onPress={onOpen} variant="secondary" /></View>
+    <View style={{ flexDirection: "row" }}><ActionButton compact label="View booking" onPress={onOpen} variant="gradient" /></View>
   </>;
 }

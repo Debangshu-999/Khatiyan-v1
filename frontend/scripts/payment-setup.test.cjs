@@ -49,6 +49,10 @@ function harness(options = {}) {
       useEffect: (fn) => effects.push(fn),
     },
     "react-native": { Switch: "Switch", Text: "Text", View: "View", Image: "Image", ActivityIndicator: "ActivityIndicator" },
+    // Uploads use the app's ring spinner (user, 2026-11-29).
+    "@/components/ring-spinner": { RingSpinner: "RingSpinner" },
+    // The app's one switch (user, 2026-11-28).
+    "@/components/app-switch": { AppSwitch: "AppSwitch" },
     "lucide-react-native": new Proxy({}, { get: (_, name) => name, has: () => true }),
     "@/features/forms/server-error": { errorMessage: () => "Please try again." },
     "@/features/forms/use-form-errors": { useFormErrors: () => ({
@@ -85,6 +89,15 @@ function harness(options = {}) {
     "@/theme/spacing": { spacing, radii }, "@/theme/use-theme": theme,
   };
   for (const [file, name] of [["alert-modal", "AlertModal"], ["animated-pressable", "AnimatedPressable"], ["card", "Card"], ["empty-state", "EmptyState"], ["screen-header", "ScreenHeader"], ["screen-scroll-view", "ScreenScrollView"]]) dependencies["@/components/" + file] = { [name]: name };
+  // The QR's UPI address is read from the scan (2026-11-22): the parser is real, the error line drawn.
+  dependencies["@/features/billing/upi-qr"] = load(read("src/features/billing/upi-qr.ts"), {});
+  dependencies["@/components/field-error"] = { FieldError: "FieldError" };
+  dependencies["react-native-svg"] = { __esModule: true, default: "Svg", Path: "Path", Rect: "Rect" };
+  dependencies["@/components/fit-text"] = dependencies["@/components/fit-text"] ?? { FitText: "FitText" };
+  dependencies["@/theme/shadows"] = dependencies["@/theme/shadows"] ?? { softShadow: () => ({}), cardShadow: () => ({}) };
+  dependencies["@/components/pinned-footer"] = { PinnedFooter: "PinnedFooter", PINNED_FOOTER_CLEARANCE: 96 };
+  dependencies["@/features/billing/pay-bill-sheet"] = { DeskTab: "DeskTab" };
+  dependencies["@/components/control-art"] = { BillingCyclesArt: "BillingCyclesArt", PhoneCodeArt: "PhoneCodeArt" };
   const fields = load(read("src/features/billing/payout-fields.tsx"), dependencies);
   dependencies["@/features/billing/payout-fields"] = fields;
   const rules = load(read("src/features/booking/booking-payment-setup.ts"), dependencies);
@@ -118,21 +131,22 @@ test("Billing returns to its original five method sections and a billing save le
 test("Booking shows billing UPI and bank values in the same fields, read-only, with a link to Billing", () => {
   const h = harness({ booking: true, held: held({ bankAccountNumber: "123456789012", bankIfsc: "HDFC0001234", bankAccountHolder: "Asha Roy" }) });
   let tree = h.open();
-  assert.equal(one(tree, "Switch").props.value, true);
-  assert.equal(one(tree, "Switch").props.accessibilityLabel, "Use billing payment details");
+  assert.equal(one(tree, "AppSwitch").props.value, true);
+  assert.equal(one(tree, "AppSwitch").props.accessibilityLabel, "Use billing payment details");
   const upi = one(tree, "UpiDetailsFields").props; const bank = one(tree, "BankDetailsFields").props;
   assert.equal(upi.readOnly, true); assert.equal(bank.readOnly, true);
   assert.equal(upi.value.upiVpa, "owner@okbank"); assert.equal(upi.value.upiQrImageUrl, QR);
   assert.equal(bank.value.account, "123456789012"); assert.equal(bank.value.confirm, "123456789012");
   upi.onChange({ ...upi.value, upiVpa: "wrong@bank" }); bank.onChange({ ...bank.value, account: "000" });
   tree = h.draw(); assert.equal(one(tree, "UpiDetailsFields").props.value.upiVpa, "owner@okbank");
-  button(tree, "Edit billing payment details").props.onPress(); assert.deepEqual(h.routes, ["/owner-payment-details"]);
+  // A link row now, not a button (user, 2026-11-22).
+  one(tree, "AnimatedPressable", (node) => node.props.accessibilityLabel === "Edit billing payment details").props.onPress(); assert.deepEqual(h.routes, ["/owner-payment-details"]);
   assert.equal(nodes(tree, "ActionButton").some((node) => node.props.label === "Save payment setup"), false);
 });
 
 test("Separate booking details validate, save their own destinations and preserve every billing field", async () => {
   const original = held(); const h = harness({ booking: true, held: original }); let tree = h.open();
-  one(tree, "Switch").props.onValueChange(false); tree = h.draw();
+  one(tree, "AppSwitch").props.onChange(false); tree = h.draw();
   assert.equal(one(tree, "UpiDetailsFields").props.readOnly, false);
   assert.equal(one(tree, "BankDetailsFields").props.readOnly, false);
   assert.equal(one(tree, "UpiDetailsFields").props.value.upiVpa, "");
@@ -152,12 +166,12 @@ test("Switching a saved custom setup to billing applies it immediately with no s
   const own = held({ tokenUsesBillDetails: false, tokenUpiVpa: "tokens@okbank", tokenPayeeName: "Asha Tokens", tokenUpiPhone: "9123456780", tokenUpiQrImageUrl: QR });
   const h = harness({ booking: true, held: own }); let tree = h.open();
   assert.equal(one(tree, "UpiDetailsFields").props.value.upiVpa, "tokens@okbank");
-  one(tree, "Switch").props.onValueChange(true); tree = h.draw();
+  one(tree, "AppSwitch").props.onChange(true); tree = h.draw();
   assert.equal(one(tree, "UpiDetailsFields").props.value.upiVpa, "owner@okbank");
   assert.equal(one(tree, "UpiDetailsFields").props.readOnly, true);
   assert.equal(nodes(tree, "ActionButton").some((node) => node.props.label === "Save payment setup"), false);
   // A second switch event cannot race the save, even before mutation state re-renders.
-  one(tree, "Switch").props.onValueChange(false);
+  one(tree, "AppSwitch").props.onChange(false);
   await settle();
   assert.equal(h.writes.length, 1);
   assert.equal(h.writes[0].tokenUsesBillDetails, true);
@@ -165,19 +179,19 @@ test("Switching a saved custom setup to billing applies it immediately with no s
   assert.equal(h.writes[0].upiVpa, own.upiVpa);
   for (const key of ["tokenUpiVpa", "tokenPayeeName", "tokenUpiPhone", "tokenUpiQrImageUrl", "tokenBankAccountNumber", "tokenBankIfsc", "tokenBankAccountHolder"]) assert.equal(h.writes[0][key], null, key);
   tree = h.draw();
-  assert.equal(one(tree, "Switch").props.value, true);
+  assert.equal(one(tree, "AppSwitch").props.value, true);
   assert.equal(nodes(tree, "ActionButton").some((node) => node.props.label === "Save payment setup"), false);
 });
 
 test("Switching back to already-saved billing needs no write and preserves unsaved separate fields", async () => {
   const h = harness({ booking: true }); let tree = h.open();
-  one(tree, "Switch").props.onValueChange(false); tree = h.draw();
+  one(tree, "AppSwitch").props.onChange(false); tree = h.draw();
   one(tree, "UpiDetailsFields").props.onChange({ upiVpa: "draft@bank", payeeName: "Draft", upiPhone: "9123456780", upiQrImageUrl: QR });
-  tree = h.draw(); one(tree, "Switch").props.onValueChange(true); await settle();
+  tree = h.draw(); one(tree, "AppSwitch").props.onChange(true); await settle();
   tree = h.draw();
   assert.equal(h.writes.length, 0);
   assert.equal(nodes(tree, "ActionButton").some((node) => node.props.label === "Save payment setup"), false);
-  one(tree, "Switch").props.onValueChange(false); tree = h.draw();
+  one(tree, "AppSwitch").props.onChange(false); tree = h.draw();
   assert.equal(one(tree, "UpiDetailsFields").props.value.upiVpa, "draft@bank");
   button(tree, "Save payment setup");
 });
@@ -185,9 +199,9 @@ test("Switching back to already-saved billing needs no write and preserves unsav
 test("A failed billing-source switch restores separate mode and its save button without losing the custom draft", async () => {
   const own = held({ tokenUsesBillDetails: false, tokenUpiVpa: "tokens@bank", tokenPayeeName: "Tokens", tokenUpiPhone: "9123456780", tokenUpiQrImageUrl: QR });
   const h = harness({ booking: true, held: own, writeError: new Error("Save failed") }); let tree = h.open();
-  one(tree, "Switch").props.onValueChange(true); await settle(); tree = h.draw();
+  one(tree, "AppSwitch").props.onChange(true); await settle(); tree = h.draw();
   assert.equal(h.writes.length, 0);
-  assert.equal(one(tree, "Switch").props.value, false);
+  assert.equal(one(tree, "AppSwitch").props.value, false);
   assert.equal(one(tree, "UpiDetailsFields").props.value.upiVpa, "tokens@bank");
   button(tree, "Save payment setup"); one(tree, "AlertModal");
 });
@@ -219,7 +233,7 @@ test("A booking payout page never reads owner payment destinations for managers 
 
 test("Newer payment details block stale saves and can be reloaded before editing", async () => {
   const h = harness({ booking: true }); let tree = h.open();
-  one(tree, "Switch").props.onValueChange(false); tree = h.draw();
+  one(tree, "AppSwitch").props.onChange(false); tree = h.draw();
   h.setServer(held({ version: 8, upiVpa: "new@okbank" })); tree = h.draw();
   assert.equal(button(tree, "Save payment setup").props.disabled, true);
   button(tree, "Save payment setup").props.onPress(); await settle(); assert.equal(h.writes.length, 0);
@@ -242,6 +256,7 @@ test("Inherited fields refuse edits including QR removal, while ordinary editabl
     "expo-image-picker": {}, "@/components/delete-icon": { DeleteIcon: "DeleteIcon" },
     "@/components/field-error": { FieldError: "FieldError" },
     "@/features/uploads/upload-asset": { uploadAsset() {}, UploadError: class extends Error {} },
+    "expo-camera": { scanFromURLAsync: async () => [] }, "react-native-qrcode-svg": { __esModule: true, default: "QRCode" }, "@expo/vector-icons": { MaterialCommunityIcons: "MaterialCommunityIcons" },
   });
   for (const url of [QR, ""]) {
     const tree = qr.UpiQrField({ url, readOnly: true, onChange: () => changes.push("bad") });
@@ -264,13 +279,24 @@ test("the shared UPI and bank fields: all four UPI details together, and an acco
   assert.equal(some.any, true); assert.equal(some.complete, false); assert.equal(some.payeeName, false);
   assert.equal(fields.upiFilled({ payeeName: "A", upiPhone: "9", upiQrImageUrl: QR, upiVpa: "a@b" }).complete, true);
 
-  // Nothing is asked for until one of the four is filled. The phone keeps its digits only.
+  // Nothing is asked for until one of the four is filled. The UPI address is read from the QR,
+  // never typed (2026-11-22); the phone and name are always there.
   const changes = [];
   let tree = fields.UpiDetailsFields({ errors: {}, onChange: (next) => changes.push(next), value: fields.EMPTY_UPI });
   assert.equal(one(tree, "UpiQrField").props.required, false);
-  assert.deepEqual(nodes(tree, "FormInput").map((node) => node.props.label), ["UPI address", "UPI phone number", "Receiver name"]);
+  assert.deepEqual(nodes(tree, "FormInput").map((node) => node.props.label), ["UPI phone number", "Receiver name"]);
+  assert.equal(nodes(tree, "ScannedUpiAddress").length, 0);
+  one(tree, "UpiQrField").props.onScanned({ name: "Asha Rent", vpa: "asha@oksbi" }, QR);
+  assert.deepEqual({ ...changes[0] }, { ...fields.EMPTY_UPI, payeeName: "Asha Rent", upiQrImageUrl: QR, upiVpa: "asha@oksbi" });
+  tree = fields.UpiDetailsFields({ errors: {}, onChange: (next) => changes.push(next), value: changes[0] });
+  assert.equal(one(tree, "ScannedUpiAddress").props.vpa, "asha@oksbi");
+  assert.deepEqual(nodes(tree, "FormInput").map((node) => node.props.label), ["UPI phone number", "Receiver name"]);
+  // The phone keeps its digits only.
   one(tree, "FormInput", (node) => node.props.label === "UPI phone number").props.onChangeText("98-76 5");
-  assert.equal(changes[0].upiPhone, "98765");
+  assert.equal(changes[1].upiPhone, "98765");
+  // Clearing the QR clears the address read from it.
+  one(tree, "UpiQrField").props.onChange("");
+  assert.equal(changes[2].upiQrImageUrl, ""); assert.equal(changes[2].upiVpa, "");
   tree = fields.UpiDetailsFields({ errors: { upiQr: "Add this too" }, onChange() {}, value: { ...fields.EMPTY_UPI, upiVpa: "a@b" } });
   assert.equal(one(tree, "UpiQrField").props.required, true); assert.equal(one(tree, "UpiQrField").props.error, "Add this too");
 
@@ -303,4 +329,18 @@ test("each payment method explains itself behind a ? beside its name, with its c
   const toggle = read("src/features/billing/payment-method-toggle.tsx");
   assert.ok(toggle.indexOf("CircleHelp color") < toggle.indexOf('accessibilityRole="checkbox"'));
   assert.ok(toggle.indexOf("SETUP_LABEL[method]}</Text>") < toggle.indexOf('accessibilityRole="checkbox"'));
+});
+
+// The owner's QR is read on the phone (user, 2026-11-22): only a UPI pay QR counts, its own
+// amount is dropped, and the handle names the bank when it is a known one.
+test("a UPI QR's text gives the address and name; anything else is refused", () => {
+  const upi = load(read("src/features/billing/upi-qr.ts"), {});
+  assert.deepEqual({ ...upi.parseUpiQr("upi://pay?pa=asha.d001@oksbi&pn=Asha%20Das&am=500&cu=INR") }, { name: "Asha Das", vpa: "asha.d001@oksbi" });
+  assert.deepEqual({ ...upi.parseUpiQr("UPI://pay?pa=shop@ybl") }, { name: null, vpa: "shop@ybl" });
+  assert.equal(upi.parseUpiQr("https://example.com/pay"), null);
+  assert.equal(upi.parseUpiQr("upi://pay?pn=NoAddress"), null);
+  assert.equal(upi.parseUpiQr("upi://pay?pa=not-an-address"), null);
+  assert.equal(upi.upiBankName("asha@oksbi"), "State Bank of India");
+  assert.equal(upi.upiBankName("asha@unknownhandle"), null);
+  assert.equal(upi.upiPayLink({ name: "Asha Das", vpa: "asha@oksbi" }, 2100000), "upi://pay?pa=asha%40oksbi&pn=Asha%20Das&am=21000.00&cu=INR");
 });

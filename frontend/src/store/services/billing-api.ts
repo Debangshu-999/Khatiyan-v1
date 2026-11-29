@@ -1,4 +1,5 @@
 import { api, ifMatch } from "@/store/api";
+import { idempotent } from "@/lib/press-key";
 import type { Page } from "@/store/pagination";
 
 // UPCOMING is generated ahead of the due date and is NOT payable or billed yet;
@@ -124,12 +125,54 @@ export type BillingCycle = {
 
 // A bill's display title: numbered rent cycles, a short name for damage bills,
 // and the original charge label for other one-offs (e.g. an early-exit penalty).
-export function billTitle(cycle: Pick<BillingCycle, "cycleNumber" | "lineItems">): string {
+/** A receipt letterhead's contact: the property owner's phone and verified email, or null. */
+export type BillReceiptContact = { email: string | null; phone: string | null };
+
+export function billTitle(
+  cycle: Pick<BillingCycle, "cycleNumber" | "lineItems">,
+  { withPeriod = true }: { withPeriod?: boolean } = {},
+): string {
   if (cycle.cycleNumber != null) {
     // "Rent cycle #6", for tenant and owner alike (user, 2026-11-11).
     return `Rent cycle #${cycle.cycleNumber}`;
   }
-  return isDamageBill(cycle) ? "Damage bill" : cycle.lineItems?.[0]?.label ?? "One-off bill";
+  if (isDamageBill(cycle)) return "Damage bill";
+  // "Electricity bill (1 Nov – 23 Nov)" (user, 2026-11-24): the full charge
+  // label (room, nights, units) stays on the bill's line, not in its name.
+  const period = electricityPeriod(cycle);
+  // The tenant's card says just "Electricity bill" (user, 2026-11-27): its charge line has the dates.
+  if (period) return withPeriod ? `Electricity bill (${period.from} – ${period.to})` : "Electricity bill";
+  return cycle.lineItems?.[0]?.label ?? "One-off bill";
+}
+
+// An electricity bill's period, read from the label the backend gives its one
+// line: "Electricity · Room 101 · 1 Nov to 23 Nov · …" or
+// "Electricity · fixed charge · 5 Oct to 5 Nov". Null for any other bill.
+export function electricityPeriod(cycle: Pick<BillingCycle, "cycleNumber" | "lineItems">): { from: string; to: string } | null {
+  if (cycle.cycleNumber != null) return null;
+  const parsed = parseElectricityLabel(cycle.lineItems?.[0]?.label ?? "");
+  return parsed ? { from: parsed.from, to: parsed.to } : null;
+}
+
+// The one reader of the electricity charge label (the backend's PDF receipt
+// reads it the same way): its period, and this stay's nights for a per-room bill.
+export function parseElectricityLabel(label: string): { from: string; nights: number | null; to: string } | null {
+  const match = /^Electricity · (?:Room .+? · |fixed charge · )(\d{1,2} [A-Za-z]{3}) to (\d{1,2} [A-Za-z]{3})(?: · (\d+) of \d+ nights)?(?: · |$)/.exec(label);
+  return match ? { from: match[1], nights: match[3] ? Number(match[3]) : null, to: match[2] } : null;
+}
+
+// An electricity charge line, short (user, 2026-11-24): "Electricity charge
+// (1 Nov – 23 Nov). 2 nights", no nights for a fixed charge. Null for any other line.
+export function electricityChargeLabel(label: string): string | null {
+  const parsed = parseElectricityLabel(label);
+  if (!parsed) return null;
+  const nights = parsed.nights == null ? "" : `. ${parsed.nights} ${parsed.nights === 1 ? "night" : "nights"}`;
+  return `Electricity charge (${parsed.from} – ${parsed.to})${nights}`;
+}
+
+// An electricity bill (P1.6.d), for the bill-type filters.
+export function isElectricityBill(cycle: Pick<BillingCycle, "cycleNumber" | "lineItems">): boolean {
+  return electricityPeriod(cycle) != null;
 }
 
 // A one-off bill raised from a damage record, known by the label that record gives its charge.
@@ -477,8 +520,9 @@ export const billingApi = api.injectEndpoints({
      * here. Invalidates nothing — nothing is recorded until the code is entered.
      */
     sendCashPaymentCode: builder.mutation<CashPaymentCode, { billingCycleId: string; version: number }>({
+      // One key per press (2026-11-27): a double tap gets the first answer, no second code.
       query: ({ billingCycleId, version }) => ({
-        headers: ifMatch(version),
+        headers: { ...ifMatch(version), ...idempotent(`cash:${billingCycleId}`) },
         method: "POST",
         url: `/api/v1/billing/cycles/${billingCycleId}/manual-payment/cash-code`,
       }),
@@ -531,6 +575,21 @@ export const billingApi = api.injectEndpoints({
     getManagedTenancyDeposit: builder.query<DepositAccount, string>({
       query: (tenancyId) => `/api/v1/billing/tenancies/${tenancyId}/deposit`,
       providesTags: (_result, _error, tenancyId) => [{ type: "Deposit", id: tenancyId }],
+    }),
+
+    /**
+     * The receipt letterhead's contact (2026-11-27): the owner's phone and
+     * verified email, the same the PDF prints. The tenant's receipt asks for
+     * it when it opens, so their copy on screen carries them too.
+     */
+    getBillReceiptContact: builder.query<BillReceiptContact, string>({
+      query: (billingCycleId) => `/api/v1/billing/cycles/${billingCycleId}/receipt-contact`,
+    }),
+
+    /** One bill by id, for a payment claim's receipt (2026-11-23). */
+    getManagedBillingCycle: builder.query<BillingCycle, string>({
+      query: (billingCycleId) => `/api/v1/billing/cycles/${billingCycleId}`,
+      providesTags: ["BillingCycle"],
     }),
 
     listManagedTenancyBillingCycles: builder.query<BillingCycle[], string>({
@@ -611,6 +670,7 @@ export const billingApi = api.injectEndpoints({
 });
 
 export const {
+  useGetBillReceiptContactQuery,
   useListPropertyCyclesPaidTodayQuery,
   useClearBillingLineItemMutation,
   useAddDepositCorrectionMutation,
@@ -624,6 +684,7 @@ export const {
   useGetPropertyMonthSummaryQuery,
   useLazyExportPropertyBillingCyclesQuery,
   useListManagedTenancyBillingCyclesQuery,
+  useGetManagedBillingCycleQuery,
   useListMyTenancyBillingCyclesQuery,
   useListPropertyBillingCyclesQuery,
   useListPropertyDepositsQuery,

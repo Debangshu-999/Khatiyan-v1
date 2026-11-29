@@ -11,6 +11,7 @@ import {
   type PaymentIntent,
   type PaymentIntentStatus,
 } from "@/store/services/payment-intent-api";
+import { cardShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
@@ -139,6 +140,8 @@ function PaymentAttemptCard({
         borderRadius: radii.card,
         borderWidth: 1,
         padding: spacing.md,
+        // The bill ticket's edge, so a claim reads as a card too (user, 2026-11-27).
+        ...cardShadow(colors.shadow),
       }}
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>

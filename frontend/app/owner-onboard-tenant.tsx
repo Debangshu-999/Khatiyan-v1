@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ComponentType } from "react";
+import { CollapsibleSection } from "@/components/collapsible-section";
+import { SectionHeading } from "@/components/section-heading";
+import { BadgeAadhaarCard, ViewBadgePill } from "@/features/tenancy/tenant-verification-section";
+import { IdentityCardArt } from "@/components/id-card-art";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
+import { AccountStatusPanel } from "@/features/owner/account-status-panel";
+import { ChecklistItemCard, ChecklistSectionEmpty, ChecklistSectionHead, ConditionChoices, HandoverHero, KeysHandedOverField, MoveOutChecklistCard, DoneHero, NextStepsCard, ReviewHero, StepHero, type NextStep } from "@/features/owner/onboard-handover-ui";
+import { DeclarationCard, VerifyRouteHeader } from "@/features/owner/onboard-verify-ui";
+import { RevealWhen } from "@/components/screen-scroll-reveal";
+import { BookingTermsCard, DateTermField, FixedTermField, MoneyTermField, OnboardPropertyHero, OnboardRoomGrid, TermsPanel } from "@/features/owner/onboard-room-step";
+import { AbsentArt, ActiveTenancyArt, AgreementArt, AgreementTermArt, AlreadyVerifiedArt, SignInAppArt, UploadAgreementArt, CreateTenancyArt, DailyTenancyArt, ExistingTenantArt, FromBookingArt, IncomeArt, KycVerificationArt, ManualVerificationArt, MonthlyTenancyArt, MoveOutChecklistArt, RoomItemsArt, VerifyNowArt } from "@/components/control-art";
 import { dateOfIso, isoOfDate } from "@/components/calendar-month";
 import { CalendarPicker } from "@/components/calendar-picker";
 import { LoadFailedScreen, loadFailure } from "@/components/load-failed";
@@ -8,7 +18,7 @@ import { ActivityIndicator, BackHandler, Image, Modal, Platform, ScrollView, Tex
 import { AppTextInput } from "@/components/app-text-input";
 import { deviceFingerprint, primeInstallId } from "@/auth/device-fingerprint";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { ArrowLeft, BadgeCheck, BedDouble, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, CircleX, ClipboardList, Clock3, DoorOpen, Expand, FileCheck, Hotel, Info, KeyRound, Lock, type LucideProps, MapPin, Phone, Plus, ScanFace, ShieldCheck, UserCheck, UserPlus, UserRound, Wallet, X } from "lucide-react-native";
+import { ArrowLeft, BadgeCheck, BedDouble, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleHelp, CircleX, ClipboardList, Clock3, DoorOpen, Expand, FileCheck, Hotel, Info, KeyRound, Lock, type LucideProps, MapPin, Phone, Plus, ScanFace, ShieldCheck, Sparkles, UserCheck, UserRoundX, UserPlus, UserRound, Wallet, X } from "lucide-react-native";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -36,13 +46,13 @@ import { ConfirmDialog, NoticeBar } from "@/features/owner/owner-ui";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { useToast } from "@/components/toast";
 import { PhoneField } from "@/features/auth/auth-ui";
+import { ContactPickButton } from "@/features/contacts/contact-pick-button";
 import { formatIndianPhone } from "@/features/owner/phone-display";
 import { StatusIcon } from "@/components/status-icon";
 import { DateOfBirthField } from "@/features/account/date-of-birth-field";
 import { istToday } from "@/features/analytics/period";
 import { emailProblem } from "@/features/forms/email-validation";
 import { GENDER_LABELS, GenderPicker } from "@/features/account/gender-picker";
-import { ClickwrapConsent } from "@/features/compliance/clickwrap-consent";
 import {
   MAX_ATTEMPTS,
   MIN_ATTEMPTS,
@@ -76,6 +86,7 @@ import {
 } from "@/store/services/compliance-api";
 import {
   useLazyLookupTenantQuery,
+  useListPropertyHeldBedsQuery,
   useListPropertyUpcomingVacanciesQuery,
   useOnboardDailyStayMutation,
   type ItemCondition,
@@ -102,6 +113,7 @@ import { MultiImageField } from "@/features/uploads/multi-image-field";
 import { Lightbox } from "@/components/image-carousel";
 import { AMENITY_LABELS } from "@/features/property/amenity-picker";
 import { ItemIcon } from "@/features/property/item-icon";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
 
 type Step = "type" | "tenant" | "details" | "verify" | "handover" | "review" | "agreement" | "done";
 /** One line of the move-in checklist while it is filled in. */
@@ -176,7 +188,7 @@ const PREVIOUS_STEP: Partial<Record<Step, Step>> = {
  * actually sits. The digital one is a check somebody else carried out, which is
  * only worth more than the declaration because nobody involved could fake it.
  */
-type VerificationMode = "MANUAL" | "KYC";
+type VerificationMode = "MANUAL" | "KYC" | "BADGE";
 
 /** How a room is cooled, in the room picker. */
 function conditioningLabel(room: OwnerRoom): string {
@@ -370,6 +382,8 @@ export default function OwnerOnboardTenantScreen() {
   const [phone, setPhone] = useState("");
   const [lookup, setLookup] = useState<TenantLookup | null>(null);
   const [tenantName, setTenantName] = useState("");
+  // The name saved on a picked contact: offered for a new person, never over an account's own name.
+  const [pickedName, setPickedName] = useState("");
   const [roomId, setRoomId] = useState<string | null>(null);
   const [rent, setRent] = useState("");
   const [deposit, setDeposit] = useState("");
@@ -418,8 +432,9 @@ export default function OwnerOnboardTenantScreen() {
   // check is still the ordinary one.
   const [chosenVerificationMode, setVerificationMode] = useState<VerificationMode | null>(null);
   // What the owner has ordered for this tenancy, and how many attempts each
-  // check gets. The owner never sees an Aadhaar number or an OTP: they choose
-  // the checks, the tenant does them from their own phone.
+  // check gets (none for Aadhaar, which has no limit on tries, 2026-11-28). The
+  // owner never sees an Aadhaar number or an OTP: they choose the checks, the
+  // tenant does them from their own phone.
   const [verificationOrder, setVerificationOrder] = useState<VerificationOrder>({});
 
   function toggleVerificationService(key: VerificationServiceKey) {
@@ -444,7 +459,8 @@ export default function OwnerOnboardTenantScreen() {
   const orderedVerificationServices = orderedServices(verificationOrder);
   // What this costs IF the tenant uses every attempt. Nothing is set aside:
   // Khatiyan pays the provider, and the owner's balance is charged per attempt
-  // as it is used, so unused attempts cost nothing by construction.
+  // as it is used, so unused attempts cost nothing by construction. Aadhaar,
+  // with no attempts, counts once.
   const verificationMaxPaise = orderTotalPaise(verificationOrder);
 
   // The tenant's own particulars, which the deed names them by.
@@ -477,7 +493,15 @@ export default function OwnerOnboardTenantScreen() {
   // A daily guest has no account, so nobody could ever run a KYC check: the
   // register takes the owner's own check and nothing else (owner's rule,
   // 2026-09-27). Derived rather than stored, so no path can leave it on KYC.
-  const verificationMode: VerificationMode | null = isDaily ? "MANUAL" : chosenVerificationMode;
+  // The tenant's Verified tenant badge, when the number found one: offered as
+  // their Aadhaar verified card, chosen to onboard with no further check
+  // (user, 2026-11-29). Not for a daily guest or a booking.
+  const badgeOnOffer = !isDaily && !fromBooking ? (lookup?.verifiedTenant ?? null) : null;
+  const verificationMode: VerificationMode | null = isDaily
+    ? "MANUAL"
+    : chosenVerificationMode === "BADGE" && !badgeOnOffer
+      ? null
+      : chosenVerificationMode;
   // Manual: the deed and the account take what the owner checked.
   const manualCheck = verificationMode === "MANUAL";
   const verifiedBefore = existingTenant && existingRoute === "BEFORE";
@@ -519,26 +543,55 @@ export default function OwnerOnboardTenantScreen() {
   // Seeded from the account when the lookup finds one. Fields it already holds
   // are shown read-only; the server writes back only the blanks either way, so
   // the form and the rule agree rather than the form merely being polite.
-  useEffect(() => {
-    const prefill = lookupState.data?.prefill;
-    // Guarded on the kind as well as the data. RTK Query keeps the last lookup
-    // in cache, so without this a re-render after switching to Daily could pour
-    // the monthly tenant's account details back into the guest register.
-    if (!prefill || isDaily) {
-      return;
-    }
+  //
+  // What the last account filled in is remembered, so the next lookup takes it out
+  // again (user, 2026-11-21): a number with no account kept the previous person's
+  // address. Only what the account filled is taken out; what the owner typed stays.
+  const prefilled = useRef<TenantPrefill | null>(null);
+
+  function dropPrefill() {
+    const last = prefilled.current;
+    prefilled.current = null;
+    if (!last) return;
+    setTenantAddress((current) => (current === (last.permanentAddress ?? "") ? "" : current));
+    setTenantPincode((current) => (current === (last.permanentAddressPincode ?? "") ? "" : current));
+    setTenantDob((current) => (current === (last.dateOfBirth ?? "") ? "" : current));
+    setTenantGender((current) => (current === last.gender ? null : current));
+  }
+
+  function applyPrefill(prefill: TenantPrefill | null | undefined) {
+    // Never into a daily guest register: a daily stay has no account.
+    if (!prefill || isDaily) return;
+    prefilled.current = prefill;
     setTenantAddress((current) => current || prefill.permanentAddress || "");
     setTenantPincode((current) => current || prefill.permanentAddressPincode || "");
     setTenantDob((current) => current || prefill.dateOfBirth || "");
     setTenantGender((current) => current ?? prefill.gender);
-  }, [lookupState.data]);
+  }
   const propertiesQuery = useListMyPropertiesQuery(undefined);
   const properties = propertiesQuery.data ?? [];
   const selectedProperty = useMemo<OwnerProperty | undefined>(
     () => resolveSelectedProperty(properties, bookingPropertyId ?? selectedPropertyId),
     [properties, bookingPropertyId, selectedPropertyId],
   );
-  const roomsQuery = useListPropertyRoomsQuery(selectedProperty?.id ?? "", { skip: !selectedProperty });
+  // Live inventory, read fresh: another session (the phone) may have taken or freed a bed
+  // since this one last asked, and nothing tells this one (user, 2026-11-21).
+  const roomsQuery = useListPropertyRoomsQuery(selectedProperty?.id ?? "", {
+    pollingInterval: step === "details" ? 30_000 : 0,
+    refetchOnFocus: true,
+    refetchOnMountOrArgChange: true,
+    skip: !selectedProperty,
+  });
+  const heldBedsQuery = useListPropertyHeldBedsQuery(selectedProperty?.id ?? "", {
+    pollingInterval: step === "details" ? 30_000 : 0,
+    refetchOnFocus: true,
+    refetchOnMountOrArgChange: true,
+    skip: !selectedProperty || step === "done",
+  });
+  const heldBeds = useMemo(
+    () => new Map((heldBedsQuery.data ?? []).map((held) => [held.roomId, held.beds])),
+    [heldBedsQuery.data],
+  );
   const rooms = roomsQuery.data ?? [];
   const upcomingVacanciesQuery = useListPropertyUpcomingVacanciesQuery(selectedProperty?.id ?? "", {
     skip: !selectedProperty || step === "type" || step === "tenant" || step === "done",
@@ -664,7 +717,10 @@ export default function OwnerOnboardTenantScreen() {
     // They are moving in now: the stay starts today, whatever day was booked.
     setStartDate(startOfToday());
     void triggerLookup({ phone: booking.tenantPhone, propertyId: booking.propertyId }).unwrap()
-      .then((found) => setLookup(found))
+      .then((found) => {
+        setLookup(found);
+        applyPrefill(found.prefill);
+      })
       .catch((caught: unknown) => setMessage(errorText(caught)));
   }, [booking, bookingSeeded]);
   const [onboardWithAgreement, onboardWithAgreementState] = useOnboardTenantWithAgreementMutation();
@@ -804,8 +860,10 @@ export default function OwnerOnboardTenantScreen() {
 
   function handlePhoneChange(value: string) {
     setPhone(value);
+    setPickedName("");
     setLookup(null);
     setTenantName("");
+    dropPrefill();
     setMessage(null);
   }
 
@@ -813,6 +871,7 @@ export default function OwnerOnboardTenantScreen() {
     setMessage(null);
     setLookup(null);
     setTenantName("");
+    dropPrefill();
     if (!phoneValid) {
       setMessage("Enter a valid 10-digit phone number.");
       return;
@@ -821,8 +880,12 @@ export default function OwnerOnboardTenantScreen() {
     try {
       const res = await triggerLookup({ phone: phone.trim(), propertyId: selectedPropertyId ?? undefined }).unwrap();
       setLookup(res);
+      applyPrefill(res.prefill);
       if (res.canOnboard && res.exists && res.fullName) {
         setTenantName(res.fullName);
+      } else if (res.canOnboard && !res.exists && pickedName.trim()) {
+        // A new person: the contact's saved name to start from, editable.
+        setTenantName(pickedName.trim());
       }
     } catch (e) {
       setMessage(errorText(e));
@@ -837,8 +900,15 @@ export default function OwnerOnboardTenantScreen() {
     if (!existingTenant) setDeposit("");
   }
 
+  // A room just picked scrolls the page to the card that opens for it, once it has rendered.
+  const termsCardRef = useRef<View>(null);
+  const [revealTerms, setRevealTerms] = useState(false);
+  const revealTermsDone = useCallback(() => setRevealTerms(false), []);
+
   function selectRoom(room: OwnerRoom) {
     setRoomId(room.id);
+    // Down to the card that opens under the rooms (user, 2026-11-21).
+    setRevealTerms(true);
     setRent(String(Math.round(room.baseRentPaise / 100)));
     const availableFrom = room.availableVacancies <= 0 ? upcomingRoomVacancies.get(room.id) : null;
     if (availableFrom && dateToStr(startDate) < availableFrom) {
@@ -881,6 +951,7 @@ export default function OwnerOnboardTenantScreen() {
     // demanded at Create tenancy when a deed was chosen, two steps too late.
     const cleared = form.validate({
       ...(tenantName.trim() && tenantName.trim().length <= 120 ? {} : { tenantName: "Enter the tenant's full name (up to 120 characters)." }),
+      ...(englishNameError(tenantName) ? { tenantName: englishNameError(tenantName)! } : {}),
       ...(tenantAddress.trim() && tenantAddress.trim().length <= 300 ? {} : { tenantAddress: "Enter the tenant's permanent address (up to 300 characters)." }),
       ...(/^\d{6}$/.test(tenantPincode.trim()) ? {} : { tenantPincode: "Enter a 6-digit PIN code." }),
     });
@@ -910,6 +981,7 @@ export default function OwnerOnboardTenantScreen() {
     const emailIssue = emailProblem(tenantEmail, null);
     const cleared = form.validate({
       ...(tenantName.trim() ? {} : { tenantName: "Enter the guest's full name as it appears on their ID." }),
+      ...(englishNameError(tenantName) ? { tenantName: englishNameError(tenantName)! } : {}),
       // The same rule the account path uses. This was bare-digits-only, so the
       // one field in the app that refused a +91 was the one under a +91 flag.
       ...(/^(\+91)?\d{10}$/.test(phone.trim()) ? {} : { guestPhone: "Enter a 10-digit phone number." }),
@@ -931,6 +1003,7 @@ export default function OwnerOnboardTenantScreen() {
     // alone, because going Back and choosing again is not a decision to discard
     // what you already typed.
     if (billingType !== null && (billingType !== kind || existing !== existingTenant)) {
+      prefilled.current = null;
       setLookup(null);
       setPhone("");
       setTenantName("");
@@ -1077,14 +1150,18 @@ export default function OwnerOnboardTenantScreen() {
       gender: idGender,
       documentType: idDocumentType,
       lastFour: idLastFour,
-      verificationAttempts: orderedVerificationServices.map((service) => verificationOrder[service.key] ?? 0),
+      // A check without a limit on tries has no count to validate (2026-11-28).
+      verificationAttempts: orderedVerificationServices.map((service) =>
+        service.limitedTries ? (verificationOrder[service.key] ?? 0) : MIN_ATTEMPTS,
+      ),
       today: istToday(),
     });
     if (!form.validate(errors)) {
       if (errors.verification) setMessage(errors.verification);
       return true;
     }
-    if (verificationMode === "KYC") {
+    // Nothing to declare on the badge either: the tenant's check stands (2026-11-29).
+    if (verificationMode === "KYC" || verificationMode === "BADGE") {
       return false;
     }
     if (!idStatement.trim()) {
@@ -1136,15 +1213,16 @@ export default function OwnerOnboardTenantScreen() {
     gender: idGender,
     lastFour: idLastFour,
   };
-  const idCheckPayload = verificationMode === "KYC" || verifiedBefore ? null : manualIdCheck;
+  const idCheckPayload = verificationMode === "KYC" || verificationMode === "BADGE" || verifiedBefore ? null : manualIdCheck;
 
-  /** What the owner ordered, priced and charged per attempt the tenant uses. */
+  /** What the owner ordered, priced and charged per attempt the tenant uses. Aadhaar sends no attempts. */
   const verificationPayload =
     verificationMode === "KYC"
-      ? orderedVerificationServices.map((service) => ({
-          attempts: verificationOrder[service.key] ?? 1,
-          serviceCode: service.key,
-        }))
+      ? orderedVerificationServices.map((service) =>
+          service.limitedTries
+            ? { attempts: verificationOrder[service.key] ?? 1, serviceCode: service.key }
+            : { serviceCode: service.key },
+        )
       : null;
 
   /**
@@ -1282,6 +1360,7 @@ export default function OwnerOnboardTenantScreen() {
         idCheckStatementText: idCheckPayload ? idStatement : null,
         verifiedBefore: verifiedBefore || null,
         verifiedBeforeStatementText: verifiedBefore ? beforeStatement : null,
+        useVerifiedTenantBadge: verificationMode === "BADGE",
         movedInOn: dateToStr(movedInOn),
         openingDuesNote: dues.trim() && duesNote.trim() ? duesNote.trim() : null,
         openingDuesPaise: dues.trim() ? Math.round(Number(dues) * 100) : null,
@@ -1348,6 +1427,7 @@ export default function OwnerOnboardTenantScreen() {
         // send, because nobody made one.
         idCheckStatementText: idCheckPayload ? idStatement : null,
         verification: verificationPayload,
+        useVerifiedTenantBadge: verificationMode === "BADGE",
           moveInChecklist: moveInPayload,
           moveOutChecklist: billingType === "DAILY" ? null : moveOutItems,
         device: deviceFingerprint(),
@@ -1463,28 +1543,30 @@ export default function OwnerOnboardTenantScreen() {
           {selectedProperty ? (
             <>
               {/* An icon each, as the verify step's routes have (user, 2026-10-29). */}
+              {/* Coloured drawings, and no green rule left on the one chosen before
+                  coming back here: this is a choice of path, not a setting (user, 2026-11-21). */}
               <SelectRow
-                icon={CalendarDays}
+                art={<MonthlyTenancyArt size={40} />}
                 title="Monthly tenancy"
                 subtitle="Recurring monthly rent with a security deposit and billing cycles"
-                selected={billingType === "MONTHLY" && !existingTenant}
+                selected={false}
                 onPress={() => chooseBilling("MONTHLY")}
               />
               <SelectRow
-                icon={BedDouble}
+                art={<DailyTenancyArt size={40} />}
                 title="Daily tenancy"
                 subtitle={
                   dailyAvailable
                     ? "Short stay billed per night (1–29 nights). No deposit"
                     : "Daily rates are not configured for this property"
                 }
-                selected={billingType === "DAILY"}
+                selected={false}
                 disabled={!dailyAvailable}
                 onPress={() => chooseBilling("DAILY")}
               />
               {/* A confirmed booking arriving: its own screen of today's and missed move-ins (user, 2026-10-27). */}
               <SelectRow
-                icon={BookingConfirmedIcon}
+                art={<FromBookingArt size={40} />}
                 title="From booking"
                 subtitle="Onboard tenants from confirmed bookings for your property"
                 selected={false}
@@ -1492,10 +1574,10 @@ export default function OwnerOnboardTenantScreen() {
               />
               {/* Someone already living here, onto Khatiyan from their next bill (P1.1, 2026-10-28). Last of the four (user, 2026-10-29). */}
               <SelectRow
-                icon={UserCheck}
+                art={<ExistingTenantArt size={40} />}
                 title="Existing tenant"
                 subtitle="Someone already living here, brought onto Khatiyan from their next bill"
-                selected={billingType === "MONTHLY" && existingTenant}
+                selected={false}
                 onPress={() => chooseBilling("MONTHLY", true)}
               />
             </>
@@ -1529,7 +1611,7 @@ export default function OwnerOnboardTenantScreen() {
               form.clearField("guestDob");
             }}
             onChangeName={(value) => {
-              setTenantName(value);
+              setTenantName(keepEnglishNameLetters(value));
               form.clearField("tenantName");
             }}
             onEmail={(value) => {
@@ -1571,7 +1653,13 @@ export default function OwnerOnboardTenantScreen() {
                 else, and a plain box here made the same question look like a
                 different one. It also clamps to ten digits by itself. */
             <Card style={{ borderRadius: 8 }}>
-              <PhoneField label="Tenant phone" onChangeText={handlePhoneChange} value={phone} />
+              <PhoneField
+                label="Tenant phone"
+                onChangeText={handlePhoneChange}
+                // Pick from the phone's contacts, as Blinkit does (user, 2026-11-15).
+                trailing={<ContactPickButton onPicked={(picked, name) => { handlePhoneChange(picked); setPickedName(name); }} />}
+                value={phone}
+              />
               <PrimaryButton label="Look up" onPress={handleLookup} busy={lookupState.isFetching} />
             </Card>
             )}
@@ -1595,7 +1683,7 @@ export default function OwnerOnboardTenantScreen() {
                   form.clearField("tenantAddress");
                 }}
                 onChangeName={(value) => {
-                  setTenantName(value);
+                  setTenantName(keepEnglishNameLetters(value));
                   form.clearField("tenantName");
                 }}
                 onPincode={(value) => {
@@ -1606,6 +1694,7 @@ export default function OwnerOnboardTenantScreen() {
                 pincode={tenantPincode}
                 pincodeError={form.errors.tenantPincode}
                 prefill={lookup.prefill ?? null}
+                verifiedTenant={Boolean(lookup.badgeHolder || lookup.verifiedTenant)}
               />
             ) : null}
           </>
@@ -1614,11 +1703,12 @@ export default function OwnerOnboardTenantScreen() {
 
       {step === "details" ? (
         <>
+          {/* The property as a gradient card, the rooms as tiles, a booking's terms locked (user, 2026-11-21). */}
+          {!propertiesQuery.isLoading && selectedProperty ? <OnboardPropertyHero property={selectedProperty} /> : null}
+          {propertiesQuery.isLoading || !selectedProperty ? (
           <Card>
             {propertiesQuery.isLoading ? (
               <OwnerOnboardingPropertySkeleton />
-            ) : selectedProperty ? (
-              <PropertySummary property={selectedProperty} />
             ) : (
               <EmptyState
                 icon={KeyRound}
@@ -1631,44 +1721,36 @@ export default function OwnerOnboardTenantScreen() {
               />
             )}
           </Card>
+          ) : null}
 
           {selectedProperty && fromBooking ? (
-            <Card>
-              <Text style={[type.eyebrow, { color: colors.kicker }]}>
-                Agreed in the booking
-              </Text>
-              <Field label="Room">
-                <LockedValue value={booking ? `Room ${booking.roomNumber}` : "-"} />
-              </Field>
-              <Field label="Rent / month">
-                <LockedValue value={booking ? rupees(booking.agreedRentPaise ?? booking.currentRentPaise) : "-"} />
-              </Field>
-              <Field label="Deposit">
-                <LockedValue value={booking ? rupees(booking.depositPaise) : "-"} />
-              </Field>
-              <Field label="Start date">
-                <LockedValue value={formatDateLong(startDate)} />
-              </Field>
-              <Text style={[type.description, { color: colors.muted }]}>
-                The stay starts today, the day they move in. The room can only be changed from the booking&apos;s card, when the booked bed is not free.
-              </Text>
-            </Card>
+            <BookingTermsCard
+              capacity={booking?.roomCapacity ?? null}
+              conditioning={booking?.roomConditioning ?? null}
+              depositPaise={booking ? booking.depositPaise : null}
+              floor={booking?.roomFloor ?? null}
+              referenceCode={booking?.referenceCode ?? null}
+              rentPaise={booking ? booking.agreedRentPaise ?? booking.currentRentPaise : null}
+              roomNumber={booking?.roomNumber ?? null}
+              startDate={formatDateLong(startDate)}
+            />
           ) : null}
 
           {selectedProperty && !fromBooking ? (
-            <Card>
-              <Text style={[type.eyebrow, { color: colors.kicker }]}>
-                Room
-              </Text>
+            // On the page itself, no card round it (user, 2026-11-21).
+            <View style={{ gap: spacing.md }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 17 }}>Choose a room</Text>
               {roomsQuery.isLoading || upcomingVacanciesQuery.isLoading ? (
                 <OwnerOnboardingRoomsSkeleton />
               ) : (
-                <RoomPicker
+                <OnboardRoomGrid
+                  formatDate={(iso) => formatDateLong(dateFromStr(iso))}
                   availableFrom={(room) => !isDaily && !existingTenant && room.availableVacancies <= 0
                     ? upcomingRoomVacancies.get(room.id) ?? null
                     : null}
                   onClear={clearRoom}
                   onSelect={selectRoom}
+                  reservedOf={(room) => room.reservedCount + (heldBeds.get(room.id) ?? 0)}
                   priceOf={(room) => {
                     const perNight =
                       room.conditioning === "AC"
@@ -1691,58 +1773,28 @@ export default function OwnerOnboardTenantScreen() {
                   }}
                 />
               )}
-            </Card>
+            </View>
           ) : null}
 
+          <RevealWhen bottom={PINNED_FOOTER_CLEARANCE} onDone={revealTermsDone} target={termsCardRef} when={revealTerms} />
           {roomId && !fromBooking ? (
-            <Card>
+            <View collapsable={false} ref={termsCardRef}>
+            {/* Under a dotted rule on a soft gradient, each term in a field shaped for
+                what it takes: money with its rupee sign, days with a calendar (user, 2026-11-21). */}
+            <TermsPanel>
               {isDaily ? (
-                <Field label="Daily rate">
-                  <View
-                    style={{
-                      backgroundColor: colors.surfaceRaised,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      padding: spacing.md,
-                    }}
-                  >
-                    <Text style={[type.bodyStrong, { color: dailyRatePaise != null ? colors.ink : colors.danger }]}>
-                      {dailyRatePaise != null ? `${rupees(dailyRatePaise)} / night` : "Not configured for this room type"}
-                    </Text>
-                  </View>
-                </Field>
+                <FixedTermField
+                  label="Daily rate"
+                  missing={dailyRatePaise == null}
+                  value={dailyRatePaise != null ? `${rupees(dailyRatePaise)} / night` : "Not configured for this room type"}
+                />
               ) : (
                 <>
-                  <Field error={form.errors.rent} label="Rent / month" required>
-                    <Input invalid={Boolean(form.errors.rent)} value={rent} onChangeText={(value) => { setRent(value); form.clearField("rent"); }} placeholder="From room base rent" keyboardType="number-pad" prefix="₹" />
-                  </Field>
-                  <Field error={form.errors.deposit} label={existingTenant ? "Deposit already held" : "Deposit"} required>
-                    <Input invalid={Boolean(form.errors.deposit)} value={deposit} onChangeText={(value) => { setDeposit(value); form.clearField("deposit"); }} placeholder={existingTenant ? "What you hold for them now" : "From property policy"} keyboardType="number-pad" prefix="₹" />
-                  </Field>
+                  <MoneyTermField error={form.errors.rent} kind="rent" label="Rent" onChangeText={(value) => { setRent(value); form.clearField("rent"); }} placeholder="From room base rent" required suffix="/ month" value={rent} />
+                  <MoneyTermField error={form.errors.deposit} kind="deposit" label={existingTenant ? "Deposit already held" : "Deposit"} onChangeText={(value) => { setDeposit(value); form.clearField("deposit"); }} placeholder={existingTenant ? "What you hold for them now" : "From property policy"} required value={deposit} />
                 </>
               )}
-              <Field label={existingTenant ? "First Khatiyan bill" : "Start date"} required>
-                <AnimatedPressable
-                  onPress={() => setShowPicker(true)}
-                  style={{
-                    alignItems: "center",
-                    backgroundColor: colors.surfaceRaised,
-                    borderColor: colors.border,
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    flexDirection: "row",
-                    gap: spacing.sm,
-                    minHeight: 48,
-                    paddingHorizontal: spacing.md,
-                  }}
-                >
-                  <CalendarDays color={colors.primary} size={18} strokeWidth={2.1} />
-                  <Text style={[type.bodyStrong, { color: colors.ink, flex: 1 }]}>
-                    {formatDateLong(startDate)}
-                  </Text>
-                </AnimatedPressable>
-              </Field>
+              <DateTermField label={existingTenant ? "Next rent date" : "Start date"} onPress={() => setShowPicker(true)} required value={formatDateLong(startDate)} />
 
               {showPicker ? (
                 <CalendarPicker
@@ -1763,27 +1815,7 @@ export default function OwnerOnboardTenantScreen() {
 
               {isDaily ? (
                 <>
-                  <Field label="Checkout date" required>
-                    <AnimatedPressable
-                      onPress={() => setShowEndPicker(true)}
-                      style={{
-                        alignItems: "center",
-                        backgroundColor: colors.surfaceRaised,
-                        borderColor: colors.border,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        flexDirection: "row",
-                        gap: spacing.sm,
-                        minHeight: 48,
-                        paddingHorizontal: spacing.md,
-                      }}
-                    >
-                      <CalendarDays color={colors.primary} size={18} strokeWidth={2.1} />
-                      <Text style={[type.bodyStrong, { color: colors.ink, flex: 1 }]}>
-                        {formatDateLong(plannedEndDate)}
-                      </Text>
-                    </AnimatedPressable>
-                  </Field>
+                  <DateTermField kind="end" label="Checkout date" onPress={() => setShowEndPicker(true)} required value={formatDateLong(plannedEndDate)} />
 
                   {showEndPicker ? (
                     <CalendarPicker
@@ -1801,8 +1833,8 @@ export default function OwnerOnboardTenantScreen() {
                   </Text>
                 </>
               ) : null}
-
-            </Card>
+            </TermsPanel>
+            </View>
           ) : null}
 
           {/* What came before Khatiyan (P1.1, 2026-10-28): when they moved in, and what they owed. */}
@@ -1845,7 +1877,7 @@ export default function OwnerOnboardTenantScreen() {
                   value={movedInOn ? isoOfDate(movedInOn) : null}
                 />
               ) : null}
-              <Field error={form.errors.dues} label="Dues at the switch">
+              <Field error={form.errors.dues} label="Any pending dues">
                 <Input
                   invalid={Boolean(form.errors.dues)}
                   keyboardType="number-pad"
@@ -1868,7 +1900,7 @@ export default function OwnerOnboardTenantScreen() {
               onClose={() => setCarryOverHelp(false)}
               steps={[
                 { title: "Deposit already held", body: "The deposit is what you hold for them now, after anything already taken from it. It is kept as held and never billed again." },
-                { title: "Dues at the switch", body: "Dues become an opening bill when their billing starts." },
+                { title: "Any pending dues", body: "Dues become an opening bill when their billing starts." },
               ]}
               title="Deposit and dues"
             />
@@ -1877,13 +1909,14 @@ export default function OwnerOnboardTenantScreen() {
       ) : null}
 
       {step === "verify" ? (
-        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.2 }}>
-          Tenant verification
-        </Text>
-      ) : null}
-
-      {step === "verify" ? (
-        <Card>
+        // The choices on the page itself, no card round them; a chosen route in its card (user, 2026-11-21).
+        <VerifyFrame bare={verificationMode === null}>
+          {/* The card's own title, small like Choose a room (user, 2026-11-21), over the first
+              choice only: a chosen route has its own title with a way back. */}
+          {verificationMode === null && !verifiedBefore && !(existingTenant && existingRoute === "NOW") ? (
+            // The subheading face over the two methods (user, 2026-11-29).
+            <SectionHeading title="Choose a verification method:" />
+          ) : null}
           {/* A stack, not a long page. The picker is the whole card until a
               route is chosen, and then the route is the whole card with its own
               way back — so there is only ever one thing being answered. */}
@@ -1892,14 +1925,14 @@ export default function OwnerOnboardTenantScreen() {
               {/* An existing tenant may have been verified when they moved in,
                   before Khatiyan (user, 2026-10-28). */}
               <SelectRow
-                icon={BadgeCheck}
+                art={<AlreadyVerifiedArt size={40} />}
                 onPress={() => setExistingRoute("BEFORE")}
                 selected={false}
                 subtitle="You verified their ID when they moved in, and declare it here."
                 title="Already verified"
               />
               <SelectRow
-                icon={ScanFace}
+                art={<VerifyNowArt size={40} />}
                 onPress={() => setExistingRoute("NOW")}
                 selected={false}
                 subtitle="Check their ID yourself, or have them verify through an official check."
@@ -1907,12 +1940,8 @@ export default function OwnerOnboardTenantScreen() {
               />
             </>
           ) : verificationMode === null && verifiedBefore ? (
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-              <HeaderButton icon={ArrowLeft} onPress={goBackStep} subtle />
-              <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 17 }}>
-                Already verified
-              </Text>
-            </View>
+            // Drawn like the Manual and KYC routes (user, 2026-11-21).
+            <VerifyRouteHeader kind="BEFORE" onChange={goBackStep} />
           ) : verificationMode === null ? (
             <>
               {existingTenant ? (
@@ -1923,16 +1952,19 @@ export default function OwnerOnboardTenantScreen() {
                   </Text>
                 </View>
               ) : null}
+              {/* Coloured drawings, as on the kinds of stay (user, 2026-11-21). */}
               <SelectRow
-                icon={ClipboardList}
+                art={<ManualVerificationArt size={40} />}
                 onPress={() => setVerificationMode("MANUAL")}
                 selected={false}
                 subtitle="You check a government photo ID yourself and record what you saw."
                 title="Manual verification"
               />
               <SelectRow
-                icon={ShieldCheck}
-                onPress={() => setVerificationMode("KYC")}
+                art={<KycVerificationArt size={40} />}
+                // A Verified tenant's KYC is their Aadhaar verified card, shown by
+                // default, since Aadhaar is the only check (user, 2026-11-29).
+                onPress={() => setVerificationMode(badgeOnOffer ? "BADGE" : "KYC")}
                 selected={false}
                 subtitle="The tenant proves their own identity through an official check."
                 title="KYC verification"
@@ -1940,17 +1972,23 @@ export default function OwnerOnboardTenantScreen() {
             </>
           ) : (
             <>
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-                {isDaily ? null : <HeaderButton icon={ArrowLeft} onPress={goBackStep} subtle />}
-                <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 17 }}>
-                  {verificationMode === "MANUAL" ? "Manual verification" : "KYC verification"}
-                </Text>
-              </View>
+              <VerifyRouteHeader kind={verificationMode === "MANUAL" ? "MANUAL" : "KYC"} onChange={isDaily ? undefined : goBackStep} />
+
+              {/* Inside KYC verification, the Aadhaar check as in the list, ticked
+                  and fixed: their Aadhaar is already verified (user, 2026-11-29). */}
+              {verificationMode === "BADGE" && badgeOnOffer ? (
+                <View style={{ gap: spacing.md }}>
+                  <Text style={[type.description, { color: colors.muted }]}>
+                    Their Aadhaar is already verified. Nothing more for them to do.
+                  </Text>
+                  <VerificationServicePicker onToggle={() => {}} order={{ AADHAAR: 1 }} />
+                </View>
+              ) : null}
 
               {verificationMode === "MANUAL" ? (
                 <View style={{ gap: spacing.md }}>
             <SingleOptionPicker<IdDocumentType>
-              emptyLabel="Select the ID you checked"
+              emptyLabel="Select checked ID"
               error={form.errors.idDocumentType}
               label="Government photo ID"
               onChange={(picked) => {
@@ -1983,7 +2021,8 @@ export default function OwnerOnboardTenantScreen() {
             <View style={{ gap: 6 }}>
               <GenderPicker
                 disabled={Boolean(accountGender)}
-                label={accountGender ? "Gender (from their Khatiyan account)" : "Gender (as per verified document)"}
+                // Greyed when the account holds it, no "(from their Khatiyan account)" (user, 2026-11-21).
+                label="Gender"
                 onChange={(value) => {
                   // A guest's gender IS the register's, so it is edited in place.
                   if (isDaily) {
@@ -2007,7 +2046,7 @@ export default function OwnerOnboardTenantScreen() {
                   disabled={Boolean(accountDob)}
                   // Where the value came from: an existing account's own, read-only,
                   // or what the owner reads off the document.
-                  label={accountDob ? "Date of birth (from their Khatiyan account)" : "Date of birth (as per verified document)"}
+                  label="Date of birth"
                   onChange={(value) => {
                     // A guest's date of birth IS the register's, so it is edited in place.
                     if (isDaily) {
@@ -2044,13 +2083,23 @@ export default function OwnerOnboardTenantScreen() {
 
             </>
           )}
-        </Card>
+        </VerifyFrame>
+      ) : null}
+
+      {/* Under the KYC card, a card of its own: their Aadhaar verified card
+          from the badge, then the badge (user, 2026-11-29). */}
+      {step === "verify" && verificationMode === "BADGE" && badgeOnOffer ? (
+        <View style={{ gap: spacing.md }}>
+          {/* No blue ring: the ticked check above says it is chosen (user, 2026-11-29). */}
+          <BadgeAadhaarCard badge={badgeOnOffer} />
+          <ViewBadgePill badge={badgeOnOffer} />
+        </View>
       ) : null}
 
       {/* Under the card, not in it: the details are what the owner saw, and
           this is the statement they make about them. */}
       {step === "verify" && verificationMode === "MANUAL" ? (
-        <ClickwrapConsent
+        <DeclarationCard
           checked={idCheckConfirmed}
           onToggle={() => setIdCheckConfirmed((value) => !value)}
           statement={idStatement}
@@ -2060,13 +2109,11 @@ export default function OwnerOnboardTenantScreen() {
       {/* In full, in its own box under the card: the declaration is all this
           route asks, so the screen has room for it (user, 2026-10-28). */}
       {step === "verify" && verificationMode === null && verifiedBefore ? (
-        <ClickwrapConsent
-          boxed
+        <DeclarationCard
           checked={verifiedBeforeConfirmed}
-          expanded
-          expandedHeight={380}
           onToggle={() => setVerifiedBeforeConfirmed((value) => !value)}
           statement={beforeStatement}
+          subtitle="What you confirm about checking their ID before Khatiyan"
         />
       ) : null}
 
@@ -2086,12 +2133,13 @@ export default function OwnerOnboardTenantScreen() {
 
       {step === "handover" ? (
         <>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-            <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.2 }}>
-              Move in & move out
-            </Text>
-            <IconButton accessibilityLabel="How the move-in checklist works" icon={CircleHelp} onPress={() => setMoveInHelp(true)} />
-          </View>
+          {/* Redrawn (user, 2026-11-21): a progress card, the keys as a stepper, each item its
+              own card, and the move-out list at the foot. */}
+          <HandoverHero
+            onHelp={() => setMoveInHelp(true)}
+            ready={(moveInItems ?? []).filter((item) => item.condition !== null && item.photoUrls.length > 0).length}
+            total={(moveInItems ?? []).length}
+          />
           {moveInHelp ? (
             <HowItWorksSheet
               eyebrow="Move-in checklist"
@@ -2107,43 +2155,6 @@ export default function OwnerOnboardTenantScreen() {
             />
           ) : null}
 
-          {/* What must be done before the deposit is settled, this stay's own list (user, 2026-10-29). */}
-          <CollapsibleSection
-            accentTail="checklist"
-            defaultOpen
-            divided
-            summary={`${moveOutItems.length} item${moveOutItems.length === 1 ? "" : "s"} before the deposit is settled`}
-            title="Move-out"
-            trailing={
-              <AnimatedPressable
-                accessibilityLabel="Add to the move-out checklist"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => { setNewMoveOutItem(""); setAddingMoveOut(true); }}
-                style={{ alignItems: "center", borderColor: colors.primary, borderRadius: radii.card, borderWidth: 1, flexDirection: "row", gap: 4, paddingHorizontal: spacing.sm, paddingVertical: 4 }}
-              >
-                <Plus color={colors.primary} size={14} strokeWidth={2.4} />
-                <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 13 }}>Add</Text>
-              </AnimatedPressable>
-            }
-          >
-            {moveOutItems.length === 0 ? (
-              <Text style={[type.caption, { color: colors.muted }]}>Nothing to check at move-out. Use Add for anything.</Text>
-            ) : null}
-            {moveOutItems.map((entry) => (
-              <ItemCard key={entry} style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, padding: spacing.md }}>
-                <Text style={[type.body, { color: colors.ink, flex: 1 }]}>{entry}</Text>
-                <AnimatedPressable
-                  accessibilityLabel={`Remove ${entry}`}
-                  accessibilityRole="button"
-                  hitSlop={10}
-                  onPress={() => setMoveOutItems((items) => items.filter((kept) => kept !== entry))}
-                >
-                  <Trash2 color={colors.danger} size={16} strokeWidth={2.2} />
-                </AnimatedPressable>
-              </ItemCard>
-            ))}
-          </CollapsibleSection>
           {addingMoveOut ? (
             <SheetShell size="short" onClose={() => setAddingMoveOut(false)} title="Add to the move-out checklist">
               <View style={{ gap: spacing.md }}>
@@ -2169,23 +2180,8 @@ export default function OwnerOnboardTenantScreen() {
             </SheetShell>
           ) : null}
 
-          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>
-            Move-in<Text style={{ color: colors.accent }}> checklist</Text>
-          </Text>
-          {/* Keys first, above the list (user, 2026-10-29). */}
-          <Card>
-            {/* Less than 1, or emptied, is said under the field (user, 2026-10-29). */}
-            <Field error={Number(keysHandedOver) >= 1 ? undefined : "Provide at least 1 key."} label="Keys handed over" required>
-              <Input
-                invalid={Number(keysHandedOver) < 1}
-                keyboardType="number-pad"
-                maxLength={2}
-                onChangeText={(value) => setKeysHandedOver(value.replace(/[^0-9]/g, ""))}
-                placeholder="Provide at least 1 key"
-                value={keysHandedOver}
-              />
-            </Field>
-          </Card>
+          {/* Keys first, above the list (user, 2026-10-29), counted on a stepper that never goes under 1. */}
+          <KeysHandedOverField onChange={setKeysHandedOver} value={keysHandedOver} />
 
           {/* Amenities (the room's own, fixed), the bathroom, then the room's things. Each
               collapses to a summary, and all but Amenities add from the header (user, 2026-10-29). */}
@@ -2200,22 +2196,18 @@ export default function OwnerOnboardTenantScreen() {
             if (section === "COMMON") {
               const shared = (exitPoliciesQuery.data?.damageCharges ?? []).filter((charge) => charge.category === "COMMON_TOILET");
               return (
-                <CollapsibleSection
-                  accentTail={tail}
-                  defaultOpen
-                  divided
-                  key={section}
-                  summary={`${shared.length} item${shared.length === 1 ? "" : "s"}, not on the checklist`}
-                  title={title}
-                >
-                  {shared.map((charge) => (
-                    <ItemCard key={charge.name} style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, padding: spacing.md }}>
-                      <ItemIcon color={colors.inkSoft} name={charge.name} size={20} />
-                      <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 16 }}>{charge.name}</Text>
-                    </ItemCard>
-                  ))}
-                  <NoticeBar message="It is shared by everyone here, so it is not part of a tenant's move-in checklist." title="Not on the checklist" tone="info" />
-                </CollapsibleSection>
+                <View key={section} style={{ gap: spacing.sm }}>
+                  <ChecklistSectionHead kind="common" summary={`${shared.length} item${shared.length === 1 ? "" : "s"}, not on the checklist`} tail={tail} title={title} />
+                  <Card>
+                    {shared.map((charge) => (
+                      <View key={charge.name} style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+                        <ItemIcon color={colors.inkSoft} name={charge.name} size={20} />
+                        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 14.5 }}>{charge.name}</Text>
+                      </View>
+                    ))}
+                    <NoticeBar message="It is shared by everyone here, so it is not part of a tenant's move-in checklist." title="Not on the checklist" tone="info" />
+                  </Card>
+                </View>
               );
             }
             const entries = (moveInItems ?? [])
@@ -2224,67 +2216,44 @@ export default function OwnerOnboardTenantScreen() {
             if (entries.length === 0 && section === "AMENITY") return null;
             const needPhotos = entries.filter(({ item }) => item.photoUrls.length === 0).length;
             const notWorking = entries.filter(({ item }) => item.condition === "DAMAGED" || item.condition === "BROKEN").length;
-            const summary = [
+            const summary = entries.length === 0 ? "No items yet" : [
               `${entries.length} item${entries.length === 1 ? "" : "s"}`,
               notWorking > 0 ? `${notWorking} damaged or broken` : null,
               needPhotos > 0 ? `${needPhotos} need${needPhotos === 1 ? "s" : ""} a photo` : "all photographed",
             ].filter(Boolean).join(", ");
             return (
-              <CollapsibleSection
-                accentTail={tail}
-                defaultOpen
-                divided
-                key={section}
-                summary={summary}
-                title={title}
-                trailing={section === "AMENITY" ? null : (
-                  <AnimatedPressable
-                    accessibilityLabel={`Add an item to ${title} ${tail}`}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => { setNewItemName(""); setAddingTo(section); }}
-                    style={{ alignItems: "center", borderColor: colors.primary, borderRadius: radii.card, borderWidth: 1, flexDirection: "row", gap: 4, paddingHorizontal: spacing.sm, paddingVertical: 4 }}
-                  >
-                    <Plus color={colors.primary} size={14} strokeWidth={2.4} />
-                    <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 13 }}>Add</Text>
-                  </AnimatedPressable>
-                )}
-              >
+              <View key={section} style={{ gap: spacing.sm }}>
+                <ChecklistSectionHead
+                  kind={section === "BATHROOM" ? "washroom" : section === "AMENITY" ? "amenity" : "room"}
+                  onAdd={section === "AMENITY" ? undefined : () => { setNewItemName(""); setAddingTo(section); }}
+                  summary={summary}
+                  tail={tail}
+                  title={title}
+                />
                 {entries.length === 0 ? (
-                  <Text style={[type.caption, { color: colors.muted }]}>Nothing here yet. Use Add for anything in it.</Text>
+                  <ChecklistSectionEmpty
+                    kind={section === "BATHROOM" ? "washroom" : section === "AMENITY" ? "amenity" : "room"}
+                    onAdd={section === "AMENITY" ? undefined : () => { setNewItemName(""); setAddingTo(section); }}
+                    place={section === "BATHROOM" ? "washroom" : "room"}
+                  />
                 ) : null}
-                {entries.map(({ index, item }, position) => {
+                {entries.map(({ index, item }) => {
                   const update = (change: Partial<MoveInItem>) =>
                     setMoveInItems((items) => (items ?? []).map((entry, at) => (at === index ? { ...entry, ...change } : entry)));
+                  const missing = item.condition === null && item.photoUrls.length === 0
+                    ? "Condition and a photo"
+                    : item.condition === null ? "Set the condition" : item.photoUrls.length === 0 ? "Needs a photo" : null;
                   return (
-                    // No box of its own: a thick band between items, the card's full width (user, 2026-11-07).
-                    <View
+                    // Each item its own card, with where it stands (user, 2026-11-21).
+                    <ChecklistItemCard
+                      custom={item.custom}
+                      icon={<ItemIcon color={colors.inkSoft} name={item.name} size={20} />}
                       key={`${item.name}-${index}`}
-                      style={{
-                        borderTopColor: colors.surfaceSunken,
-                        borderTopWidth: position === 0 ? 0 : 6,
-                        gap: spacing.md,
-                        marginHorizontal: -spacing.lg,
-                        paddingHorizontal: spacing.lg,
-                        paddingTop: position === 0 ? 0 : spacing.lg,
-                      }}
+                      missing={missing}
+                      name={item.name}
+                      // The room's own amenities stay. Everything else can go, after a confirm.
+                      onRemove={item.fixed ? undefined : () => setRemovingItem(index)}
                     >
-                      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-                        <ItemIcon color={colors.inkSoft} name={item.name} size={20} />
-                        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 16 }}>{item.name}</Text>
-                        {item.custom ? <Text style={[type.caption, { color: colors.kicker }]}>Added</Text> : null}
-                        {/* The room's own amenities stay. Everything else can go, after a confirm. */}
-                        {item.fixed ? null : (
-                          <AnimatedPressable
-                            accessibilityLabel={`Remove ${item.name}`}
-                            accessibilityRole="button"
-                            hitSlop={10}
-                            onPress={() => setRemovingItem(index)}
-                          >
-                            <Trash2 color={colors.danger} size={16} strokeWidth={2.2} />
-                          </AnimatedPressable>
-                        )}
-                      </View>
                       {/* An open damage record on it: a nudge, not a rule (user, 2026-11-07). */}
                       {openDamageCode(item.name) ? (
                         <NoticeBar
@@ -2294,12 +2263,13 @@ export default function OwnerOnboardTenantScreen() {
                           tone="warning"
                         />
                       ) : null}
-                      <ItemConditionDropdown onChange={(condition) => update({ condition })} value={item.condition} />
+                      <ConditionChoices onChange={(condition) => update({ condition })} value={item.condition} />
                       {/* A note for any condition, Working included (user, 2026-11-07). */}
                       <Field label="Note">
                         <Input
                           maxLength={200}
                           multiline
+                          short
                           onChangeText={(value) => update({ note: value })}
                           placeholder={item.condition === "DAMAGED" || item.condition === "BROKEN" ? "Grille bent, cools slowly" : "Anything worth noting"}
                           value={item.note}
@@ -2324,7 +2294,8 @@ export default function OwnerOnboardTenantScreen() {
                                 accessibilityLabel={`Open photo ${photo + 1} of ${item.name}`}
                                 accessibilityRole="imagebutton"
                                 onPress={() => setMoveInLightbox({ images: item.photoUrls, index: photo })}
-                                style={{ borderRadius: radii.card, height: 72, overflow: "hidden", width: 72 }}
+                                // An edge round each photo (user, 2026-11-21).
+                                style={{ borderColor: colors.borderStrong, borderRadius: radii.card, borderWidth: 1.5, height: 72, overflow: "hidden", width: 72 }}
                               >
                                 <Image resizeMode="cover" source={{ uri: url }} style={{ height: "100%", width: "100%" }} />
                               </AnimatedPressable>
@@ -2332,7 +2303,7 @@ export default function OwnerOnboardTenantScreen() {
                                 // Carried from the room: it stays (user, 2026-10-29).
                                 <View
                                   accessibilityLabel={`Photo ${photo + 1} of ${item.name}, carried from the room`}
-                                  style={{ alignItems: "center", backgroundColor: colors.surface, borderRadius: 11, height: 22, justifyContent: "center", position: "absolute", right: -6, top: -6, width: 22 }}
+                                  style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.borderStrong, borderRadius: 11, borderWidth: 1.5, height: 22, justifyContent: "center", position: "absolute", right: -6, top: -6, width: 22 }}
                                 >
                                   <Lock color={colors.muted} size={12} strokeWidth={2.4} />
                                 </View>
@@ -2342,7 +2313,7 @@ export default function OwnerOnboardTenantScreen() {
                                   accessibilityRole="button"
                                   hitSlop={8}
                                   onPress={() => update({ photoUrls: item.photoUrls.filter((kept) => kept !== url) })}
-                                  style={{ alignItems: "center", backgroundColor: colors.surface, borderRadius: 11, height: 22, justifyContent: "center", position: "absolute", right: -6, top: -6, width: 22 }}
+                                  style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.borderStrong, borderRadius: 11, borderWidth: 1.5, height: 22, justifyContent: "center", position: "absolute", right: -6, top: -6, width: 22 }}
                                 >
                                   <X color={colors.ink} size={13} strokeWidth={2.6} />
                                 </AnimatedPressable>
@@ -2356,12 +2327,20 @@ export default function OwnerOnboardTenantScreen() {
                           <Text style={[type.caption, { color: colors.kicker }]}>At least one photo is needed.</Text>
                         </View>
                       )}
-                    </View>
+                    </ChecklistItemCard>
                   );
                 })}
-              </CollapsibleSection>
+              </View>
             );
           })}
+
+          {/* What must be done before the deposit is settled, this stay's own list (user, 2026-10-29),
+              at the foot as its own card (user, 2026-11-21). */}
+          <MoveOutChecklistCard
+            items={moveOutItems}
+            onAdd={() => { setNewMoveOutItem(""); setAddingMoveOut(true); }}
+            onRemove={(entry) => setMoveOutItems((items) => items.filter((kept) => kept !== entry))}
+          />
 
           {/* Adding an item, in a bottom sheet over the step (user, 2026-10-29). */}
           {addingTo ? (
@@ -2423,26 +2402,31 @@ export default function OwnerOnboardTenantScreen() {
           {/* The page's own title, not an 11px eyebrow. The sections below are
               eyebrows now, and a heading set in the same style as the things it
               contains gives a reader nothing to climb. */}
-          <View style={{ gap: 4 }}>
-            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.35 }}>
-              Review before creating
-            </Text>
-            <Text style={[type.body, { color: colors.muted, fontSize: 14, lineHeight: 20 }]}>
-              {isDaily
-                ? "This is the register entry for the stay."
-                : "These are the terms the tenancy is created with."}
-            </Text>
-          </View>
+          {/* Redrawn (user, 2026-11-21): the head on the gradient, each group its own card. */}
+          <ReviewHero
+            chips={[
+              isDaily ? "Daily" : existingTenant ? "Existing tenant" : "Monthly",
+              selectedRoom ? `Room ${selectedRoom.roomNumber}` : booking ? `Room ${booking.roomNumber}` : null,
+              isDaily
+                ? `${nights} ${nights === 1 ? "night" : "nights"}`
+                : rent ? `${rupees(Math.round(Number(rent) * 100))} / month` : null,
+            ].filter((chip): chip is string => Boolean(chip))}
+            subtitle={isDaily ? "This is the register entry for the stay." : "These are the terms the tenancy is created with."}
+          />
 
-          <Card style={{ gap: spacing.lg, padding: spacing.md }}>
+          <View style={{ gap: spacing.md }}>
           {/* Grouped, not one long list of twelve rows. Who, where, what it
               costs, and how they were checked are four different questions, and
               an owner scanning for the rent should not have to read past the
               guest's email to find it. */}
           <ReviewGroup
             rows={[
-              { label: "Name", value: tenantName.trim() || lookup?.fullName || phone.trim() },
-              { label: "Phone", value: phone.trim(), mono: true },
+              {
+                label: "Name",
+                value: tenantName.trim() || lookup?.fullName || phone.trim(),
+                verified: !isDaily && Boolean(lookup?.badgeHolder || lookup?.verifiedTenant),
+              },
+              { label: "Phone", value: formatIndianPhone(phone.trim()), mono: true },
               ...(isDaily
                 ? [
                     { label: "Date of birth", value: tenantDob ? formatDateLong(dateFromStr(tenantDob)) : "-" },
@@ -2451,7 +2435,8 @@ export default function OwnerOnboardTenantScreen() {
                   ]
                 : []),
             ]}
-            materialIcon="account"
+            art={lookup?.exists ? <ActiveTenancyArt size={36} /> : <CreateTenancyArt size={36} />}
+            card
             title={isDaily ? "Guest" : "Tenant"}
           />
 
@@ -2470,7 +2455,8 @@ export default function OwnerOnboardTenantScreen() {
                   ]
                 : []),
             ]}
-            materialIcon="home"
+            art={isDaily ? <DailyTenancyArt size={36} /> : existingTenant ? <ExistingTenantArt size={36} /> : <MonthlyTenancyArt size={36} />}
+            card
             title="Stay"
           />
 
@@ -2490,11 +2476,12 @@ export default function OwnerOnboardTenantScreen() {
                     { label: "Rent / month", mono: true, strong: true, value: rupees(Math.round(Number(rent) * 100)) },
                     { label: existingTenant ? "Deposit already held" : "Deposit", value: rupees(Math.round(Number(deposit || "0") * 100)), mono: true },
                     ...(existingTenant && dues.trim()
-                      ? [{ label: "Dues at the switch", value: rupees(Math.round(Number(dues) * 100)), mono: true }]
+                      ? [{ label: "Any pending dues", value: rupees(Math.round(Number(dues) * 100)), mono: true }]
                       : []),
                   ]
             }
-            materialIcon="currency-inr"
+            art={<IncomeArt size={36} />}
+            card
             title="Money"
           />
 
@@ -2509,14 +2496,7 @@ export default function OwnerOnboardTenantScreen() {
               title="Their agreement"
               tone="info"
             />
-          ) : !isDaily ? (
-            <NoticeBar
-              icon={Clock3}
-              message="The tenancy and its billing start only when the tenant accepts the agreement in their app."
-              title="Stays pending until accepted"
-              tone="warning"
-            />
-          ) : null}
+          ) : null /* No "Stays pending until accepted" card here (user, 2026-11-21). */}
 
           {/* The identity check happened on its own step, so this states what
               was asked for rather than asking again. "Change" goes back to that
@@ -2526,11 +2506,19 @@ export default function OwnerOnboardTenantScreen() {
             footer={
               verifiedBefore
                 ? "You declared their identity was verified when they moved in."
-                : verificationMode === "KYC" ? undefined : "You confirmed you saw this document yourself."
+                : verificationMode === "BADGE"
+                  ? "Their Aadhaar was verified for their Verified tenant badge."
+                  : verificationMode === "KYC" ? undefined : "You confirmed you saw this document yourself."
             }
             rows={
               verifiedBefore
                 ? [{ label: "Route", value: "Already verified" }]
+                : verificationMode === "BADGE" && badgeOnOffer
+                ? [
+                    { label: "Route", value: "KYC, Aadhaar verified" },
+                    { label: "Aadhaar", value: `Ending ${badgeOnOffer.aadhaarLastFour ?? "----"}` },
+                    { label: "Verified on", value: formatDateLong(new Date(badgeOnOffer.verifiedAt)) },
+                  ]
                 : verificationMode === "KYC"
                 ? [
                     { label: "Route", value: "Tenant verifies" },
@@ -2538,9 +2526,10 @@ export default function OwnerOnboardTenantScreen() {
                     // and the money stays in the money column with every other
                     // figure on the page.
                     ...orderedVerificationServices.map((service) => {
-                      const attempts = verificationOrder[service.key] ?? 1;
+                      // Aadhaar has no count: no limit on tries (2026-11-28).
+                      const attempts = service.limitedTries ? (verificationOrder[service.key] ?? 1) : 1;
                       return {
-                        label: `${service.shortLabel} ×${attempts}`,
+                        label: service.limitedTries ? `${service.shortLabel} ×${attempts}` : service.shortLabel,
                         value: formatMoneyPaise(service.pricePaise * attempts),
                         mono: true,
                       };
@@ -2562,6 +2551,8 @@ export default function OwnerOnboardTenantScreen() {
                         ]),
                   ]
             }
+            art={verifiedBefore ? <AlreadyVerifiedArt size={36} /> : verificationMode === "BADGE" ? <IdentityCardArt size={36} status="verified" /> : verificationMode === "KYC" ? <KycVerificationArt size={36} /> : <ManualVerificationArt size={36} />}
+            card
             title="Verification"
           />
 
@@ -2570,26 +2561,49 @@ export default function OwnerOnboardTenantScreen() {
               action={{ label: "Change", onPress: () => setStep("handover") }}
               rows={moveInPayload
                 ? [
-                    { label: "Items", value: `${moveInPayload.items.length}, ${moveInPayload.items.filter((item) => item.condition !== "WORKING").length} damaged or broken` },
+                    // The total, then how it splits (user, 2026-11-21).
+                    { label: "Total items", strong: true, value: String(moveInPayload.items.length) },
+                    { label: "Working items", value: String(moveInPayload.items.filter((item) => item.condition === "WORKING").length) },
+                    { label: "Damaged / broken items", value: String(moveInPayload.items.filter((item) => item.condition !== "WORKING").length) },
                     { label: "Photos", value: String(moveInPayload.items.reduce((total, item) => total + item.photoUrls.length, 0)) },
                     ...(moveInPayload.keysHandedOver != null ? [{ label: "Keys handed over", value: String(moveInPayload.keysHandedOver) }] : []),
                   ]
                 : [{ label: "Checklist", value: "Not complete" }]}
+              art={<RoomItemsArt size={36} />}
+              card
               title="Move-in checklist"
             />
           )}
           {isDaily ? null : (
             <ReviewGroup
               action={{ label: "Change", onPress: () => setStep("handover") }}
-              rows={[{ label: "Items", value: moveOutItems.length ? moveOutItems.join(", ") : "None" }]}
+              // The count first, then the items as a numbered list (user, 2026-11-21).
+              rows={[{ label: "Items to verify", value: moveOutItems.length ? String(moveOutItems.length) : "None" }]}
+              art={<MoveOutChecklistArt size={36} />}
+              card
               title="Move-out checklist"
-            />
+            >
+              {moveOutItems.length > 0 ? (
+                <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, marginTop: spacing.xs, overflow: "hidden" }}>
+                  {moveOutItems.map((entry, at) => (
+                    <View
+                      key={entry}
+                      style={{ alignItems: "center", borderTopColor: colors.border, borderTopWidth: at === 0 ? 0 : 1, flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 10 }}
+                    >
+                      <Text style={{ color: colors.kicker, fontFamily: fonts.sansBold, fontSize: 13, minWidth: 18 }}>{at + 1}.</Text>
+                      <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansMedium, fontSize: 14 }}>{entry}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </ReviewGroup>
           )}
 
           {/* What the money does, said where the money is. The same notice
               shape as the one below it, in blue: this explains a mechanism,
               where that one warns about a state the tenancy sits in. */}
-          {verificationMode === "KYC" && orderedVerificationServices.length > 0 ? (
+          {/* Only when something costs: Aadhaar is free and never touches the wallet (2026-11-28). */}
+          {verificationMode === "KYC" && verificationMaxPaise > 0 ? (
             <NoticeBar
               icon={Wallet}
               message={`Nothing is set aside now. Each attempt is charged to your Service balance only when the tenant uses it, so ${formatMoneyPaise(verificationMaxPaise)} is the most this can come to and attempts they never use cost nothing.`}
@@ -2598,7 +2612,7 @@ export default function OwnerOnboardTenantScreen() {
             />
           ) : null}
 
-          </Card>
+          </View>
         </>
       ) : null}
 
@@ -2614,18 +2628,26 @@ export default function OwnerOnboardTenantScreen() {
 
       {step === "agreement" && !agreementGateBlocked ? (
         <>
-          <View style={{ gap: spacing.sm }}>
-            {/* The screen's subject, set as one. This step is where the legal
-                document is settled, and an 11px upper-case eyebrow gave it the
-                same weight as the word "Room" two screens earlier. */}
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-              <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.2 }}>
-                Tenancy agreement
-              </Text>
-              {/* The points sit behind the question mark, in How it works (user, 2026-10-28). */}
-              <IconButton accessibilityLabel="How the agreement works" icon={CircleHelp} onPress={() => setAgreementHelp(true)} />
-            </View>
-          </View>
+          {/* Redrawn (user, 2026-11-21): the head on the gradient, the points behind its ⓘ. */}
+          <StepHero
+            // Preview in the card, not the footer (user, 2026-11-21).
+            action={paperChosen ? undefined : {
+              disabled: onboardWithAgreementState.isLoading || !previewQuery.currentData
+                || previewQuery.isFetching || previewQuery.isError || (existingTenant && !agreementKind),
+              label: "Preview agreement",
+              onPress: () => {
+                if (!previewQuery.currentData || previewQuery.isFetching) return;
+                dispatch(showAgreementPreview(previewQuery.currentData));
+                router.push("/owner-agreement-preview");
+              },
+            }}
+            icon={<FileCheck color="#FFFFFF" size={23} strokeWidth={2.2} />}
+            onHelp={() => setAgreementHelp(true)}
+            subtitle={paperChosen
+              ? "Keep their paper agreement on file, and set what is left of its term."
+              : "The exact terms this tenant accepts in their app."}
+            title="Tenancy agreement"
+          />
           {agreementHelp ? (
             <HowItWorksSheet
               eyebrow="Tenancy agreement"
@@ -2647,8 +2669,9 @@ export default function OwnerOnboardTenantScreen() {
 
           {/* How an existing tenant's agreement carries over (P1.1, 2026-10-28). */}
           {existingTenant ? (
-            <Card>
+            <View style={{ gap: spacing.md }}>
               <SelectRow
+                art={<UploadAgreementArt size={40} />}
                 chevron={false}
                 title="Upload existing agreement"
                 subtitle="Add photos or a PDF of it. Nothing to sign, the stay starts now"
@@ -2656,18 +2679,19 @@ export default function OwnerOnboardTenantScreen() {
                 onPress={() => setAgreementKind("PAPER")}
               />
               <SelectRow
+                art={<SignInAppArt size={40} />}
                 chevron={false}
                 title="Create new agreement"
                 subtitle="They sign it in their app. The stay starts when they do"
                 selected={agreementKind === "IN_APP"}
                 onPress={() => setAgreementKind("IN_APP")}
               />
-            </Card>
+            </View>
           ) : null}
 
           {/* Photos or a PDF, in a box headed like the term below it (user, 2026-10-28). */}
           {paperChosen ? (
-            <CollapsibleSection accentTail="document" collapsible={false} title="Agreement">
+            <CollapsibleSection accentTail="document" art={<UploadAgreementArt size={36} />} collapsible={false} title="Agreement">
               <MultiImageField
                 documentTarget="AGREEMENT_DOCUMENT"
                 label="Photos or PDF"
@@ -2687,10 +2711,10 @@ export default function OwnerOnboardTenantScreen() {
           ) : null}
 
           {showTerm ? (
-          <CollapsibleSection collapsible={false} contentGap={spacing.md} title={paperChosen ? "Remaining" : "Agreement"} accentTail={paperChosen ? "term" : "duration"}>
+          <CollapsibleSection art={<AgreementTermArt size={36} />} collapsible={false} contentGap={spacing.md} title={paperChosen ? "Remaining" : "Agreement"} accentTail={paperChosen ? "term" : "duration"}>
             {fromBooking ? (
               <>
-                <LockedValue value={fixedTerm ? `Fixed term, ${termMonths} months` : "Indefinite"} />
+                <LockedValue greyed value={fixedTerm ? `Fixed term, ${termMonths} months` : "Indefinite"} />
                 {/* With an info mark, as a note about the lock above (user, 2026-10-28). */}
                 <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
                   <Info color={colors.muted} size={14} strokeWidth={2.2} style={{ marginTop: 2 }} />
@@ -2720,16 +2744,28 @@ export default function OwnerOnboardTenantScreen() {
                 { label: "Fixed term", value: "FIXED" },
               ]}
               value={fixedTerm ? "FIXED" : "INDEFINITE"}
+              // The same control as the Tenancy agreement screen (user, 2026-11-29).
+              variant="track"
             />
 
             {fixedTerm ? (
               <>
-                <AgreementMonthDropdown label="Months" onChange={setTermMonths} value={termMonths ?? 11} />
+                {/* A bottom-up picker, not a dropdown (user, 2026-11-21). */}
+                <SingleOptionPicker<string>
+                  label="Months"
+                  onChange={(picked) => setTermMonths(Number(picked))}
+                  options={Array.from({ length: 11 }, (_, at) => ({ label: `${at + 1} ${at === 0 ? "month" : "months"}`, value: String(at + 1) }))}
+                  // Half the screen, its list scrolling (user, 2026-11-21).
+                  sheetSize="half"
+                  showIcon={false}
+                  title="Agreement months"
+                  value={String(termMonths ?? 11)}
+                />
                 {/* On the notice board's ground, as the agreement step's points were (user, 2026-10-29). */}
                 <View
                   style={{
                     alignItems: "flex-start",
-                    backgroundColor: colors.primarySoft,
+                    backgroundColor: colors.surfaceSunken,
                     borderCurve: "continuous",
                     borderRadius: radii.card,
                     flexDirection: "row",
@@ -2737,7 +2773,7 @@ export default function OwnerOnboardTenantScreen() {
                     padding: spacing.md,
                   }}
                 >
-                  <Info color={colors.primary} size={15} strokeWidth={2.2} style={{ marginTop: 2 }} />
+                  <Info color={colors.kicker} size={15} strokeWidth={2.2} style={{ marginTop: 2 }} />
                   <Text style={[type.caption, { color: colors.inkSoft, flex: 1, fontSize: 12.5, lineHeight: 18 }]}>
                     {paperChosen
                       ? "Choose between 1 and 11 months as what is left of their agreement. A fixed term ends the tenancy on its last day."
@@ -2757,7 +2793,7 @@ export default function OwnerOnboardTenantScreen() {
           ) : null}
 
           {template && !clausesReadOnly && showDeed ? (
-            <CollapsibleSection summary={clauseCountLabel} title="Agreement" accentTail="clauses">
+            <CollapsibleSection art={<AgreementArt size={36} />} summary={clauseCountLabel} title="Agreement" accentTail="clauses">
               <AgreementTemplateEditor
                 clauses={mainClauses}
                 miscOptions={miscQuery.data ?? []}
@@ -2790,121 +2826,106 @@ export default function OwnerOnboardTenantScreen() {
       ) : null}
 
       {step === "done" && result ? (
-        <>
-          <View style={{ gap: 4 }}>
-            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 22, letterSpacing: -0.35 }}>
-              {bookedForFuture ? "Future tenancy booked" : "Tenancy created"}
-            </Text>
-            <Text style={[type.body, { color: colors.muted, fontSize: 14, lineHeight: 20 }]}>
-              {result.tenancy.guestStay
-                ? "This is the register entry for the completed onboarding."
-                : "These are the terms the tenancy was created with."}
-            </Text>
-          </View>
-
-          <Card style={{ gap: spacing.lg, padding: spacing.md }}>
-            <NoticeBar
-              icon={Check}
-              message={
-                bookedForFuture
-                  ? "The monthly tenancy is booked for its future start date. The agreement is sent now."
-                  : result.tenantAccountCreated
-                  ? "The tenant account and tenancy were created successfully."
-                  : "The tenancy was created successfully."
-              }
-              title={bookedForFuture ? "Booking created" : "Onboarding complete"}
-              tone="success"
-            />
-
-            {result.tenancy.status === "PENDING_ACCEPTANCE" ? (
-              <NoticeBar
-                icon={Clock3}
-                message={bookedForFuture
-                  ? "The agreement is available to sign now and expires after 3 days if not accepted. The stay and billing start on the selected date, once the bed is free. If the stay in it hasn't been ended by then, it starts the day you end it."
-                  : "The bed is reserved. The tenancy and billing start once the tenant accepts the agreement in their app. Pending tenancies auto-cancel after 3 days."}
-                title="Awaiting acceptance"
-                tone="warning"
-              />
-            ) : null}
-
-            <ReviewGroup
-              materialIcon="file-document-check"
-              rows={[
-                { label: "Reference", value: result.tenancy.referenceCode, mono: true },
-                { label: "Type", value: result.tenancy.billingType === "DAILY" ? "Daily" : "Monthly" },
-              ]}
-              title="Tenancy"
-            />
-
-            <ReviewGroup
-              materialIcon="account"
-              rows={[
-                { label: "Name", value: tenantName.trim() || lookup?.fullName || phone.trim() },
-                { label: "Phone", value: phone.trim(), mono: true },
-              ]}
-              title={result.tenancy.guestStay ? "Guest" : "Tenant"}
-            />
-
-            <ReviewGroup
-              materialIcon="home"
-              rows={[
-                { label: "Property", value: selectedProperty?.name ?? "-" },
-                { label: "Room", value: selectedRoom ? `Room ${selectedRoom.roomNumber}` : booking ? `Room ${booking.roomNumber}` : "-" },
-                ...(result.tenancy.movedInOn
-                  ? [{ label: "Moved in on", value: formatDateLong(dateFromStr(result.tenancy.movedInOn)) }]
+        (() => {
+          // Redrawn (user, 2026-11-21): a stamp on the gradient, what happens next as
+          // a timeline, and the terms as the review's own cards.
+          const made = result.tenancy;
+          const daily = made.billingType === "DAILY";
+          const guestName = tenantName.trim() || lookup?.fullName || phone.trim();
+          const roomLabel = selectedRoom ? `Room ${selectedRoom.roomNumber}` : booking ? `Room ${booking.roomNumber}` : null;
+          const startLabel = formatDateLong(new Date(made.startDate));
+          const steps: NextStep[] = made.guestStay
+            ? [
+                { state: "done", title: "Stay registered", note: "No account is made and the guest is sent nothing." },
+                { state: "now", title: "Raise their bill", note: "Mark it paid here when they pay." },
+                ...(made.plannedEndDate
+                  ? [{ state: "later" as const, title: "Check them out", note: `On ${formatDateLong(new Date(made.plannedEndDate))}` }]
                   : []),
-                {
-                  label: result.tenancy.transitioned ? "First Khatiyan bill" : "Start date",
-                  value: formatDateLong(new Date(result.tenancy.startDate)),
-                },
-                ...(result.tenancy.billingType === "DAILY"
-                  ? [
-                      {
-                        label: "Checkout date",
-                        value: result.tenancy.plannedEndDate
-                          ? formatDateLong(new Date(result.tenancy.plannedEndDate))
-                          : "-",
-                      },
-                    ]
-                  : []),
-              ]}
-              title="Stay"
-            />
-
-            <ReviewGroup
-              materialIcon="currency-inr"
-              rows={
-                result.tenancy.billingType === "DAILY"
-                  ? [
-                      { label: "Daily rate", mono: true, strong: true, value: rupees(result.tenancy.dailyRatePaise ?? 0) },
-                    ]
-                  : [
-                      { label: "Rent / month", mono: true, strong: true, value: rupees(result.tenancy.rentAmountPaise ?? 0) },
-                      { label: "Deposit", value: rupees(result.tenancy.depositAmountPaise ?? 0), mono: true },
-                    ]
-              }
-              title="Money"
-            />
-
-            {result.tenantAccountCreated ? (
-              <NoticeBar
-                message="The tenant can now sign up with this phone number to set their PIN."
-                title="They can sign in now"
-                tone="info"
+              ]
+            : made.status === "PENDING_ACCEPTANCE" || bookedForFuture
+              ? [
+                  bookedForFuture
+                    ? { state: "done" as const, title: "Agreement sent", note: `To ${formatIndianPhone(phone.trim())}` }
+                    : { state: "done" as const, title: "Bed reserved", note: roomLabel ? `${roomLabel} is held for them.` : "Their bed is held for them." },
+                  ...(result.tenantAccountCreated
+                    ? [{ state: "now" as const, title: "They sign in", note: `With ${formatIndianPhone(phone.trim())}, and set a PIN the first time.` }]
+                    : []),
+                  {
+                    state: result.tenantAccountCreated ? "later" as const : "now" as const,
+                    title: "They accept the agreement",
+                    note: "In their app, within 3 days, or it is cancelled.",
+                  },
+                  bookedForFuture
+                    ? { state: "later" as const, title: "Stay and billing start", note: `On ${startLabel}, once the bed is free. If its stay has not ended by then, it starts the day you end it.` }
+                    : { state: "later" as const, title: "Tenancy and billing start", note: made.transitioned ? `First Khatiyan bill on ${startLabel}` : `From ${startLabel}` },
+                ]
+              : [
+                  { state: "done", title: "Tenancy active", note: roomLabel ? `${guestName} in ${roomLabel}` : guestName },
+                  ...(result.tenantAccountCreated
+                    ? [{ state: "now" as const, title: "They sign in", note: `With ${formatIndianPhone(phone.trim())}, and set a PIN the first time.` }]
+                    : []),
+                  { state: "later", title: made.transitioned ? "First Khatiyan bill" : "Billing starts", note: startLabel },
+                ];
+          return (
+            <>
+              <DoneHero
+                chips={[
+                  daily ? "Daily" : made.transitioned ? "Existing tenant" : "Monthly",
+                  roomLabel,
+                  daily
+                    ? `${rupees(made.dailyRatePaise ?? 0)} / night`
+                    : `${rupees(made.rentAmountPaise ?? 0)} / month`,
+                ].filter((chip): chip is string => Boolean(chip))}
+                reference={made.referenceCode}
+                subtitle={selectedProperty ? `${guestName} at ${selectedProperty.name}` : guestName}
+                title={bookedForFuture ? "Future tenancy booked" : made.guestStay ? "Stay registered" : "Tenancy created"}
               />
-            ) : null}
 
-            {result.tenancy.guestStay ? (
-              <NoticeBar
-                message="No account was created and the guest is not sent anything. Raise the bill and mark it paid here, and handle anything else with them directly."
-                title="Everything here is yours to do"
-                tone="info"
-              />
-            ) : null}
-          </Card>
-        </>
+              <NextStepsCard steps={steps} />
+
+              <View style={{ gap: spacing.md }}>
+                <ReviewGroup
+                  art={result.tenantAccountCreated ? <CreateTenancyArt size={36} /> : <ActiveTenancyArt size={36} />}
+                  card
+                  rows={[
+                    { label: "Name", value: guestName },
+                    { label: "Phone", value: formatIndianPhone(phone.trim()), mono: true },
+                    ...(made.guestStay ? [] : [{ label: "Account", value: result.tenantAccountCreated ? "New, made now" : "Existing Khatiyan account" }]),
+                  ]}
+                  title={made.guestStay ? "Guest" : "Tenant"}
+                />
+
+                <ReviewGroup
+                  art={daily ? <DailyTenancyArt size={36} /> : made.transitioned ? <ExistingTenantArt size={36} /> : <MonthlyTenancyArt size={36} />}
+                  card
+                  rows={[
+                    { label: "Property", value: selectedProperty?.name ?? "-" },
+                    { label: "Room", value: roomLabel ?? "-" },
+                    ...(made.movedInOn ? [{ label: "Moved in on", value: formatDateLong(dateFromStr(made.movedInOn)) }] : []),
+                    { label: made.transitioned ? "First Khatiyan bill" : "Start date", value: startLabel },
+                    ...(daily
+                      ? [{ label: "Checkout date", value: made.plannedEndDate ? formatDateLong(new Date(made.plannedEndDate)) : "-" }]
+                      : []),
+                  ]}
+                  title="Stay"
+                />
+
+                <ReviewGroup
+                  art={<IncomeArt size={36} />}
+                  card
+                  rows={daily
+                    ? [{ label: "Daily rate", mono: true, strong: true, value: rupees(made.dailyRatePaise ?? 0) }]
+                    : [
+                        { label: "Rent / month", mono: true, strong: true, value: rupees(made.rentAmountPaise ?? 0) },
+                        { label: made.transitioned ? "Deposit already held" : "Deposit", value: rupees(made.depositAmountPaise ?? 0), mono: true },
+                      ]}
+                  title="Money"
+                />
+              </View>
+            </>
+          );
+        })()
       ) : null}
-
 
       {confirmExit ? (
         <ConfirmDialog
@@ -2955,6 +2976,9 @@ export default function OwnerOnboardTenantScreen() {
                 ? !verifiedBeforeConfirmed || !beforeStatement.trim()
                 : verificationMode === "MANUAL"
                 ? !idCheckConfirmed || !idStatement.trim()
+                // The badge's Aadhaar verified card is chosen: nothing to pick (user, 2026-11-29).
+                : verificationMode === "BADGE"
+                ? false
                 : orderedVerificationServices.length === 0
             }
             label={isDaily ? "Continue to review" : "Continue"}
@@ -3015,22 +3039,7 @@ export default function OwnerOnboardTenantScreen() {
               shared button says disabled with colour and keeps a border, and
               its shadow and radius match the rest of the app. */}
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            {paperChosen ? null : (
             <ActionButton
-              compact
-              disabled={onboardWithAgreementState.isLoading || !previewQuery.currentData
-                || previewQuery.isFetching || previewQuery.isError || (existingTenant && !agreementKind)}
-              label="Preview agreement"
-              variant="secondary"
-              onPress={() => {
-                if (!previewQuery.currentData || previewQuery.isFetching) return;
-                dispatch(showAgreementPreview(previewQuery.currentData));
-                router.push("/owner-agreement-preview");
-              }}
-            />
-            )}
-            <ActionButton
-              compact
               disabled={paperChosen
                 ? onboardExistingState.isLoading || paperPhotos.length === 0
                 : onboardWithAgreementState.isLoading || convertState.isLoading || onboardExistingState.isLoading
@@ -3142,7 +3151,8 @@ function GuestStayCard({
         tone="info"
       />
 
-      <Field error={nameError} label="Guest name">
+      {/* Mandatory fields starred, the optional email not (user, 2026-11-21). */}
+      <Field error={nameError} label="Guest name" required>
         <Input
           autoCapitalize="words"
           invalid={Boolean(nameError)}
@@ -3155,7 +3165,17 @@ function GuestStayCard({
       {/* The same phone field the rest of the app uses, flag and fixed +91 and
           all. It is a contact number here rather than the key to an account,
           but it is still the same question, so it looks like the same question. */}
-      <PhoneField error={phoneError} label="Phone number" onChangeText={onPhone} value={phone} />
+      {/* Labelled above like the fields round it, not in the border (user, 2026-11-21). */}
+      <Field error={phoneError} label="Phone number" required>
+        <PhoneField
+          error={phoneError}
+          label="Phone number"
+          notch={false}
+          onChangeText={onPhone}
+          placeholder="Enter phone number"
+          value={phone}
+        />
+      </Field>
 
       {/* Asked for plainly, not tucked behind "optional details". Whether it is
           worth taking is the owner's call at the desk, and a walk-in often has
@@ -3166,12 +3186,12 @@ function GuestStayCard({
           invalid={Boolean(emailError)}
           keyboardType="email-address"
           onChangeText={onEmail}
-          placeholder="Optional"
+          placeholder="Enter email address"
           value={email}
         />
       </Field>
 
-      <Field error={addressError} label="Address">
+      <Field error={addressError} label="Address" required>
         <Input
           invalid={Boolean(addressError)}
           multiline
@@ -3185,14 +3205,14 @@ function GuestStayCard({
           ID shows, and the manual check makes its 18+ check against it.
           DateOfBirthField draws its own label, so only the error is added. */}
       <View style={{ gap: 6 }}>
-        <DateOfBirthField onChange={onDob} value={dob} />
+        <DateOfBirthField onChange={onDob} required value={dob} />
         {dobError ? <Text style={[type.caption, { color: colors.danger }]}>{dobError}</Text> : null}
       </View>
 
       {/* No Field wrapper: GenderPicker draws its own label, and nesting it in
           one printed "Gender" twice. Only the error message is added here. */}
       <View style={{ gap: 6 }}>
-        <GenderPicker onChange={onGender} value={gender} />
+        <GenderPicker onChange={onGender} required value={gender} />
         {genderError ? (
           <Text style={[type.caption, { color: colors.danger }]}>{genderError}</Text>
         ) : null}
@@ -3226,6 +3246,7 @@ function LookupResultCard({
   pincode,
   pincodeError,
   prefill,
+  verifiedTenant = false,
 }: {
   address: string;
   addressError?: string;
@@ -3244,6 +3265,8 @@ function LookupResultCard({
   pincode: string;
   pincodeError?: string;
   prefill: TenantPrefill | null;
+  /** The number belongs to a Verified tenant: the green badge before the name (user, 2026-11-29). */
+  verifiedTenant?: boolean;
 }) {
   const { colors, fonts, type } = useTheme();
 
@@ -3258,72 +3281,22 @@ function LookupResultCard({
   const displayName = lockedName ?? name;
 
 
-  // Three outcomes, three headings. The notice says what KIND of person this
-  // is; the message underneath says what that means for onboarding them.
-  const noticeTitle = !canOnboard
-      ? "Cannot be onboarded"
-      : exists
-        ? "Existing Khatiyan account"
-        // Not "New tenant": the notice says what happens next, and the card
-        // above it already shows who this is.
-        : "No account yet";
-
   return (
     <Card>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-        {/* Outlined, never filled — the app's icon rule. The glyph says which
-            KIND of person this is; the pill beside it says whether they can be
-            onboarded, which is a different question. */}
-        {/* A grey disc behind the person, not a ring (owner's call, 2026-09-27),
-            the same grey ground the app's other person icons sit on. */}
-        <View
-          style={{
-            alignItems: "center",
-            backgroundColor: colors.neutralSoft,
-            borderRadius: 999,
-            height: 46,
-            justifyContent: "center",
-            width: 46,
-          }}
-        >
-          {exists ? (
-            <UserRound color={colors.ink} size={21} strokeWidth={2} />
-          ) : (
-            <UserPlus color={colors.ink} size={21} strokeWidth={2} />
-          )}
-        </View>
-
-        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-          <FitText
-            numberOfLines={1}
-            style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 17 }}
-          >
-            {cardName(displayName.trim() || "New tenant")}
-          </FitText>
-          {/* The number is marked as a number. On its own under a name it read
-              as a second line of the name rather than as how to reach them. */}
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-            <Phone color={colors.muted} size={13} strokeWidth={2.2} />
-            <Text style={[type.caption, { color: colors.muted }]}>
-              {formatIndianPhone(phone)}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* The app's standing notice rather than a strip of this screen's own.
-          Same status mark and tone rule as the toast, so a precaution here
-          reads in the same voice as feedback everywhere else. */}
-      <NoticeBar
+      <AccountStatusPanel
+        canOnboard={canOnboard}
+        exists={exists}
         message={message}
-        title={noticeTitle}
-        tone={!canOnboard ? "danger" : exists ? "success" : "info"}
+        name={cardName(displayName.trim() || "New tenant")}
+        phone={formatIndianPhone(phone)}
+        verifiedTenant={verifiedTenant}
       />
 
       {canOnboard ? (
         <Field error={nameError} label="Tenant name" required>
           {nameLocked ? (
-            <LockedValue value={lockedName!} />
+            // Greyed out: the account owns its name (user, 2026-11-21).
+            <LockedValue greyed value={lockedName!} />
           ) : (
             <Input
               autoCapitalize="words"
@@ -3343,12 +3316,6 @@ function LookupResultCard({
           a courtesy. */}
       {canOnboard ? (
         <>
-
-          <NoticeBar
-            message="Updates about this agreement are sent to the phone number above."
-            title="Where updates go"
-            tone="info"
-          />
 
           <Field error={addressError} label="Permanent address" required>
             <Input
@@ -3388,286 +3355,6 @@ function LookupResultCard({
  * and the two figures that will shape the bill — than as three lines of data
  * with the name given no more weight than the pincode.
  */
-function PropertySummary({ property }: { property: OwnerProperty }) {
-  const { colors, fonts, type } = useTheme();
-  const location = [property.city, property.state, property.pincode].filter(Boolean).join(", ");
-
-  return (
-    <View style={{ gap: spacing.md }}>
-      {/* No icon. The card sits alone on the step and there is nothing to tell
-          it apart FROM — a badge beside the name would be decoration doing the
-          work of a label that is not needed. The name carries it. */}
-      <View style={{ gap: 4 }}>
-        <Text style={[type.eyebrow, { color: colors.kicker }]}>Property</Text>
-        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20, letterSpacing: -0.2 }}>
-          {property.name}
-        </Text>
-        {location ? (
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-            <MapPin color={colors.kicker} size={12} strokeWidth={2.2} />
-            <FitText numberOfLines={1} style={[type.caption, { color: colors.muted, flex: 1 }]}>
-              {location}
-            </FitText>
-          </View>
-        ) : null}
-      </View>
-
-      <View
-        style={{
-          alignItems: "center",
-          borderColor: colors.border,
-          borderRadius: 12,
-          borderWidth: 1,
-          flexDirection: "row",
-          gap: spacing.sm,
-          paddingHorizontal: spacing.md,
-          paddingVertical: spacing.sm,
-        }}
-      >
-        <Wallet color={colors.inkSoft} size={16} strokeWidth={2.2} />
-        <Text style={[type.caption, { color: colors.muted, flex: 1 }]}>Standard deposit</Text>
-        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>
-          {rupees(property.standardDepositPaise)}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-/**
- * Floors first, rooms inside one, and neither once a room is chosen.
- *
- * <p>A flat list of every room made the reader scan a property's whole
- * inventory to find one floor, and it stayed that long after the choice was
- * made — pushing rent and dates, the fields they came here to fill, below the
- * fold. Choosing collapses the picker to a single line, which is all a settled
- * decision needs.
- */
-function RoomPicker({
-  availableFrom,
-  onClear,
-  onSelect,
-  priceOf,
-  rooms,
-  selectedRoomId,
-  unavailable,
-}: {
-  availableFrom: (room: OwnerRoom) => string | null;
-  /** Reopens the picker on the floor the current room is on. */
-  onClear: () => void;
-  onSelect: (room: OwnerRoom) => void;
-  priceOf: (room: OwnerRoom) => string;
-  rooms: OwnerRoom[];
-  selectedRoomId: string | null;
-  unavailable: (room: OwnerRoom) => boolean;
-}) {
-  const { colors, fonts, type } = useTheme();
-  const [openFloor, setOpenFloor] = useState<string | null>(null);
-
-  const floors = useMemo(() => {
-    const grouped = new Map<string, OwnerRoom[]>();
-    for (const room of rooms) {
-      // A room with no floor recorded is not a room on no floor; it is one
-      // nobody labelled. Grouping them together beats scattering them.
-      const key = room.floor?.trim() || "Unassigned";
-      const bucket = grouped.get(key) ?? [];
-      bucket.push(room);
-      grouped.set(key, bucket);
-    }
-    return [...grouped.entries()].sort(([left], [right]) => left.localeCompare(right, undefined, { numeric: true }));
-  }, [rooms]);
-
-  const selected = rooms.find((room) => room.id === selectedRoomId) ?? null;
-
-  if (selected) {
-    return (
-      <View
-        style={{
-          alignItems: "center",
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.jade,
-          borderBottomWidth: 3,
-          borderColor: colors.border,
-          borderCurve: "continuous",
-          borderRadius: radii.card,
-          borderWidth: 1,
-          flexDirection: "row",
-          gap: spacing.sm,
-          padding: spacing.md,
-        }}
-      >
-        <DoorOpen color={colors.ink} size={19} strokeWidth={2} />
-        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-          <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 15.5 }}>
-            Room {selected.roomNumber}
-          </FitText>
-          <FitText numberOfLines={1} style={[type.caption, { color: colors.muted }]}>
-            {formatFloor(selected.floor)} · {conditioningLabel(selected)} · {priceOf(selected)}
-          </FitText>
-          {availableFrom(selected) ? (
-            <Text style={[type.caption, { color: colors.primary }]}>
-              Available from {formatDateLong(dateFromStr(availableFrom(selected)!))}
-            </Text>
-          ) : null}
-        </View>
-        <AnimatedPressable
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={() => {
-            setOpenFloor(selected.floor?.trim() || "Unassigned");
-            onClear();
-          }}
-        >
-          <Text style={{ color: colors.primary, fontFamily: fonts.sansSemiBold, fontSize: 13 }}>Change</Text>
-        </AnimatedPressable>
-      </View>
-    );
-  }
-
-  return (
-    <View style={{ gap: spacing.sm }}>
-      {floors.map(([floor, floorRooms]) => {
-        const open = openFloor === floor;
-        const freeNow = floorRooms.filter((room) => !unavailable(room) && room.availableVacancies > 0).length;
-        const upcoming = floorRooms.filter((room) => !unavailable(room) && availableFrom(room)).length;
-
-        return (
-          <View key={floor} style={{ gap: spacing.sm }}>
-            <AnimatedPressable
-              accessibilityRole="button"
-              onPress={() => setOpenFloor(open ? null : floor)}
-              style={{
-                alignItems: "center",
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderCurve: "continuous",
-                borderRadius: 12,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing.sm,
-                padding: spacing.md,
-              }}
-            >
-              <Hotel color={colors.inkSoft} size={18} strokeWidth={2.1} />
-              <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 15 }}>
-                {floor === "Unassigned" ? floor : formatFloor(floor)}
-              </Text>
-              <Text style={[type.description, { color: freeNow + upcoming > 0 ? colors.muted : colors.kicker }]}>
-                {freeNow > 0 && upcoming > 0
-                  ? `${freeNow} now · ${upcoming} upcoming`
-                  : freeNow > 0 ? `${freeNow} free` : upcoming > 0 ? `${upcoming} upcoming` : "Full"}
-              </Text>
-              <ChevronDisc color={colors.kicker} direction={open ? "down" : "right"} />
-            </AnimatedPressable>
-
-            {open
-              ? floorRooms.map((room) => (
-                  <View key={room.id} style={{ paddingLeft: spacing.md }}>
-                    <SelectRow
-                      disabled={unavailable(room)}
-                      onPress={() => onSelect(room)}
-                      selected={false}
-                      // AC or not and the rent on the first line, what is free on
-                      // the second: the two things an owner picks a room by.
-                      subtitle={`${conditioningLabel(room)} · ${priceOf(room)}\n${room.availableVacancies > 0
-                        ? `${room.availableVacancies} ${room.availableVacancies === 1 ? "vacancy" : "vacancies"}`
-                        : availableFrom(room)
-                          ? `Available from ${formatDateLong(dateFromStr(availableFrom(room)!))}`
-                          : "Full"}`}
-                      title={`Room ${room.roomNumber}`}
-                    />
-                  </View>
-                ))
-              : null}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-/** Agreement settings use plain card titles and a summary when collapsed. */
-function CollapsibleSection({
-  accentTail,
-  children,
-  collapsible = true,
-  contentGap = 0,
-  defaultOpen,
-  divided,
-  summary,
-  title,
-  trailing,
-}: {
-  /** A line between the title and the content when open: the checklist's sections (2026-10-29). */
-  divided?: boolean;
-  accentTail?: string;
-  children: React.ReactNode;
-  /** A control beside the title, before the chevron: the checklist's Add (2026-10-29). */
-  trailing?: React.ReactNode;
-  /**
-   * False: the same card and title, always open, nothing to tap, the content
-   * close under the title (user, 2026-10-28: Agreement document).
-   */
-  collapsible?: boolean;
-  /** Space between a fixed card's title and its content (user, 2026-10-29: more on the term cards). */
-  contentGap?: number;
-  defaultOpen?: boolean;
-  summary?: string;
-  title: string;
-}) {
-  const { colors, fonts, type } = useTheme();
-  const softShadow = useSoftShadow();
-  const [toggled, setOpen] = useState(Boolean(defaultOpen));
-  const open = collapsible ? toggled : true;
-
-  return (
-    <View
-      style={{
-        backgroundColor: colors.surface,
-        borderColor: colors.borderStrong,
-        borderCurve: "continuous",
-        borderRadius: radii.card,
-        borderWidth: 1,
-        // The same lift as every Card, the keys card's (user, 2026-10-29).
-        ...cardShadow(colors.shadow),
-      }}
-    >
-      <AnimatedPressable
-        accessibilityRole={collapsible ? "button" : "header"}
-        accessibilityState={collapsible ? { expanded: open } : undefined}
-        disabled={!collapsible}
-        onPress={() => setOpen((current) => !current)}
-        style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: collapsible ? spacing.md : spacing.xxs, paddingTop: spacing.md }}
-      >
-        {/* The title and its summary on the left; the controls centred on the
-            whole of it, title and summary together (user, 2026-10-29). */}
-        <View style={{ flex: 1, gap: spacing.xs }}>
-          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>
-            {title}{accentTail ? <Text style={{ color: colors.accent }}> {accentTail}</Text> : null}
-          </Text>
-          {!open && summary ? <Text style={[type.description, { color: colors.muted }]}>{summary}</Text> : null}
-        </View>
-        {trailing}
-        {collapsible ? <ChevronDisc direction={open ? "up" : "down"} size={32} /> : null}
-      </AnimatedPressable>
-
-      {open ? (
-        <View
-          style={{
-            gap: spacing.md,
-            paddingBottom: spacing.lg,
-            paddingHorizontal: spacing.lg,
-            paddingTop: divided ? spacing.md : collapsible ? spacing.xs : contentGap,
-            ...(divided ? { borderTopColor: colors.border, borderTopWidth: 1 } : null),
-          }}
-        >
-          {children}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 /** An item inside a section card: its own bordered card, flat, only the outer card lifts (user, 2026-10-29). */
 function ItemCard({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
   const { colors } = useTheme();
@@ -3683,16 +3370,19 @@ function ItemCard({ children, style }: { children: React.ReactNode; style?: View
   );
 }
 
-function LockedValue({ value }: { value: string }) {
+function LockedValue({ greyed = false, value }: { greyed?: boolean; value: string }) {
   const { colors, fonts } = useTheme();
 
   return (
     <View
       style={{
         alignItems: "center",
-        backgroundColor: colors.surfaceSunken,
+        // Greyed: a disabled field's grey, its edge and a faded value, so it plainly cannot be typed in.
+        backgroundColor: greyed ? colors.neutralSoft : colors.surfaceSunken,
+        borderColor: greyed ? colors.border : "transparent",
         borderCurve: "continuous",
         borderRadius: 12,
+        borderWidth: greyed ? 1 : 0,
         flexDirection: "row",
         gap: spacing.sm,
         paddingHorizontal: spacing.md,
@@ -3700,7 +3390,7 @@ function LockedValue({ value }: { value: string }) {
       }}
     >
       <Lock color={colors.muted} size={15} strokeWidth={2.2} />
-      <Text style={{ color: colors.inkSoft, flex: 1, fontFamily: fonts.sansMedium, fontSize: 15 }}>
+      <Text style={{ color: greyed ? colors.muted : colors.inkSoft, flex: 1, fontFamily: fonts.sansMedium, fontSize: 15 }}>
         {value}
       </Text>
     </View>
@@ -3768,8 +3458,9 @@ function Field({
 function Input({
   invalid,
   prefix,
+  short,
   ...props
-}: React.ComponentProps<typeof TextInput> & { invalid?: boolean; prefix?: string }) {
+}: React.ComponentProps<typeof TextInput> & { invalid?: boolean; prefix?: string; short?: boolean }) {
   const { colors, fonts } = useTheme();
   // The border does the pointing. A message on its own leaves the reader
   // scanning a form to work out which box it is about, and this screen has
@@ -3818,19 +3509,20 @@ function Input({
       {...props}
       autoCapitalize="none"
       autoCorrect={false}
-      placeholderTextColor={colors.muted}
+      placeholderTextColor={colors.kicker}
       style={{
         backgroundColor: colors.surfaceRaised,
         borderColor: edge,
         borderRadius: 10,
         borderWidth: invalid ? 1.5 : 1,
         color: locked ? colors.inkSoft : colors.ink,
-        fontFamily: fonts.sans,
+        fontFamily: fonts.sansMedium,
         fontSize: 15,
         opacity: locked ? 0.7 : 1,
         padding: spacing.md,
         // A note box is a few lines tall, typed from the top (2026-11-07).
-        ...(props.multiline ? { minHeight: 96, textAlignVertical: "top" as const } : null),
+        // `short`: a one-item note, two lines tall (user, 2026-11-21: compact item cards).
+        ...(props.multiline ? { minHeight: short ? 64 : 96, textAlignVertical: "top" as const } : null),
       }}
     />
   );
@@ -3841,10 +3533,13 @@ function SelectRow({
   subtitle,
   selected,
   chevron = true,
+  art,
   disabled,
   icon: Icon,
   onPress,
 }: {
+  /** A coloured drawing in place of the glyph on its grey ground (user, 2026-11-21). */
+  art?: React.ReactNode;
   /** False for a row chosen in place that goes nowhere (user, 2026-10-29: the agreement choice). */
   chevron?: boolean;
   title: string;
@@ -3882,7 +3577,9 @@ function SelectRow({
       {/* A grey ground rather than an outline. Beside a row that already has
           its own border and its own selection rule, a second outlined box read
           as another edge competing with those two. */}
-      {Icon ? (
+      {art ? (
+        <View style={{ alignItems: "center", height: 40, justifyContent: "center", width: 40 }}>{art}</View>
+      ) : Icon ? (
         <View
           style={{
             alignItems: "center",
@@ -3913,7 +3610,7 @@ function SelectRow({
   );
 }
 
-type ReviewRowData = { label: string; value: string; mono?: boolean; strong?: boolean };
+type ReviewRowData = { label: string; value: string; mono?: boolean; strong?: boolean; verified?: boolean };
 
 /**
  * A titled group of facts on the review page.
@@ -3927,11 +3624,20 @@ type ReviewRowData = { label: string; value: string; mono?: boolean; strong?: bo
  */
 function ReviewGroup({
   action,
+  art,
+  card = false,
+  children,
   footer,
   materialIcon,
   rows,
   title,
 }: {
+  /** A coloured drawing in place of the glyph on its disc (user, 2026-11-21). */
+  art?: React.ReactNode;
+  /** A card of its own with a real title, as on the review step (user, 2026-11-21). */
+  card?: boolean;
+  /** Anything under the rows: a list the rows only count. */
+  children?: React.ReactNode;
   /** Sends the owner back to the step that decided this group. */
   action?: { label: string; onPress: () => void };
   /** A sentence under the rows, for a rule the rows imply but cannot state. */
@@ -3942,10 +3648,11 @@ function ReviewGroup({
 }) {
   const { colors, fonts, type } = useTheme();
 
-  return (
+  const body = (
     <View style={{ gap: spacing.xs }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        {materialIcon ? (
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, marginBottom: card ? spacing.xs : 0 }}>
+        {art ?? null}
+        {!art && materialIcon ? (
           <View
             style={{
               alignItems: "center",
@@ -3963,14 +3670,28 @@ function ReviewGroup({
             labels are not chrome above a section — they are the only thing
             dividing four groups of rows set in the same size, so they have to
             outweigh the rows rather than sit quietly over them. */}
-        <Text style={[type.eyebrow, { color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 12.5, letterSpacing: 0.7 }]}>
-          {title}
-        </Text>
+        {card ? (
+          <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 16 }}>{title}</Text>
+        ) : (
+          <Text style={[type.eyebrow, { color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 12.5, letterSpacing: 0.7 }]}>
+            {title}
+          </Text>
+        )}
         {action ? (
           <AnimatedPressable
             accessibilityRole="button"
             onPress={action.onPress}
-            style={{
+            style={card ? {
+              // White with a blue edge and label, the app's white button (user, 2026-11-21).
+              alignItems: "center",
+              backgroundColor: colors.surface,
+              borderColor: colors.primary,
+              borderRadius: 999,
+              borderWidth: 1.5,
+              justifyContent: "center",
+              minHeight: 30,
+              paddingHorizontal: spacing.md,
+            } : {
               alignItems: "center",
               backgroundColor: colors.surfaceSunken,
               borderRadius: 999,
@@ -3989,9 +3710,10 @@ function ReviewGroup({
       {rows.map((row, index) => (
         <View key={row.label}>
           {index > 0 ? <View style={{ backgroundColor: colors.border, height: 1 }} /> : null}
-          <ReviewRow label={row.label} mono={row.mono} strong={row.strong} value={row.value} />
+          <ReviewRow label={row.label} mono={row.mono} strong={row.strong} value={row.value} verified={row.verified} />
         </View>
       ))}
+      {children}
 
       {/* A confirmation the owner made, so it reads as one: a pale green band
           with a filled tick, not a grey line under the rows (user, 2026-10-28). */}
@@ -4019,10 +3741,11 @@ function ReviewGroup({
       ) : null}
     </View>
   );
+  return card ? <Card>{body}</Card> : body;
 }
 
 /** Label left, answer right. `strong` is for the one figure that matters most. */
-function ReviewRow({ label, mono, strong, value }: ReviewRowData) {
+function ReviewRow({ label, mono, strong, value, verified = false }: ReviewRowData) {
   const { colors, fonts, type } = useTheme();
   return (
     <View
@@ -4035,20 +3758,26 @@ function ReviewRow({ label, mono, strong, value }: ReviewRowData) {
       }}
     >
       <Text style={[type.body, { color: colors.muted, flexShrink: 1, fontSize: 14 }]}>{label}</Text>
-      <Text
-        style={[
-          type.body,
-          {
-            color: colors.ink,
-            flexShrink: 1,
-            fontFamily: mono ? fonts.mono : strong ? fonts.display : fonts.sansBold,
-            fontSize: strong ? 15 : 14,
-            textAlign: "right",
-          },
-        ]}
-      >
-        {value}
-      </Text>
+      {/* The value and, for a Verified tenant's name, the green badge right beside it (user, 2026-11-29). */}
+      <View style={{ alignItems: "center", flexDirection: "row", flexShrink: 1, gap: 4 }}>
+        <Text
+          style={[
+            type.body,
+            {
+              color: colors.ink,
+              flexShrink: 1,
+              fontFamily: mono ? fonts.mono : strong ? fonts.display : fonts.sansBold,
+              fontSize: strong ? 15 : 14,
+              textAlign: "right",
+            },
+          ]}
+        >
+          {value}
+        </Text>
+        {verified ? (
+          <BadgeCheck accessibilityLabel="Verified tenant" color="#FFFFFF" fill="#4ADE80" size={18} strokeWidth={2.2} />
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -4173,4 +3902,10 @@ function resolveSelectedProperty(properties: OwnerProperty[], selectedPropertyId
   }
 
   return properties.length === 1 ? properties[0] : undefined;
+}
+
+
+/** The verify step's frame: bare while the routes are offered, a card once one is chosen. */
+function VerifyFrame({ bare, children }: { bare: boolean; children: React.ReactNode }) {
+  return bare ? <View style={{ gap: spacing.md }}>{children}</View> : <Card>{children}</Card>;
 }

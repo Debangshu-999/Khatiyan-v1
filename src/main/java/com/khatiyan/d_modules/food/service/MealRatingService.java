@@ -276,6 +276,11 @@ public class MealRatingService {
         weekCells.forEach(cell -> profileIds.add(cell.profileId()));
         monthCells.forEach(cell -> profileIds.add(cell.profileId()));
         yearCells.forEach(cell -> profileIds.add(cell.profileId()));
+        // Every active plan of the property, rated or not (user, 2026-11-22), as on Meal attendance.
+        Set<UUID> activePlans = new HashSet<>();
+        profileRepository.findByPropertyIdAndActiveTrueOrderByDisplayOrderAscNameAsc(propertyId)
+                .forEach(profile -> activePlans.add(profile.getId()));
+        profileIds.addAll(activePlans);
         Map<UUID, String> planNames = profileRepository.findAllById(profileIds).stream()
                 .collect(Collectors.toMap(FoodProfile::getId, FoodProfile::getName));
         Map<UUID, Double> planWeek = planRatings(store.plans(propertyId, weekStart, today));
@@ -285,7 +290,7 @@ public class MealRatingService {
 
         return new MealRatingsSummaryResponse(
                 overall(propertyId, from, today, weekFrom, priorFrom, weekStart, yearStart),
-                profileAnalytics(weekCells, monthCells, yearCells, planNames, planWeek, planLastWeek, planMonth, planYear),
+                profileAnalytics(weekCells, monthCells, yearCells, planNames, planWeek, planLastWeek, planMonth, planYear, activePlans),
                 dishGroups(propertyId, today, from, weekStart, yearStart));
     }
 
@@ -336,8 +341,9 @@ public class MealRatingService {
 
     private static List<PlanAnalytics> profileAnalytics(List<PlanMealCell> weekCells, List<PlanMealCell> monthCells,
             List<PlanMealCell> yearCells, Map<UUID, String> planNames,
-            Map<UUID, Double> planWeek, Map<UUID, Double> planLastWeek, Map<UUID, Double> planMonth, Map<UUID, Double> planYear) {
-        Set<UUID> plans = new HashSet<>();
+            Map<UUID, Double> planWeek, Map<UUID, Double> planLastWeek, Map<UUID, Double> planMonth, Map<UUID, Double> planYear,
+            Set<UUID> activePlans) {
+        Set<UUID> plans = new HashSet<>(activePlans);
         yearCells.forEach(cell -> plans.add(cell.profileId()));
         monthCells.forEach(cell -> plans.add(cell.profileId()));
         weekCells.forEach(cell -> plans.add(cell.profileId()));

@@ -4,7 +4,7 @@ import { Platform, type TextStyle } from "react-native";
 //
 // BRAND is the original characterful serif (Georgia on iOS/web, Noto Serif via
 // "serif" on Android) — the ledger / property-deed voice. It is deliberately
-// narrow in scope: screen headers, the wordmark, the auth and get-started
+// narrow in scope: screen headers, the wordmark, the auth
 // heroes. Nothing else.
 //
 // DISPLAY is Plus Jakarta Sans ExtraBold — every card title, metric value and
@@ -62,6 +62,10 @@ export const fonts = {
    */
   fancy: "PlayfairDisplay_700Bold",
   fancyItalic: "PlayfairDisplay_700Bold_Italic",
+  /** Zilla Slab Bold, the face of every modal title (user, 2026-11-26, from a job app's "Profile performance"). */
+  modalTitle: "ZillaSlab_700Bold",
+  /** Fraunces SemiBold, the face of every section subheading (user, 2026-11-28). */
+  subheading: "Fraunces_600SemiBold",
   mono: monoFamily,
 };
 

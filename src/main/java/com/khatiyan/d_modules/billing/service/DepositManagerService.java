@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import com.khatiyan.c_shared.money.Money;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -51,6 +54,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class DepositManagerService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private static final String OPENING_DEPOSIT_REASON = "Opening deposit";
     /** The deposit an existing tenant paid before Khatiyan, carried over at onboarding. */
@@ -549,7 +561,7 @@ public class DepositManagerService {
         // PENDING_SETTLEMENT with no action that could clear it: settle was
         // blocked by this guard, and close-unpaid is barred for a refundable
         // deposit.
-        account.settle(Instant.now());
+        account.settle(Instant.now(clock));
 
         if (settlementAmountPaise > 0) {
             DepositMovement movement = DepositMovement.settlement(
@@ -592,7 +604,7 @@ public class DepositManagerService {
         ensureDecidedAtExit(account, false,
                 "This deposit is refundable — settle it instead of closing it unpaid");
 
-        account.settle(Instant.now());
+        account.settle(Instant.now(clock));
 
         log.info(
                 "Deposit closed unpaid depositAccountId={} tenancyId={} actorUserId={} reason={}",
@@ -736,7 +748,7 @@ public class DepositManagerService {
                 account.getTenantUserId(),
                 tenancy.propertyId(),
                 amountPaise,
-                LocalDate.now(),
+                LocalDate.now(clock),
                 reason));
     }
 

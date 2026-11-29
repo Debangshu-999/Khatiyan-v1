@@ -1,6 +1,7 @@
 import { CenterDialogContext } from "@/components/modal-kind";
 import { Children, cloneElement, isValidElement, useRef, type ReactElement, type ReactNode } from "react";
 import { Animated, Easing, Modal, StyleSheet, View, type ModalProps, type StyleProp, type ViewStyle } from "react-native";
+import { useLeavableSurface } from "@/components/leave-on-stale";
 import { useTheme } from "@/theme/use-theme";
 
 /** Shared entrance for centred dialogs, matching Secure Wallet confirmation. */
@@ -8,6 +9,7 @@ export function CenterModal({ children, onShow, onRequestClose, ...props }: Moda
   const { colors } = useTheme();
   const progress = useRef(new Animated.Value(0)).current;
   const closing = useRef(false);
+  const visible = props.visible ?? true;
   // Existing dialog layouts own their scrim. Move that colour out of the
   // animated subtree while preserving their layout and press handling.
   function withoutBackdrop(nodes: ReactNode): ReactNode {
@@ -21,13 +23,17 @@ export function CenterModal({ children, onShow, onRequestClose, ...props }: Moda
       });
     });
   }
-  function dismiss(event: Parameters<NonNullable<ModalProps["onRequestClose"]>>[0]) {
+  function dismiss(event?: Parameters<NonNullable<ModalProps["onRequestClose"]>>[0]) {
     if (closing.current) return;
     closing.current = true;
     Animated.timing(progress, { toValue: 0, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
-      if (finished) onRequestClose?.(event);
+      if (finished) onRequestClose?.(event as never);
     });
   }
+  // The whole-app failure screen closes this too (user, 2026-11-29), while it is
+  // actually showing — a caller that keeps it mounted with `visible` toggling
+  // never has it closed on an already-hidden instance.
+  useLeavableSurface(() => dismiss(), visible);
   return (
     <Modal {...props} animationType="none" onRequestClose={dismiss} onShow={(event) => {
       closing.current = false;

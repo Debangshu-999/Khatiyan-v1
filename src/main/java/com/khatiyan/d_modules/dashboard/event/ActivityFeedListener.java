@@ -198,10 +198,15 @@ public class ActivityFeedListener {
                 event.propertyId(),
                 RecentActivityType.CONCERN_ESCALATED,
                 event.title(),
-                escalationSubtitle(event.level()),
+                Boolean.TRUE.equals(event.stalled()) ? stalledSubtitle(event.level()) : escalationSubtitle(event.level()),
                 event.raisedByUserId(),
                 event.concernId(),
                 Instant.now());
+    }
+
+    /** A taken-up concern that has gone quiet (2026-11-27). */
+    private String stalledSubtitle(ConcernEscalationLevel level) {
+        return level == ConcernEscalationLevel.CRITICAL ? "In progress for 7 days" : "In progress for 5 days";
     }
 
     /** How long it has been waiting, which is what the level actually measures. */

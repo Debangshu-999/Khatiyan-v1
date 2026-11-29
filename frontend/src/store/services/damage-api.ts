@@ -231,6 +231,8 @@ export const damageApi = api.injectEndpoints({
       invalidatesTags: ["DamageRecords"],
     }),
   }),
+  // Fast Refresh re-runs this module on every edit; see dashboard-api.ts.
+  overrideExisting: __DEV__ ? true : "throw",
 });
 
 export const {

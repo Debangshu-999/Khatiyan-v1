@@ -1,3 +1,4 @@
+import { DeviceFileError } from "@/lib/device-files";
 import { useState } from "react";
 
 import { useToast } from "@/components/toast";
@@ -6,7 +7,7 @@ import { downloadBillReceipt } from "@/features/billing/download-bill-receipt";
 import { freshAccessToken } from "@/auth/session-refresh";
 import { useAppSelector } from "@/store/hooks";
 import { store } from "@/store/store";
-import type { BillingCycle } from "@/store/services/billing-api";
+import { useGetBillReceiptContactQuery, type BillingCycle } from "@/store/services/billing-api";
 
 /**
  * The tenant's copy of a bill.
@@ -19,11 +20,10 @@ import type { BillingCycle } from "@/store/services/billing-api";
  * this is a name for the tenant's way into it.
  *
  * <p>
- * One thing is withheld rather than reshaped: the letterhead contact is empty.
- * The tenant app does not hold the owner's phone or email, and a letterhead with
- * just the property on it is honest where a guessed number would not be. The
- * PDF the button below fetches DOES carry the owner's contact — the server
- * resolves it from the property, which is the one place that knows it.
+ * The letterhead carries the owner's phone and verified email, asked of the
+ * server when the receipt opens (user, 2026-11-27): the same contact the PDF
+ * prints, resolved from the property's owner and gated like the PDF. Before it
+ * the tenant's copy on screen had no contact while their download did.
  */
 export function TenantBillReceiptSheet({
   cycle,
@@ -37,6 +37,7 @@ export function TenantBillReceiptSheet({
   const toast = useToast();
   const apiBaseUrl = useAppSelector((state) => state.appConfig.apiBaseUrl);
   const [downloading, setDownloading] = useState(false);
+  const contact = useGetBillReceiptContactQuery(cycle.id).data ?? EMPTY_CONTACT;
 
   /**
    * The same download the owner has.
@@ -58,13 +59,10 @@ export function TenantBillReceiptSheet({
         // By hand, so it does not get the renewal every other request does.
         token: await freshAccessToken(store),
       });
-      // "Prepared", not "saved". On a phone the file is written to the cache and
-      // handed to the system share sheet, and whether it ever reaches storage is
-      // the reader's next decision — one they can cancel. Claiming it was saved
-      // was a claim the app is in no position to make.
-      toast.ok(`Receipt prepared for bill ${cycle.referenceCode}`);
-    } catch {
-      toast.error("Could not download the receipt. Please try again.");
+      // Saved to the phone's download folder now (user, 2026-11-29).
+      toast.ok(`Receipt saved for bill ${cycle.referenceCode}`);
+    } catch (error) {
+      toast.error(error instanceof DeviceFileError ? error.message : "Could not download the receipt. Please try again.");
     } finally {
       setDownloading(false);
     }
@@ -72,12 +70,14 @@ export function TenantBillReceiptSheet({
 
   return (
     <BillReceiptSheet
-      contact={EMPTY_CONTACT}
+      contact={contact}
       cycle={cycle}
       downloadLabel={downloading ? "Preparing…" : "Download PDF"}
       onClose={onClose}
       onDownload={download}
       property={property}
+      // Their own bill or receipt, to whoever they choose (user, 2026-11-15).
+      shareOnWhatsApp={{ phone: null }}
     />
   );
 }

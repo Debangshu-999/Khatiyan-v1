@@ -1,9 +1,10 @@
+import { rememberRecentFiles } from "@/features/chat/recent-files";
 import { useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 
 import { uploadAssets, type PickedAsset } from "@/features/uploads/upload-asset";
-import { DOCUMENT_UPLOAD } from "@/features/uploads/upload-limits";
+import { CHAT_FILE_UPLOAD } from "@/features/uploads/upload-limits";
 import type { ChatAttachmentDraft } from "@/store/services/chat-api";
 
 /** Matches ChatMessage.MAX_ATTACHMENTS on the server. */
@@ -55,21 +56,27 @@ export function useChatAttachments() {
     const result = await DocumentPicker.getDocumentAsync({
       copyToCacheDirectory: true,
       multiple: true,
-      type: [...DOCUMENT_UPLOAD.mimeTypes],
+      type: [...CHAT_FILE_UPLOAD.mimeTypes],
     });
     if (result.canceled || result.assets.length === 0) {
       return { drafts: [] };
     }
 
-    return upload(
-      result.assets.slice(0, MAX_PER_MESSAGE).map((asset) => ({
-        mimeType: asset.mimeType,
-        name: asset.name,
-        size: asset.size,
-        uri: asset.uri,
-      })),
-      "FILE",
-    );
+    const picked = result.assets.slice(0, MAX_PER_MESSAGE).map((asset) => ({
+      mimeType: asset.mimeType,
+      name: asset.name,
+      size: asset.size,
+      uri: asset.uri,
+    }));
+    const sent = await upload(picked, "FILE");
+    // Kept for the attach sheet's Recent files (user, 2026-11-29).
+    if (!sent.error) void rememberRecentFiles(picked);
+    return sent;
+  }
+
+  /** Sends files already on the phone: the attach sheet's Recent files. */
+  async function sendFiles(files: PickedAsset[]): Promise<{ drafts: ChatAttachmentDraft[]; error?: string }> {
+    return upload(files.slice(0, MAX_PER_MESSAGE), "FILE");
   }
 
   async function upload(
@@ -99,5 +106,5 @@ export function useChatAttachments() {
     }
   }
 
-  return { pickFiles, pickImages, uploading };
+  return { pickFiles, pickImages, sendFiles, uploading };
 }

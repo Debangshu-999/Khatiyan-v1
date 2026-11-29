@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { DisputedItemsSection, DisputeSheet, DottedRule, ItemMark, ItemPhotoStrip } from "@/features/tenancy/move-in-dispute";
+import { KeysArt, RoomItemsArt, WashroomArt } from "@/components/control-art";
 import { ItemConditionChip } from "@/features/tenancy/item-condition";
 import { Image, Text, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { ClipboardList } from "lucide-react-native";
-import { ChecklistArt } from "@/components/checklist-art";
+import { ChecklistStateCard, formatChecklistDate } from "@/features/tenancy/checklist-state-card";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
@@ -14,12 +16,11 @@ import { Lightbox } from "@/components/image-carousel";
 import { PinnedFooter, PINNED_FOOTER_CLEARANCE } from "@/components/pinned-footer";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { SheetShell } from "@/components/sheet-shell";
 import { SkeletonCard } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { AlertModal } from "@/components/alert-modal";
 import { errorMessage } from "@/features/forms/server-error";
-import { ActionButton, FormInput, NoticeBar } from "@/features/owner/owner-ui";
+import { ActionButton, NoticeBar } from "@/features/owner/owner-ui";
 import { useGetMoveInChecklistQuery, useGetMyActiveTenancyQuery, useListMyRoomItemsQuery, useRespondMoveInChecklistMutation, type MoveInChecklist, type MyRoomItem } from "@/store/services/tenancy-api";
 import { DamageLevelPill } from "@/features/tenancy/damage-level";
 import { radii, spacing } from "@/theme/spacing";
@@ -34,16 +35,14 @@ import { useTheme } from "@/theme/use-theme";
  * record the room is compared against at move-out.
  */
 export default function MoveInChecklistScreen() {
-  const { colors, fonts, type } = useTheme();
+  const { colors, fonts, isDark, type } = useTheme();
   const toast = useToast();
   const params = useLocalSearchParams<{ tenancyId?: string; role?: string }>();
   const tenancyId = typeof params.tenancyId === "string" ? params.tenancyId : "";
   const asTenant = params.role === "tenant";
   const query = useGetMoveInChecklistQuery(tenancyId, { skip: !tenancyId });
   const [respond, respondState] = useRespondMoveInChecklistMutation();
-  const [noting, setNoting] = useState(false);
-  const [note, setNote] = useState("");
-  const [noteError, setNoteError] = useState<string | undefined>();
+  const [disputing, setDisputing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
   const checklist = query.data ?? null;
@@ -51,19 +50,19 @@ export default function MoveInChecklistScreen() {
   const activeTenancyQuery = useGetMyActiveTenancyQuery(undefined, { skip: !asTenant });
   const roomItemsQuery = useListMyRoomItemsQuery(undefined, { skip: !asTenant || query.isLoading || Boolean(checklist) });
 
-  async function answer(looksRight: boolean) {
-    if (!looksRight && !note.trim()) {
-      setNoteError("Write what is different from the checklist.");
-      return;
-    }
+  async function accept() {
     try {
-      await respond({ looksRight, note: looksRight ? null : note.trim(), tenancyId }).unwrap();
-      setNoting(false);
-      toast.success(looksRight ? "Checklist accepted." : "Your note was sent.");
+      await respond({ looksRight: true, note: null, tenancyId }).unwrap();
+      toast.success("Checklist accepted.");
     } catch (caught) {
       setRefusal(errorMessage(caught));
     }
   }
+
+  // The footer: the tenant's answer, or management's Resolve while a dispute waits (2026-11-21).
+  const tenantFooter = Boolean(checklist?.canRespond);
+  const ownerFooter = !asTenant && Boolean(checklist?.canResolve);
+  const hasFooter = tenantFooter || ownerFooter;
 
   const loadFailed = loadFailure(query);
   if (loadFailed) {
@@ -73,13 +72,14 @@ export default function MoveInChecklistScreen() {
   return (
     <View style={{ backgroundColor: colors.background, flex: 1 }}>
       <ScreenScrollView
-        bottomPaddingCovered={Boolean(checklist?.canRespond)}
-        contentContainerStyle={checklist?.canRespond ? { paddingBottom: PINNED_FOOTER_CLEARANCE } : undefined}
+        bottomPaddingCovered={hasFooter}
+        // A little room under the last item, above the footer (user, 2026-11-21).
+        contentContainerStyle={{ paddingBottom: (hasFooter ? PINNED_FOOTER_CLEARANCE : 0) + spacing.xl }}
         safeAreaEdges={["top", "bottom"]}
       >
         <ScreenHeader
           italicTail="checklist."
-          subtitle={checklist ? `The room's condition when ${asTenant ? "you" : "the tenant"} moved in, recorded on ${formatDateLong(new Date(checklist.recordedAt))}.` : "The room's condition at move-in."}
+          subtitle={checklist ? `The room's condition when ${asTenant ? "you" : "the tenant"} moved in, recorded on ${formatChecklistDate(new Date(checklist.recordedAt))}.` : "The room's condition at move-in."}
           title="Move-in"
         />
 
@@ -94,53 +94,68 @@ export default function MoveInChecklistScreen() {
             <StatusNotice asTenant={asTenant} checklist={checklist} />
 
             {/* Keys first, then the items by section, as they were recorded (user, 2026-10-29). */}
-            <Card>
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-                <Text style={[type.body, { color: colors.muted, flex: 1 }]}>Keys handed over</Text>
-                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{checklist.keysHandedOver ?? "-"}</Text>
-              </View>
-            </Card>
+            {/* One compact line on a warm key-gold card (user, 2026-11-21). */}
+            <View
+              style={{
+                alignItems: "center",
+                backgroundColor: isDark ? "#2A2210" : "#FFF8E6",
+                borderColor: isDark ? "#5C4715" : "#F3D58A",
+                borderCurve: "continuous",
+                borderRadius: radii.card,
+                borderWidth: 1,
+                flexDirection: "row",
+                gap: spacing.sm,
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.sm,
+              }}
+            >
+              <KeysArt size={28} />
+              <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansMedium, fontSize: 13.5, lineHeight: 19 }}>
+                {checklist.keysHandedOver == null ? (
+                  "No keys recorded"
+                ) : (
+                  <>
+                    <Text style={{ fontFamily: fonts.sansBold }}>
+                      {`${checklist.keysHandedOver} ${checklist.keysHandedOver === 1 ? "key" : "keys"}`}
+                    </Text>
+                    {`${checklist.keysHandedOver === 1 ? " has" : " have"} been handed over to ${asTenant ? "you" : "the tenant"}`}
+                  </>
+                )}
+              </Text>
+            </View>
 
             {/* Each item's condition, note and photos, no damage levels (user, 2026-11-07). */}
+            {/* The disputed items first, on their own (user, 2026-11-21). */}
+            <DisputedItemsSection asTenant={asTenant} items={checklist.items} onOpenPhoto={(images, at) => setLightbox({ images, index: at })} />
+
             {SECTIONS.map(({ section, tail, title }) => {
-              const items = checklist.items.filter((item) => (item.section ?? "ROOM") === section);
+              const items = checklist.items.filter((item) => (item.section ?? "ROOM") === section && !item.disputeReason);
               if (items.length === 0) return null;
               return (
                 <View key={section} style={{ gap: spacing.sm }}>
-                  <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>
-                    {title}<Text style={{ color: colors.accent }}> {tail}</Text>
-                  </Text>
+                  <SectionHeading section={section} tail={tail} title={title} />
                   <Card>
                     <View style={{ gap: spacing.sm }}>
                       {items.map((item, index) => (
                         <View
                           key={`${item.name}-${index}`}
                           style={{
-                            borderBottomColor: colors.border,
-                            borderBottomWidth: index === items.length - 1 ? 0 : 1,
                             gap: 4,
-                            paddingBottom: spacing.sm,
+                            paddingBottom: index === items.length - 1 ? 0 : spacing.md,
                           }}
                         >
+                          {/* A dotted rule between items (user, 2026-11-21). */}
+                          {index < items.length - 1 ? <DottedRule /> : null}
                           <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+                            <ItemMark name={item.name} />
                             <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 14 }}>{item.name}</Text>
                             {/* Its condition at this move-in (user, 2026-11-07). */}
                             <ItemConditionChip condition={item.condition} />
                           </View>
                           {item.note ? <Text style={[type.description, { color: colors.muted }]}>{item.note}</Text> : null}
-                          <View style={{ flexDirection: "row", gap: spacing.sm, paddingTop: 4 }}>
-                            {item.photoUrls.map((url, photo) => (
-                              <AnimatedPressable
-                                accessibilityLabel={`Open photo ${photo + 1} of ${item.name}`}
-                                accessibilityRole="imagebutton"
-                                key={url}
-                                onPress={() => setLightbox({ images: item.photoUrls, index: photo })}
-                                style={{ borderRadius: 10, height: 64, overflow: "hidden", width: 64 }}
-                              >
-                                <Image resizeMode="cover" source={{ uri: url }} style={{ height: "100%", width: "100%" }} />
-                              </AnimatedPressable>
-                            ))}
-                          </View>
+                          {/* The photos in their tray, a little below the name, every item alike (user, 2026-11-21). */}
+                          <View style={{ height: spacing.xs }} />
+                          <ItemPhotoStrip onOpenPhoto={(images, at) => setLightbox({ images, index: at })} urls={item.photoUrls} />
                         </View>
                       ))}
                     </View>
@@ -152,36 +167,53 @@ export default function MoveInChecklistScreen() {
         )}
       </ScreenScrollView>
 
-      {checklist?.canRespond ? (
+      {tenantFooter && checklist ? (
         <PinnedFooter>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <ActionButton disabled={respondState.isLoading} label="Something is different" onPress={() => setNoting(true)} variant="secondary" />
-            <ActionButton disabled={respondState.isLoading} label="Looks right" onPress={() => void answer(true)} />
+            {/* Disagree only before any answer: one round (user, 2026-11-21). */}
+            {checklist.canDispute ? (
+              <ActionButton disabled={respondState.isLoading} label="Disagree" onPress={() => setDisputing(true)} variant="secondary" />
+            ) : null}
+            <ActionButton disabled={respondState.isLoading} label={respondState.isLoading ? "Accepting…" : "Accept"} onPress={() => void accept()} />
           </View>
+          {checklist.status === "RESOLVED" ? (
+            <Text style={[type.caption, { color: colors.muted, marginTop: spacing.xs, textAlign: "center" }]}>
+              Still disagree? Raise a concern from Tenancy tools.
+            </Text>
+          ) : null}
         </PinnedFooter>
       ) : null}
 
-      {noting ? (
-        <SheetShell size="short" onClose={() => setNoting(false)} title="What is different?">
-          <View style={{ gap: spacing.md }}>
-            <FormInput
-              error={noteError}
-              label="Your note"
-              maxLength={500}
-              multiline
-              onChangeText={(value) => { setNote(value); setNoteError(undefined); }}
-              placeholder="e.g. The fan was already broken"
-              value={note}
-            />
-            <View style={{ flexDirection: "row" }}>
-              <ActionButton disabled={respondState.isLoading} label="Send note" onPress={() => void answer(false)} />
-            </View>
-          </View>
-        </SheetShell>
+      {ownerFooter ? (
+        <PinnedFooter>
+          <ActionButton label="Resolve dispute" onPress={() => router.push({ pathname: "/owner-resolve-dispute", params: { tenancyId } })} variant="gradient" />
+        </PinnedFooter>
+      ) : null}
+
+      {disputing && checklist ? (
+        <DisputeSheet
+          checklist={checklist}
+          onClose={() => setDisputing(false)}
+          onOpenPhoto={(images, at) => setLightbox({ images, index: at })}
+          tenancyId={tenancyId}
+        />
       ) : null}
 
       {refusal ? <AlertModal message={refusal} onClose={() => setRefusal(null)} /> : null}
       {lightbox ? <Lightbox images={lightbox.images} initialIndex={lightbox.index} onClose={() => setLightbox(null)} /> : null}
+    </View>
+  );
+}
+
+/** A section's heading with the owner's section art beside it (user, 2026-11-22). */
+function SectionHeading({ section, tail, title }: { section: "AMENITY" | "BATHROOM" | "ROOM"; tail: string; title: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+      {section === "BATHROOM" ? <WashroomArt size={30} /> : <RoomItemsArt size={30} />}
+      <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20 }}>
+        {title}<Text style={{ color: colors.accent }}> {tail}</Text>
+      </Text>
     </View>
   );
 }
@@ -209,9 +241,7 @@ function RoomItemsAccepted({ acceptedOn, items, loading }: { acceptedOn: string 
         if (inSection.length === 0) return null;
         return (
           <View key={section} style={{ gap: spacing.sm }}>
-            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>
-              {title}<Text style={{ color: colors.accent }}> {tail}</Text>
-            </Text>
+            <SectionHeading section={section} tail={tail} title={title} />
             <Card>
               <View style={{ gap: spacing.sm }}>
                 {inSection.map((item, index) => (
@@ -232,62 +262,6 @@ function RoomItemsAccepted({ acceptedOn, items, loading }: { acceptedOn: string 
   );
 }
 
-/** The green accepted card and the yellow one waiting on the tenant (user, 2026-11-11). */
-const CHECKLIST_TONES = {
-  accepted: { border: "#A6F4C5", caption: "#067647", colors: ["#ECFDF3", "#D1FADF"] as const, rule: "#6CE9A6" },
-  pending: { border: "#FEDF89", caption: "#B54708", colors: ["#FFFAEB", "#FEF0C7"] as const, rule: "#FEC84B" },
-};
-
-/**
- * The checklist's state on a card (user, 2026-11-11): the art, a title and
- * what it means, and below a perforated tear three counts.
- */
-function ChecklistStateCard({
-  facts,
-  message,
-  title,
-  tone,
-}: {
-  facts: { label: string; tone?: string; value: string }[];
-  message: string;
-  title: string;
-  tone: keyof typeof CHECKLIST_TONES;
-}) {
-  const { colors, fonts, type } = useTheme();
-  const palette = CHECKLIST_TONES[tone];
-  const notch = { backgroundColor: colors.background, borderColor: palette.border, borderRadius: 999, borderWidth: 1, height: 20, position: "absolute", top: -10, width: 20 } as const;
-  return (
-    <View style={{ borderRadius: radii.card, ...cardShadow(colors.shadow) }}>
-      <LinearGradient
-        colors={palette.colors}
-        end={{ x: 1, y: 1 }}
-        start={{ x: 0, y: 0 }}
-        style={{ borderColor: palette.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden" }}
-      >
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md, minHeight: 150, padding: spacing.lg }}>
-          <View style={{ flex: 1, gap: spacing.xs, minWidth: 0 }}>
-            <Text style={[type.caption, { color: palette.caption }]}>Move-in record</Text>
-            <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 22, lineHeight: 27 }}>{title}</Text>
-            <Text style={[type.caption, { color: colors.inkSoft, lineHeight: 17 }]}>{message}</Text>
-          </View>
-          <ChecklistArt pending={tone === "pending"} />
-        </View>
-        {/* The tear line: a dashed rule between two notches cut into the edges. */}
-        <View style={{ height: 1 }}>
-          <View style={{ borderColor: palette.rule, borderStyle: "dashed", borderTopWidth: 1.5, marginHorizontal: spacing.md }} />
-          <View style={[notch, { left: -11 }]} />
-          <View style={[notch, { right: -11 }]} />
-        </View>
-        <View style={{ flexDirection: "row", paddingHorizontal: spacing.lg, paddingVertical: spacing.md }}>
-          {facts.map((fact, index) => (
-            <FactColumn divided={index > 0} key={fact.label} label={fact.label} tone={fact.tone} value={fact.value} />
-          ))}
-        </View>
-      </LinearGradient>
-    </View>
-  );
-}
-
 /** A current tenant with no checklist on record: accepted. */
 function AcceptedSummaryCard({ acceptedOn, items }: { acceptedOn: string | null; items: MyRoomItem[] }) {
   const { colors } = useTheme();
@@ -298,7 +272,7 @@ function AcceptedSummaryCard({ acceptedOn, items }: { acceptedOn: string | null;
         { label: "Items", value: String(items.length) },
         { label: "Worn or damaged", tone: worn > 0 ? colors.warningText : colors.jade, value: String(worn) },
         // Accepted the day they moved in (user, 2026-11-11).
-        { label: "Accepted on", value: acceptedOn ? formatDateLong(new Date(`${acceptedOn}T12:00:00+05:30`)) : "-" },
+        { label: "Accepted on", value: acceptedOn ? formatChecklistDate(new Date(`${acceptedOn}T12:00:00+05:30`)) : "-" },
       ]}
       message="You moved in before move-in checklists began, so your room is accepted as it is."
       title="Room items accepted"
@@ -310,8 +284,9 @@ function AcceptedSummaryCard({ acceptedOn, items }: { acceptedOn: string | null;
 /** A recorded checklist still waiting on the tenant: review it. */
 function PendingReviewCard({ checklist }: { checklist: MoveInChecklist }) {
   const { colors } = useTheme();
-  const worn = checklist.items.filter((item) => item.damageLevel === "D2" || item.damageLevel === "D3").length;
-  const deadline = formatDateLong(new Date(checklist.respondBy));
+  // Recorded Damaged or Broken counts (user, 2026-11-22): checklists record a condition, not a level.
+  const worn = checklist.items.filter((item) => item.condition === "DAMAGED" || item.condition === "BROKEN" || item.damageLevel === "D2" || item.damageLevel === "D3").length;
+  const deadline = formatChecklistDate(new Date(checklist.respondBy));
   return (
     <ChecklistStateCard
       facts={[
@@ -326,10 +301,35 @@ function PendingReviewCard({ checklist }: { checklist: MoveInChecklist }) {
   );
 }
 
+/** The dispute's card: awaiting the property, then resolved and awaiting the tenant. */
+function DisputeStateCard({ asTenant, checklist }: { asTenant: boolean; checklist: MoveInChecklist }) {
+  const { colors } = useTheme();
+  const disputed = checklist.items.filter((item) => Boolean(item.disputeReason));
+  const corrected = disputed.filter((item) => item.resolution === "CORRECTED").length;
+  const items = `${disputed.length} ${disputed.length === 1 ? "item" : "items"}`;
+    return (
+      <ChecklistStateCard
+        facts={[
+          { label: "Items", value: String(checklist.items.length) },
+          { label: "Disputed", tone: colors.danger, value: String(disputed.length) },
+          { label: "Disputed on", value: checklist.disputedAt ? formatChecklistDate(new Date(checklist.disputedAt)) : "-" },
+        ]}
+        message={asTenant
+          ? `Your property is reviewing ${items}. Nothing counts as accepted until it answers.`
+          : `The tenant disputed ${items}. Resolve them below. No damage can be recorded against them until then.`}
+        title="Awaiting resolution"
+        tone="disputed"
+      />
+    );
+
+}
+
 /** Where the tenant's answer stands, said once at the top. */
 function StatusNotice({ asTenant, checklist }: { asTenant: boolean; checklist: MoveInChecklist }) {
-  const deadline = formatDateLong(new Date(checklist.respondBy));
-  if (checklist.status === "PENDING") {
+  const deadline = formatChecklistDate(new Date(checklist.respondBy));
+  // Answered disputes go back to the ordinary pending card (user, 2026-11-22): the items
+  // section says what was resolved.
+  if (checklist.status === "PENDING" || checklist.status === "RESOLVED") {
     return asTenant ? (
       <PendingReviewCard checklist={checklist} />
     ) : (
@@ -339,15 +339,43 @@ function StatusNotice({ asTenant, checklist }: { asTenant: boolean; checklist: M
   if (checklist.status === "NOTED") {
     return <NoticeBar message={checklist.tenantNote ?? ""} title={asTenant ? "You noted a difference" : "The tenant noted a difference"} tone="warning" />;
   }
+  // A dispute (user, 2026-11-21): a card of its own, like the review card, while it
+  // waits on the property and then on the tenant.
+  if (checklist.status === "DISPUTED") {
+    return <DisputeStateCard asTenant={asTenant} checklist={checklist} />;
+  }
+  return <AcceptedChecklistCard asTenant={asTenant} checklist={checklist} />;
+}
+
+/**
+ * An accepted checklist (user, 2026-11-22): the green ticket card the room-items
+ * view uses, not a notice bar. The items, how many are worn, and when it counted.
+ */
+function AcceptedChecklistCard({ asTenant, checklist }: { asTenant: boolean; checklist: MoveInChecklist }) {
+  const { colors } = useTheme();
+  const worn = checklist.items.filter((item) => item.condition === "DAMAGED" || item.condition === "BROKEN" || item.damageLevel === "D2" || item.damageLevel === "D3").length;
+  const byDefault = checklist.status === "ACCEPTED_BY_DEFAULT";
+  // The property left the dispute unanswered 48 hours: the tenant's version stands (user, 2026-11-27).
+  const lapsed = checklist.status === "LAPSED";
+  const acceptedAt = lapsed ? checklist.resolvedAt ?? checklist.respondBy : byDefault ? checklist.respondBy : checklist.respondedAt ?? checklist.respondBy;
   return (
-    <NoticeBar
-      message={checklist.status === "ACCEPTED_BY_DEFAULT" ? "There was no answer within 48 hours, so it counts as accepted." : asTenant ? "You confirmed the room is as recorded." : "The tenant confirmed the room is as recorded."}
-      title="Accepted"
-      tone="success"
+    <ChecklistStateCard
+      facts={[
+        { label: "Items", value: String(checklist.items.length) },
+        { label: "Worn or damaged", tone: worn > 0 ? colors.warningText : colors.jade, value: String(worn) },
+        { label: lapsed ? "Confirmed on" : "Accepted on", value: formatChecklistDate(new Date(acceptedAt)) },
+      ]}
+      message={lapsed
+        ? asTenant
+          ? "Your property did not answer your dispute within 48 hours, so your version of the disputed items stands."
+          : "The dispute was not answered within 48 hours, so the tenant's version of the disputed items stands."
+        : byDefault
+        ? "There was no answer within 48 hours, so it counts as accepted."
+        : asTenant ? "You confirmed the room is as recorded." : "The tenant confirmed the room is as recorded."}
+      title={lapsed ? "Room items confirmed" : "Room items accepted"}
+      tone="accepted"
     />
   );
 }
 
-function formatDateLong(date: Date) {
-  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata", year: "numeric" }).format(date);
-}
+

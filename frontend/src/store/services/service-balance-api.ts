@@ -84,10 +84,10 @@ export type ServiceBalanceTopUp = {
   providerKeyId: string;
   currency: string;
   /**
-   * The page to open for payment, rendered by our own server.
-   *
-   * <p>Razorpay's checkout is a web SDK, and the native module alternative
-   * cannot run in Expo Go — so the app opens this in the phone's browser.
+   * The page to open for payment, rendered by our own server: the FALLBACK
+   * only (2026-11-28). The app opens Razorpay's native sheet from
+   * providerOrderId and providerKeyId, and uses this page, in an in-app browser
+   * tab, only in a build without the SDK (Expo Go, an older dev build).
    */
   checkoutUrl: string;
   expiresAt: string;
@@ -145,7 +145,19 @@ export const serviceBalanceApi = api.injectEndpoints({
     getServiceBalanceTopUp: builder.query<ServiceBalanceTopUp, string>({
       query: (topUpId) => ({ url: `/api/v1/service-balance/top-ups/${topUpId}` }),
     }),
+    /**
+     * The same read, held by the server until the top-up is settled or the wait
+     * runs out (2026-11-28). Used while Razorpay's own screen covers the app,
+     * when the app's timers are paused but a reply still lands. Under the app's
+     * 20 second request timeout. A mutation, not a cached read: each ask is
+     * its own, and a dropped one must not raise the app's could-not-load screen.
+     */
+    awaitServiceBalanceTopUp: builder.mutation<ServiceBalanceTopUp, { topUpId: string; waitSeconds: number }>({
+      query: ({ topUpId, waitSeconds }) => ({ method: "GET", params: { waitSeconds }, url: `/api/v1/service-balance/top-ups/${topUpId}` }),
+    }),
   }),
+  // Fast Refresh re-runs this module on every edit; see dashboard-api.ts.
+  overrideExisting: __DEV__ ? true : "throw",
 });
 
 export const {
@@ -154,6 +166,7 @@ export const {
   useGetServiceBalanceQuery,
   useGetServiceBalanceTopUpQuery,
   useLazyGetServiceBalanceTopUpQuery,
+  useAwaitServiceBalanceTopUpMutation,
   useListServiceBalanceEntriesQuery,
   useStartServiceBalanceTopUpMutation,
 } = serviceBalanceApi;

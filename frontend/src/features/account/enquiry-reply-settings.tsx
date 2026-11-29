@@ -6,6 +6,7 @@ import { LoadFailedCard, loadFailure } from "@/components/load-failed";
 import { Card } from "@/components/card";
 import { useToast } from "@/components/toast";
 import { AccountEnquiryRepliesSkeleton } from "@/components/skeletons/account";
+import { ShareDetailsHeading } from "@/features/account/share-details-heading";
 import { ConsentTick } from "@/features/compliance/clickwrap-consent";
 import { ActionButton } from "@/features/owner/owner-ui";
 import { formatIndianPhone } from "@/features/owner/phone-display";
@@ -86,15 +87,19 @@ export function EnquiryReplySettings() {
   }
 
   return (
-    <Card>
+    // Tighter than a default card (user, 2026-11-27).
+    <Card style={{ gap: spacing.sm, padding: spacing.md }}>
+      <ShareDetailsHeading />
+
       {/* The options remain one bounded group. The agreement is visually
           separate because it gates the channel rows, while the outer card now
           keeps the complete setting together as one account section. */}
       <View
         style={{
-          borderColor: colors.border,
+          // Firmer and less round, like the card round it (user, 2026-11-28).
+          borderColor: colors.borderStrong,
           borderCurve: "continuous",
-          borderRadius: radii.card,
+          borderRadius: 12,
           borderWidth: 1,
         }}
       >
@@ -141,7 +146,7 @@ function ChannelPreferenceRow({
   const isPhone = option.channel === "CALL_BACK";
 
   const description = option.locked
-    ? "In the app. This one cannot be turned off."
+    ? "In the app by default."
     : ((option.target && isPhone ? formatIndianPhone(option.target) : option.target) ?? unavailableNote ?? "Not available on your account");
 
   return (
@@ -154,15 +159,21 @@ function ChannelPreferenceRow({
         borderTopColor: colors.border,
         borderTopWidth: first ? 0 : 1,
         flexDirection: "row",
-        gap: spacing.md,
-        padding: spacing.md,
+        gap: spacing.sm,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
       }}
     >
       {/* Bare glyph, no outlined box. Three rows of identical squares read as a
           list of buttons rather than a list of settings, and there is nothing to
           press here. */}
       <View style={{ alignItems: "center", width: 24 }}>
-        <Icon color={colors.ink} size={19} strokeWidth={2} />
+        {/* Chat and phone as blue filled glyphs (user, 2026-11-28). */}
+        {option.channel === "EMAIL" ? (
+          <Icon color={colors.ink} size={19} strokeWidth={2} />
+        ) : (
+          <Icon color={colors.primary} fill={colors.primary} size={19} strokeWidth={2} />
+        )}
       </View>
 
       <View style={{ flex: 1, gap: spacing.xxs }}>
@@ -174,9 +185,6 @@ function ChannelPreferenceRow({
         </FitText>
       </View>
 
-      {option.locked ? (
-        <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 12 }}>Default</Text>
-      ) : null}
     </View>
   );
 }

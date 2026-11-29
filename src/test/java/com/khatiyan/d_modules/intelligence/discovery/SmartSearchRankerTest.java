@@ -193,11 +193,12 @@ class SmartSearchRankerTest {
         }
 
         @Test
-        @DisplayName("a PG for anyone satisfies a search for girls")
-        void anyoneSatisfiesAudience() {
+        @DisplayName("a PG for anyone does not satisfy a search for girls: only one for girls alone does (user, 2026-11-21)")
+        void anyoneDoesNotSatisfyAudience() {
             Ranked ranked = ranker.rank(List.of(listing("coed", 1.0)), args(null, PgFor.FEMALE, null), none(), null, null);
 
-            assertThat(names(ranked.matching())).containsExactly("coed");
+            assertThat(names(ranked.matching())).isEmpty();
+            assertThat(ranked.related().get(0).missedTags()).containsExactly("not for Female");
         }
 
         @Test

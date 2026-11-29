@@ -8,7 +8,7 @@ import { ChartCard } from "@/components/charts/chart-card";
 import { EmptyState } from "@/components/empty-state";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { Section } from "@/components/section";
+import { InsightsSection } from "@/features/analytics/insights-section";
 import { GhostText, SkeletonBoundary } from "@/components/skeleton-boundary";
 import { OwnerBillingAnalyticsSkeleton, OwnerFinanceAnalyticsSkeleton, OwnerTenantsAnalyticsSkeleton } from "@/components/skeletons/owner";
 import { useHardwareBack } from "@/components/use-hardware-back";
@@ -80,10 +80,13 @@ export default function OwnerAnalyticsDivisionScreen() {
         <EmptyState description="These insights are coming in the next update." icon={ChartColumn} title={`${config.tileLabel} insights are on the way`} />
       ) : (
         <>
-          <View style={{ gap: spacing.xs }}>
-            <PeriodPill label={pillLabel} onPress={() => setPickerOpen(true)} updating={query.isFetching && !query.isLoading} />
-            {data ? <Text style={[type.caption, { color: colors.muted, textAlign: "center" }]}>{periodLine(data.period)}</Text> : null}
-          </View>
+          {/* The dates sit inside the period card now (user, 2026-11-22). */}
+          <PeriodPill
+            detail={data ? periodLine(data.period) : null}
+            label={pillLabel}
+            onPress={() => setPickerOpen(true)}
+            updating={query.isFetching && !query.isLoading}
+          />
 
           {query.isLoading || !period.hydrated ? division === "billing" ? (
             <OwnerBillingAnalyticsSkeleton periodTitle={pillLabel} />
@@ -95,14 +98,14 @@ export default function OwnerAnalyticsDivisionScreen() {
             <SkeletonBoundary>
               <View style={{ gap: spacing.lg }}>
                 <GhostText style={[type.caption, { textAlign: "center" }]}>Jul – Sep 2026 vs Apr – Jun 2026</GhostText>
-                <Section title={config.now.length > 0 ? "Right now" : PRESET_LABELS[period.preset]}>
+                <InsightsSection title={config.now.length > 0 ? "Right now" : PRESET_LABELS[period.preset]}>
                   <ChartCard sampleSize={0} status="OK" title="Loading card">
                     <View />
                   </ChartCard>
                   <ChartCard sampleSize={0} status="OK" title="Loading card">
                     <View />
                   </ChartCard>
-                </Section>
+                </InsightsSection>
               </View>
             </SkeletonBoundary>
           ) : query.isError || !data ? (
@@ -164,9 +167,9 @@ function DivisionSections({ config, data, onRetry }: { config: DivisionConfig; d
     return (
       <>
         {sections.map((section) => (
-          <Section key={section.title} title={section.title}>
+          <InsightsSection key={section.title} title={section.title}>
             {section.cards}
-          </Section>
+          </InsightsSection>
         ))}
       </>
     );
@@ -181,8 +184,8 @@ function DivisionSections({ config, data, onRetry }: { config: DivisionConfig; d
 
   return (
     <>
-      {now.length > 0 ? <Section title="Right now">{now}</Section> : null}
-      {period.length > 0 ? <Section title={periodSectionTitle(data.period)}>{period}</Section> : null}
+      {now.length > 0 ? <InsightsSection title="Right now">{now}</InsightsSection> : null}
+      {period.length > 0 ? <InsightsSection title={periodSectionTitle(data.period)}>{period}</InsightsSection> : null}
     </>
   );
 }

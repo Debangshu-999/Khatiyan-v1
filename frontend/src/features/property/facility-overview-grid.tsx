@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { BlurView } from "expo-blur";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { AirVent } from "lucide-react-native";
+import { AcIcon } from "@/components/climate-icons";
 
 import { humanizeToken } from "@/features/owner/owner-ui";
 import { cardShadow, useSoftShadow } from "@/theme/shadows";
@@ -180,7 +180,7 @@ function FacilityOverviewCell({ facility, showDivider, card = false }: { facilit
       {/* AC is drawn with lucide's air vent, as everywhere else in the app.
           Material's air-conditioner glyph is a different picture of it. */}
       {facility === "AIR_CONDITIONING" ? (
-        <AirVent color={card ? "#000000" : colors.muted} size={card ? 30 : 25} strokeWidth={1.9} style={{ flexShrink: 0 }} />
+        <AcIcon color={card ? "#000000" : colors.muted} size={card ? 30 : 25} strokeWidth={1.9} style={{ flexShrink: 0 }} />
       ) : (
         <MaterialCommunityIcons color={card ? "#000000" : colors.muted} name={iconName} size={card ? 30 : 25} style={{ flexShrink: 0 }} />
       )}

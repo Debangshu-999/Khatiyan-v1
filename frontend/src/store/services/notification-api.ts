@@ -50,9 +50,16 @@ export type RegisterDeviceRequest = {
 // chosen — the backend then falls back to role-based scoping.
 type FeedAccount = string | null | undefined;
 
-function feedUrl(path: string, account: FeedAccount) {
-  return account ? `${path}?account=${encodeURIComponent(account)}` : path;
+function feedUrl(path: string, account: FeedAccount, propertyId?: string | null) {
+  const params = [
+    account ? `account=${encodeURIComponent(account)}` : null,
+    propertyId ? `propertyId=${encodeURIComponent(propertyId)}` : null,
+  ].filter(Boolean);
+  return params.length > 0 ? `${path}?${params.join("&")}` : path;
 }
+
+/** An account, or an account and the property in view (P3.10, 2026-11-27). */
+type CountArgs = FeedAccount | { account: FeedAccount; propertyId: string | null };
 
 export const notificationApi = api.injectEndpoints({
   endpoints: (builder) => ({
@@ -66,8 +73,13 @@ export const notificationApi = api.injectEndpoints({
       providesTags: ["Notification"],
     }),
 
-    getUnreadNotificationCount: builder.query<number, FeedAccount>({
-      query: (account) => feedUrl("/api/v1/notifications/me/feed/unread-count", account),
+    // With a property, the server counts that property's unread and the
+    // account-level ones (P3.10, 2026-11-27).
+    getUnreadNotificationCount: builder.query<number, CountArgs>({
+      query: (args) =>
+        args !== null && typeof args === "object"
+          ? feedUrl("/api/v1/notifications/me/feed/unread-count", args.account, args.propertyId)
+          : feedUrl("/api/v1/notifications/me/feed/unread-count", args),
       providesTags: ["Notification"],
     }),
 
@@ -108,6 +120,15 @@ export const notificationApi = api.injectEndpoints({
       }),
       invalidatesTags: ["Notification"],
     }),
+
+    // At sign-out: this phone stops receiving the signed-out person's pushes.
+    releaseDevice: builder.mutation<void, Omit<RegisterDeviceRequest, "platform">>({
+      query: (body) => ({
+        url: "/api/v1/notifications/devices/release",
+        method: "POST",
+        body,
+      }),
+    }),
   }),
   // Fast Refresh re-runs this whole module on every edit, so injectEndpoints
   // sees endpoints it already registered and logs an error for each one — two
@@ -126,4 +147,5 @@ export const {
   useMarkAllNotificationsReadMutation,
   useMarkNotificationReadMutation,
   useRegisterDeviceMutation,
+  useReleaseDeviceMutation,
 } = notificationApi;

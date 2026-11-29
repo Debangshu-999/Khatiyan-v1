@@ -28,6 +28,12 @@ import lombok.NoArgsConstructor;
  * grant, so no caller can hand out a try that was never paid for by forgetting
  * to look first.
  *
+ * <p><b>Aadhaar has no limit on tries</b> (user, 2026-11-28). It is checked
+ * offline from the tenant's own e-Aadhaar or card QR, which costs nothing, so
+ * the tenant tries until they pass. Every other check (the retired OTP one, a
+ * PAN check through Decentro later) is paid per try and keeps its attempts.
+ * {@link #hasLimitedTries()} is the one place that says which is which.
+ *
  * <p>The result is held on the grant rather than on the attempt that produced
  * it, because "is this tenant verified" is a question about the tenancy, and
  * answering it should not mean walking a list of failures to find the one that
@@ -148,6 +154,15 @@ public class VerificationGrant extends BaseEntity {
     @Column(name = "face_matched")
     private Boolean faceMatched;
 
+    /** Taken from the tenant's Verified tenant badge, not checked again (2026-11-28). */
+    @Column(name = "from_badge", nullable = false)
+    private boolean fromBadge;
+
+    /** Marks this grant as the tenant's Verified tenant badge, reused at onboarding. */
+    public void markFromBadge() {
+        this.fromBadge = true;
+    }
+
     /** What an Aadhaar App check adds to a pass: the gender on the credential and the face check. */
     public void recordCredentialExtras(Gender verifiedGender, Boolean faceMatched) {
         this.verifiedGender = verifiedGender;
@@ -196,6 +211,10 @@ public class VerificationGrant extends BaseEntity {
             // happen.
             throw new ValidationException("Only a tenant with an account can be asked to verify");
         }
+        if (!limitedTries(serviceCode)) {
+            // No attempts to grant: whatever was sent is ignored.
+            return new VerificationGrant(tenancyId, ownerUserId, propertyId, tenantUserId, serviceCode, 0, createdByUserId);
+        }
         if (attemptsGranted < MIN_ATTEMPTS || attemptsGranted > MAX_ATTEMPTS) {
             throw new ValidationException("Choose between " + MIN_ATTEMPTS + " and " + MAX_ATTEMPTS + " attempts");
         }
@@ -203,7 +222,25 @@ public class VerificationGrant extends BaseEntity {
                 tenancyId, ownerUserId, propertyId, tenantUserId, serviceCode, attemptsGranted, createdByUserId);
     }
 
-    /** Tries left for the tenant to use. */
+    /**
+     * Whether this kind of check costs the owner nothing (user, 2026-11-28):
+     * Aadhaar is checked offline from the tenant's e-Aadhaar, with no provider,
+     * so it is never held against or charged to the Service balance.
+     */
+    public static boolean isFree(ServiceCode serviceCode) {
+        return serviceCode == ServiceCode.AADHAAR;
+    }
+
+    /** Whether this kind of check counts tries against a limit. Aadhaar does not. */
+    public static boolean limitedTries(ServiceCode serviceCode) {
+        return serviceCode != ServiceCode.AADHAAR;
+    }
+
+    public boolean hasLimitedTries() {
+        return limitedTries(serviceCode);
+    }
+
+    /** Tries left for the tenant to use. Only meaningful when {@link #hasLimitedTries()}. */
     public int attemptsRemaining() {
         return Math.max(0, attemptsGranted - attemptsUsed);
     }
@@ -224,6 +261,9 @@ public class VerificationGrant extends BaseEntity {
      * only closed for want of tries. A passed or cancelled one is not reopened.
      */
     public void addAttempts(int attempts) {
+        if (!hasLimitedTries()) {
+            throw new ValidationException("This check has no limit on tries");
+        }
         if (attempts <= 0) {
             throw new ValidationException("Add at least one attempt");
         }
@@ -239,6 +279,11 @@ public class VerificationGrant extends BaseEntity {
     public void useAttempt() {
         if (!isOpen()) {
             throw new ValidationException("This check is already finished");
+        }
+        if (!hasLimitedTries()) {
+            // Counted, never limited: an Aadhaar check does not run out.
+            this.attemptsUsed += 1;
+            return;
         }
         if (attemptsRemaining() <= 0) {
             throw new ValidationException("No attempts left. Ask the property owner for more.");
@@ -334,6 +379,9 @@ public class VerificationGrant extends BaseEntity {
 
     /** Grants more tries after the last ones ran out, at the owner's cost. */
     public void grantMoreAttempts(int additional) {
+        if (!hasLimitedTries()) {
+            throw new ValidationException("This check has no limit on tries");
+        }
         if (status == VerificationGrantStatus.VERIFIED) {
             throw new ValidationException("This check has already passed");
         }

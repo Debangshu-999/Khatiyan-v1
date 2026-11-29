@@ -26,11 +26,12 @@ export function LegendRow({
   const noteColor = noteTone === "good" ? colors.successText : noteTone === "bad" ? colors.danger : colors.muted;
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs, minWidth: 0 }}>
-      <View style={{ backgroundColor: color, borderRadius: 2, height: 10, width: 10 }} />
+      {/* A round dot, the label a shade softer than the bold value (user, 2026-11-22). */}
+      <View style={{ backgroundColor: color, borderRadius: 999, height: 9, width: 9 }} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <MarqueeText style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 12 }}>{label}</MarqueeText>
+        <MarqueeText style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>{label}</MarqueeText>
       </View>
-      <Text style={{ color: colors.ink, fontFamily: fonts.sansMedium, fontSize: 12, fontVariant: ["tabular-nums"] }}>{value}</Text>
+      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 12.5, fontVariant: ["tabular-nums"] }}>{value}</Text>
       {note ? <Text style={{ color: noteColor, fontFamily: fonts.sans, fontSize: 11 }}>{note}</Text> : null}
     </View>
   );

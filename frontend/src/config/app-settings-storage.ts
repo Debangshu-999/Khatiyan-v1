@@ -16,7 +16,13 @@ type StoredAppSettings = {
   pinnedOwnerModulesByUserId?: Record<string, string[]>;
   activeAccount?: AccountType | null;
   // Set after the first-run onboarding screen has been viewed.
+  /** Legacy: set by the removed Get started screen. Read as "has an account here". */
   hasSeenGetStarted?: boolean;
+  /**
+   * Someone has signed up or signed in on this install (2026-11-28). The app then
+   * opens on sign-in; a fresh install opens on sign-up.
+   */
+  hasSignedIn?: boolean;
   // The analytics period each user last picked. Presets only, never a custom range.
   analyticsPresetByUserId?: Record<string, string>;
   // How each user orders the Manage tab's cards (2026-10-04).
@@ -175,6 +181,6 @@ export async function saveActiveAccount(activeAccount: AccountType | null) {
   return updateSettings((current) => ({ ...current, activeAccount }));
 }
 
-export async function saveHasSeenGetStarted() {
-  return updateSettings((current) => ({ ...current, hasSeenGetStarted: true }));
+export async function saveHasSignedIn() {
+  return updateSettings((current) => ({ ...current, hasSignedIn: true }));
 }

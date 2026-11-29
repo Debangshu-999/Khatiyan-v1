@@ -26,8 +26,15 @@ public record UserSummaryResponse(
     // Gate for payout setup: Razorpay sends account correspondence to this
     // address, so an unverified one is a support hole waiting to happen.
     boolean emailVerified,
-    boolean profileCompleted
+    boolean profileCompleted,
+    /** The account holds the Verified tenant badge (user, 2026-11-28). */
+    boolean verifiedTenant
 ) {
+    /** Without the badge flag, as callers before 2026-11-28 build it. */
+    public UserSummaryResponse(UUID id, String phone, String email, String fullName, String profilePhotoUrl, UserRole role, boolean activeTenant, boolean active, boolean phoneVerified, boolean emailVerified, boolean profileCompleted) {
+        this(id, phone, email, fullName, profilePhotoUrl, role, activeTenant, active, phoneVerified, emailVerified, profileCompleted, false);
+    }
+
     public static UserSummaryResponse from(User user) {
         return new UserSummaryResponse(
             user.getId(),
@@ -40,7 +47,8 @@ public record UserSummaryResponse(
             user.isActive(),
             user.isPhoneVerified(),
             user.isEmailVerified(),
-            user.isProfileCompleted()
+            user.isProfileCompleted(),
+            user.hasVerifiedTenantBadge()
         );
     }
 }

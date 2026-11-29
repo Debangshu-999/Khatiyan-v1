@@ -50,3 +50,8 @@ export function ChecklistArt({ pending, size = 92 }: { pending: boolean; size?: 
     </Svg>
   );
 }
+
+/** The open checklist as an icon-shaped mark, for lists that take a LucideProps icon (action centre, 2026-11-22). */
+export function PendingChecklistIcon({ size = 40 }: { size?: number | string }) {
+  return <ChecklistArt pending size={typeof size === "number" ? size : Number(size) || 40} />;
+}

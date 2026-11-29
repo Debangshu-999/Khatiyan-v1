@@ -146,9 +146,9 @@ export function FilterBubble({
       onPress={onPress}
       style={{
         alignItems: "center",
-        // Unchosen: white with the search bar's edge, no tinted fill (user, 2026-11-14).
-        backgroundColor: active ? colors.primary : colors.surface,
-        borderColor: active ? colors.primary : `${colors.ink}40`,
+        // Unchosen: the notification screen's pale blue, no edge (user, 2026-11-21, every screen).
+        backgroundColor: active ? colors.primary : colors.primarySoft,
+        borderColor: active ? colors.primary : "transparent",
         // A rounded box like the food app's filter chips, not a pill (user, 2026-11-07).
         borderCurve: "continuous",
         borderRadius: FILTER_CHIP_RADIUS,

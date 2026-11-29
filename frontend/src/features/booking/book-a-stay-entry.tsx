@@ -23,7 +23,7 @@ export function BookAStayEntry({ enquiryId }: { enquiryId: string }) {
   // error/retry state. It never treats a network failure as an expired visit.
   return <View style={{ gap: spacing.xs, marginTop: spacing.sm }}>
     {options?.canBook && options.windowEndsOn ? <Text style={[type.description, { color: colors.muted }]}>Booking window ends {bookingDateLabel(options.windowEndsOn)}</Text> : null}
-    <View style={{ flexDirection: "row" }}><ActionButton icon={CalendarCheck} label={options?.existingRequestId ? "View booking" : "Book a stay"} onPress={() => router.push(options?.existingRequestId ? { pathname: "/my-booking-detail", params: { requestId: options.existingRequestId } } : { pathname: "/booking-request", params: { enquiryId } })} /></View>
+    <View style={{ flexDirection: "row" }}><ActionButton icon={CalendarCheck} label={options?.existingRequestId ? "View booking" : "Book a stay"} variant={options?.existingRequestId ? "gradient" : "primary"} onPress={() => router.push(options?.existingRequestId ? { pathname: "/my-booking-detail", params: { requestId: options.existingRequestId } } : { pathname: "/booking-request", params: { enquiryId } })} /></View>
     {/* Why this visit cannot book, under the button, beside a red warning mark (user, 2026-10-10). */}
     {options && !options.canBook && !options.existingRequestId && options.whyNot ? <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.xs }}>
       <CircleAlert color={colors.danger} size={15} strokeWidth={2.2} style={{ marginTop: 1 }} />

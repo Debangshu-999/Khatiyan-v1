@@ -1,3 +1,5 @@
+import { Scale, UtensilsCrossed } from "lucide-react-native";
+import { InfoGrid } from "@/components/info-grid";
 import { cardShadow, softShadow } from "@/theme/shadows";
 import { HelpModalClose } from "@/components/help-modal-header";
 import { WrapTitle } from "@/components/wrap-title";
@@ -451,38 +453,39 @@ function FoodItemRow({
       style={{
         backgroundColor: colors.surface,
         borderColor: colors.border,
+        borderCurve: "continuous",
         borderRadius: radii.card,
         borderWidth: 1,
-        gap: spacing.sm,
-        padding: spacing.sm + 1,
+        gap: spacing.md,
+        padding: spacing.md,
         ...cardShadow(colors.shadow),
       }}
     >
-      <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
-        <FoodItemThumb imageUrl={item.imageUrl} size={96} />
+      <View style={{ alignItems: "stretch", flexDirection: "row", gap: spacing.sm }}>
+        <FoodItemThumb imageUrl={item.imageUrl} size={84} />
         {/* Top-aligned, not centred. Centring left the name floating in the
             middle of the thumbnail with dead space above it. */}
-        <View style={{ flex: 1, gap: spacing.xxs, minWidth: 0 }}>
+        <View style={{ flex: 1, gap: spacing.xxs, minHeight: 84, minWidth: 0 }}>
           {/* Name and status share the first row so the name starts level with
               the top of the thumbnail. On its own line the chip pushed the name
               down and left the image standing a line taller than everything
               beside it. */}
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-            {/* The whole name, wrapping onto the next line, never cut off (user,
-                2026-11-07). It scrolled back and forth. flex with minWidth 0 keeps
-                the chip on the row. */}
+          {/* The name and the smaller chip on one row, the chip at the right, as other cards carry
+              theirs (user, 2026-11-22). The whole name wraps, never cut off (user, 2026-11-07). */}
+          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <WrapTitle style={[type.bodyStrong, { color: colors.ink }]}>{item.name}</WrapTitle>
+              <WrapTitle style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14, lineHeight: 18 }}>{item.name}</WrapTitle>
             </View>
             <FoodStatusChip
               icon={item.active ? "check-circle" : "pause-circle-outline"}
               label={item.active ? "Active" : "Inactive"}
+              small
               tone={item.active ? "success" : "neutral"}
             />
           </View>
-          {/* A few px of air under the name. The description sat tight against
-              it and the two read as one wrapped line. */}
-          <View style={{ marginTop: spacing.xxs }}>
+          {/* The description as the damage note's box is drawn, a grey box with a 1.5 border, no
+              label (user, 2026-11-22). Still three lines, then read more. */}
+          <View style={{ backgroundColor: colors.surfaceSunken, borderColor: colors.border, borderRadius: 8, borderWidth: 1.5, flexGrow: 1, marginTop: spacing.xs, padding: spacing.sm }}>
             {item.description ? (
               <ClampedDescription lines={3} onReadMore={onOpenDetail} text={item.description} />
             ) : (
@@ -499,17 +502,20 @@ function FoodItemRow({
 
           One row, never wrapping: the meal list marquees when it outgrows its
           share rather than pushing the unit onto a second line. */}
-      <View style={{ flexDirection: "row", gap: spacing.xxs }}>
-        <FactFill text={`Measured in ${FOOD_UNIT_LABEL[item.quantityUnit]}`} />
-        <FactFill
-          grow
-          text={tags.length > 0 ? tags.map((meal) => MEAL_LABEL[meal]).join(" · ") : "Not on any meal"}
+      {/* The two facts as a data row under a hairline (user, 2026-11-22). */}
+      <View style={{ borderColor: colors.border, borderTopWidth: 1, paddingTop: spacing.sm }}>
+        <InfoGrid
+          cells={[
+            { icon: Scale, label: "Measured in", value: FOOD_UNIT_LABEL[item.quantityUnit] },
+            { icon: UtensilsCrossed, label: "Served at", value: tags.length > 0 ? tags.map((meal) => MEAL_LABEL[meal]).join(", ") : "No meal yet" },
+          ]}
         />
       </View>
       {readOnly ? null : item.active ? (
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <ActionButton compact icon={foodIcon("pencil-outline")} label="Edit" onPress={onEdit} variant="secondary" />
+          {/* Retire first, Edit second in the purple gradient (user, 2026-11-22). */}
           <ActionButton compact icon={foodIcon("archive-arrow-down-outline")} label="Retire" onPress={onRetire} variant="dangerQuiet" />
+          <ActionButton compact icon={foodIcon("pencil-outline")} label="Edit" onPress={onEdit} variant="gradient" />
         </View>
       ) : (
         /* A retired item has two ways out: back into service, or off the list.
@@ -839,7 +845,14 @@ function FoodItemSheet({
   }
 
   return (
-    <SheetShell size="tall" animated onClose={onClose} title={item ? "Edit food item" : "Add food item"}>
+    <SheetShell
+      animated
+      // Editing, the item's photo before the title, following a new photo as it is picked (user, 2026-11-22).
+      beforeTitle={item ? <FoodItemThumb imageUrl={image.url} size={36} /> : undefined}
+      onClose={onClose}
+      size="tall"
+      title={item ? "Edit food item" : "Add food item"}
+    >
       <FormInput
         error={form.errors.name}
         label="Name"

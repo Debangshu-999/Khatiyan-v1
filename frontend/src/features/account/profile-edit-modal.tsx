@@ -11,6 +11,7 @@ import { useFormErrors } from "@/features/forms/use-form-errors";
 import { ActionButton, FormInput } from "@/features/owner/owner-ui";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
 
 export type ProfileEditField = "name" | "email";
 
@@ -59,7 +60,7 @@ export function ProfileEditModal({
       ? emailProblem(trimmed, "Enter an email address.")
       : trimmed.length < 2
         ? "Enter your full name."
-        : null;
+        : englishNameError(trimmed);
     if (!form.validate(problem ? { value: problem } : {})) {
       return;
     }
@@ -88,8 +89,7 @@ export function ProfileEditModal({
       <View style={{ gap: spacing.md }}>
         {isEmail ? (
           <Text style={[type.description, { color: colors.muted }]}>
-            Changing the current email will require you to re-verify your email. We will send a verification link to
-            the new email address.
+            Changing your email means verifying it again. We will send a link to the new email.
           </Text>
         ) : null}
         <FormInput
@@ -98,7 +98,8 @@ export function ProfileEditModal({
           keyboardType={isEmail ? "email-address" : undefined}
           label={isEmail ? "Email" : "Full name"}
           onChangeText={(next) => {
-            setValue(next);
+            // A name keeps English letters only, typed or pasted (user, 2026-11-25).
+            setValue(isEmail ? next : keepEnglishNameLetters(next));
             form.clearField("value");
           }}
           placeholder={isEmail ? "you@example.com" : "Your full name"}

@@ -21,6 +21,11 @@ public record BillingDashboardSummary(
     long unpaidCycleCount,
     long totalCollectedPaise,
     long manuallyCollectedPaise,
-    long totalDiscountPaise
+    long totalDiscountPaise,
+    /**
+     * The month (yyyy-MM) Billing lists the oldest overdue bill under, by its
+     * period start, or null with none overdue (user, 2026-11-27).
+     */
+    String oldestOverdueMonth
 ) {
 }

@@ -139,6 +139,11 @@ public class TenancyModule {
         return tenancyService.findByIds(tenancyIds);
     }
 
+    /** Whether the user has a signed tenancy open besides this one (2026-11-28). */
+    public boolean hasSignedOpenTenancy(UUID userId, UUID exceptTenancyId) {
+        return tenancyService.hasSignedOpenTenancy(userId, exceptTenancyId);
+    }
+
     public Optional<TenancyResponse> findActiveByUserId(UUID userId) {
         return tenancyService.findActiveByUserId(userId)
             .map(tenancy -> TenancyResponse.from(tenancy));
@@ -339,6 +344,16 @@ public class TenancyModule {
     public void recordMoveInChecklist(UUID tenancyId, UUID recordedBy,
             com.khatiyan.d_modules.tenancy.api.dto.MoveInChecklistInput input) {
         moveInChecklists.record(tenancyId, recordedBy, input);
+    }
+
+    /** Whether a stay's move-in checklist is disputed and not yet accepted (2026-11-21). */
+    public boolean moveInChecklistFrozen(UUID tenancyId) {
+        return moveInChecklists.frozen(tenancyId);
+    }
+
+    /** The property's stays whose checklist dispute waits on management, oldest first. */
+    public java.util.List<UUID> disputedMoveInChecklists(UUID propertyId) {
+        return moveInChecklists.disputedTenancyIds(propertyId);
     }
 
     /** The stay's own move-out checklist, set at onboarding (2026-10-29). */

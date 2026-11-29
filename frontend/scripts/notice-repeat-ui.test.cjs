@@ -45,7 +45,7 @@ test("New Notice and Edit Recurring use the standard back-enabled screen header 
 test("Make it recurring uses the app's right-aligned on/off switch with its repeat icon beside the title", () => {
   let toggle;
   function visit(node) {
-    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === "Switch"
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === "AppSwitch"
       && node.attributes.properties.some((attribute) => attribute.name?.text === "accessibilityLabel" && attribute.initializer?.text === "Make it recurring")) toggle = node;
     ts.forEachChild(node, visit);
   }
@@ -55,24 +55,22 @@ test("Make it recurring uses the app's right-aligned on/off switch with its repe
   const exports = {};
   const colors = { primary: "blue", surface: "white-surface", surfaceRaised: "raised", border: "border", borderStrong: "strong-border", ink: "ink", muted: "muted", kicker: "kicker" };
   let next;
-  vm.runInNewContext(code, { exports, Switch: "Switch", View: "View", Text: "Text", Repeat2: "Repeat2", colors, spacing, type: { body: {}, caption: {} }, setRecurring: (value) => next = value,
+  vm.runInNewContext(code, { exports, AppSwitch: "AppSwitch", View: "View", Text: "Text", Repeat2: "Repeat2", colors, spacing, type: { body: {}, caption: {} }, setRecurring: (value) => next = value,
     require(name) { assert.equal(name, "react/jsx-runtime"); return { jsx, jsxs: jsx }; },
   });
   for (const active of [false, true]) {
     const tree = exports.render(active);
     const [text, control] = tree.props.children;
-    assert.equal(control.type, "Switch", "The switch sits to the right of the text block");
+    assert.equal(control.type, "AppSwitch", "The switch sits to the right of the text block");
     assert.equal(control.props.accessibilityLabel, "Make it recurring");
     assert.equal(control.props.value, active);
-    assert.equal(control.props.trackColor.true, colors.primary);
-    assert.equal(control.props.trackColor.false, colors.borderStrong);
-    assert.equal(control.props.thumbColor, colors.surface);
+    // Its colours are the app's one switch's own (user, 2026-11-28: AppSwitch).
     assert.equal(tree.props.style.alignItems, "center", "Center the switch vertically beside the complete text block");
     assert.equal(tree.props.style.backgroundColor, colors.surfaceRaised, "The full card does not get a blue wash");
     const [title, icon] = text.props.children[0].props.children;
     assert.equal(title.props.children, "Make it recurring");
     assert.equal(icon.type, "Repeat2");
-    control.props.onValueChange(!active);
+    control.props.onChange(!active);
     assert.equal(next, !active);
   }
 });

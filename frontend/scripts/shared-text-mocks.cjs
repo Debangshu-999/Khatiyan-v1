@@ -43,4 +43,6 @@ module.exports = {
       return words.length > 2 ? `${words[0]} ${words[words.length - 1]}` : words.join(" ");
     },
   },
+  // One key per press of a Send code button (2026-11-27). Harnesses do not check it.
+  "@/lib/press-key": { idempotent: () => ({}), pressKey: () => "press" },
 };

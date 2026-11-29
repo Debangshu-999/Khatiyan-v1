@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, Switch, Text, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { CalendarClock, CircleHelp, Info, Pencil, Plus, Repeat2, Undo2, Wallet } from "lucide-react-native";
@@ -897,11 +898,9 @@ function SetBudgetSheet({ budget, month, onClose, propertyId }: { budget: Expens
               {`Received ${thisMonth ? "so far " : ""}in ${monthName}: ${formatMoneyPaise(received)}`}
             </Text>
           </View>
-          <Switch
+          <AppSwitch
             accessibilityLabel="Add this month's income"
-            onValueChange={(next) => { setUseIncome(next); form.clearField("part"); }}
-            thumbColor={colors.surface}
-            trackColor={{ false: colors.borderStrong, true: colors.primary }}
+            onChange={(next) => { setUseIncome(next); form.clearField("part"); }}
             value={useIncome}
           />
         </View>

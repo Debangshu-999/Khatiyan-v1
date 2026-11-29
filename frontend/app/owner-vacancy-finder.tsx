@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { type ComponentType, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { AirVent, BedDouble, Building2, CalendarClock, Check, ChevronDown, Filter, IndianRupee, RotateCcw, Search } from "lucide-react-native";
+import { BedDouble, Building2, CalendarClock, Check, ChevronDown, Filter, IndianRupee, type LucideProps, RotateCcw, Search } from "lucide-react-native";
+import { AcIcon } from "@/components/climate-icons";
 
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
 import { PropertyIcon } from "@/components/property-icon";
@@ -476,7 +477,7 @@ function RoomResultCard({
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           <RoomDetail icon={Building2} label="Floor" value={room.floor ? `Floor ${room.floor}` : "Unassigned"} />
           <RoomDetail icon={BedDouble} label="Occupancy" value={`${room.occupiedCount}/${room.capacity} filled`} />
-          <RoomDetail icon={AirVent} label="Conditioning" value={room.conditioning === "AC" ? "AC" : "Non-AC"} />
+          <RoomDetail icon={AcIcon} label="Conditioning" value={room.conditioning === "AC" ? "AC" : "Non-AC"} />
           <RoomDetail icon={IndianRupee} label="Rent" value={`${formatMoneyPaise(room.baseRentPaise)} / bed`} />
         </View>
 
@@ -661,7 +662,7 @@ function ChoiceRow<T extends string>({
   );
 }
 
-function RoomDetail({ icon: Icon, label, value }: { icon: typeof Building2; label: string; value: string }) {
+function RoomDetail({ icon: Icon, label, value }: { icon: ComponentType<LucideProps>; label: string; value: string }) {
   const { colors, type } = useTheme();
 
   return (

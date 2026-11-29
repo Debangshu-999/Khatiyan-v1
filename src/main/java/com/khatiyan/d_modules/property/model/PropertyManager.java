@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.property.model;
 
+import com.khatiyan.c_shared.time.AppTime;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -130,7 +131,7 @@ public class PropertyManager extends BaseEntity {
      * <p>The manager keeps their access until that day; a sweep ends them on it.
      */
     public void scheduleEnd(LocalDate endDate, String employmentEndReason, String employmentReview) {
-        if (endDate == null || !endDate.isAfter(LocalDate.now())) {
+        if (endDate == null || !endDate.isAfter(LocalDate.now(AppTime.ZONE))) {
             throw new ValidationException("A scheduled end date must be in the future.");
         }
         ensureEmploymentDatesOrdered(this.employmentStartDate, endDate);

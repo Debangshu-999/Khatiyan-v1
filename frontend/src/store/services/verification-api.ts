@@ -11,6 +11,7 @@ import { api } from "@/store/api";
 /** AADHAAR_OKYC is the retired OTP check: grants already ordered still carry it. */
 export type VerificationServiceCode = "AADHAAR_OKYC" | "AADHAAR";
 
+// EXHAUSTED never for Aadhaar, which has no limit on tries (2026-11-28).
 export type VerificationGrantStatus = "PENDING" | "VERIFIED" | "EXHAUSTED" | "CANCELLED";
 
 /**
@@ -25,9 +26,16 @@ export type VerificationGrant = {
   tenancyId: string;
   serviceCode: VerificationServiceCode;
   status: VerificationGrantStatus;
-  attemptsGranted: number;
+  /**
+   * False for Aadhaar, checked offline for free: no limit on tries, and the two
+   * counts below are null (user, 2026-11-28). Paid checks keep their attempts.
+   */
+  limitedTries: boolean;
+  /** Taken from the tenant's Verified tenant badge at onboarding (2026-11-28). */
+  fromBadge: boolean;
+  attemptsGranted: number | null;
   attemptsUsed: number;
-  attemptsRemaining: number;
+  attemptsRemaining: number | null;
   verifiedAt: string | null;
   verifiedName: string | null;
   maskedIdLastFour: string | null;
@@ -91,6 +99,20 @@ export type VerificationResult = {
   grant: VerificationGrant | null;
 };
 
+/** Whether the person holds the badge, and whether they may run the check now. */
+export type VerifiedTenantStatus = {
+  verified: boolean;
+  verifiedAt: string | null;
+  fullName: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  canVerify: boolean;
+  cannotVerifyReason: string | null;
+};
+
+/** The account check's answer: passed, or why not in words the person can read. */
+export type AccountCheckResult = { passed: boolean; refusal: string | null };
+
 export const verificationApi = api.injectEndpoints({
   endpoints: (builder) => ({
     /** Everything this tenant has been asked to complete. */
@@ -151,6 +173,35 @@ export const verificationApi = api.injectEndpoints({
     }),
 
     /**
+     * The check by the tenant's own e-Aadhaar PDF or a photo of the card's QR
+     * side (2026-11-28). The backend reads the QR, checks UIDAI's signature and
+     * the details, and answers with the settled attempt. A file it cannot use
+     * (wrong password, unreadable photo, not a genuine Aadhaar) is refused with
+     * a message and uses no attempt.
+     */
+    // The Verified tenant badge from the Account screen (user, 2026-11-28).
+    getVerifiedTenant: builder.query<VerifiedTenantStatus, void>({
+      providesTags: ["Verification"],
+      query: () => "/api/v1/me/verified-tenant",
+    }),
+    verifyAccountAadhaarFile: builder.mutation<AccountCheckResult, { fileBase64: string; password?: string }>({
+      invalidatesTags: ["Verification", "Profile", "Compliance"],
+      query: ({ fileBase64, password }) => ({
+        body: { fileBase64, password: password ?? null },
+        method: "POST",
+        url: "/api/v1/me/verified-tenant/aadhaar-file",
+      }),
+    }),
+    verifyAadhaarFile: builder.mutation<VerificationAttempt, { grantId: string; fileBase64: string; password?: string }>({
+      invalidatesTags: ["Verification", "Profile", "Compliance"],
+      query: ({ grantId, fileBase64, password }) => ({
+        body: { fileBase64, password: password ?? null },
+        method: "POST",
+        url: `/api/v1/verification/grants/${grantId}/aadhaar-file`,
+      }),
+    }),
+
+    /**
      * Where an attempt stands. A mutation rather than a query on purpose: each
      * call asks the server to look again, and a cached answer is exactly what
      * the tenant coming back from the Aadhaar App must not get.
@@ -161,12 +212,17 @@ export const verificationApi = api.injectEndpoints({
       query: ({ attemptId }) => ({ url: `/api/v1/verification/attempts/${attemptId}` }),
     }),
   }),
+  // Fast Refresh re-runs this module on every edit; see dashboard-api.ts.
+  overrideExisting: __DEV__ ? true : "throw",
 });
 
 export const {
   useListMyVerificationsQuery,
   useStartAadhaarSessionMutation,
   useCheckVerificationAttemptMutation,
+  useVerifyAadhaarFileMutation,
+  useGetVerifiedTenantQuery,
+  useVerifyAccountAadhaarFileMutation,
   useStartVerificationOtpMutation,
   useSubmitVerificationOtpMutation,
 } = verificationApi;

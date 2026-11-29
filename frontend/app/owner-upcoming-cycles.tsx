@@ -1,18 +1,24 @@
-import { useState } from "react";
-import { Text, View, type ViewStyle } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Text, View, type ViewStyle } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { Banknote, BedDouble, CalendarClock, Clock3 } from "lucide-react-native";
 
+import { ColorCalendarIcon } from "@/components/color-calendar-icon";
+import { UpcomingCycleArt } from "@/components/control-art";
+import { cardShadow } from "@/theme/shadows";
+
 import { CardNameRow, CardStatus, cardText, smallerCardText } from "@/components/card-name-row";
 import { LoadFailed } from "@/components/load-failed";
 import { EmptyState } from "@/components/empty-state";
-import { PaginationBar } from "@/components/pagination-bar";
+import { ListEnd } from "@/components/list-end";
 import { ScreenHeader } from "@/components/screen-header";
 
 import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { StatusPill } from "@/components/status-pill";
-import { OwnerPaymentListSkeleton } from "@/components/skeletons/owner";
+import { GhostIcon, GhostPill, GhostText, SkeletonBoundary, useIsSkeleton } from "@/components/skeletons/boundary";
+import { Skeleton } from "@/components/skeletons/primitives";
+import { useAccumulatedPages } from "@/hooks/use-accumulated-pages";
 import { useAvailableAccounts } from "@/features/account/accounts";
 import { formatMoneyPaise } from "@/features/owner/owner-ui";
 import { useAppSelector } from "@/store/hooks";
@@ -23,7 +29,6 @@ import {
 } from "@/store/services/billing-api";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
-import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";
 
 const NO_BILL_ILLUSTRATION = require("../assets/empty-states/No-Bill_512x436.png");
@@ -40,6 +45,8 @@ export default function OwnerUpcomingCyclesScreen() {
   const propertyId = property?.id ?? "";
 
   const [page, setPage] = useState(0);
+  // Bumped by a pull, so the pages read so far are dropped and the list starts again.
+  const [generation, setGeneration] = useState(0);
   const upcomingQuery = useListUpcomingPropertyCyclesQuery(
     { month, page, propertyId, size: UPCOMING_CYCLES_PAGE_SIZE },
     // Opened to find out what is still pending, so it asks rather than showing
@@ -47,13 +54,34 @@ export default function OwnerUpcomingCyclesScreen() {
     // on the device hears about it.
     { refetchOnMountOrArgChange: true, skip: !propertyId },
   );
-  const pageData = upcomingQuery.data;
-  const items = pageData?.items ?? [];
+  // An endless list (user, 2026-11-26: in place of the pager). Pages pile up under one key.
+  const fetched = useMemo(() => {
+    const data = upcomingQuery.currentData;
+    return data ? { ...data, items: data.items.map((item) => ({ ...item, id: item.tenancyId })) } : undefined;
+  }, [upcomingQuery.currentData]);
+  const pages = useAccumulatedPages(`${propertyId}:${month}:${generation}`, fetched);
+  const items = pages?.items ?? [];
+  const loadMore = useRef<(() => void) | null>(null);
+  loadMore.current = pages?.hasNext && !upcomingQuery.isFetching && !upcomingQuery.isError ? () => setPage(pages.page + 1) : null;
 
   return (
     <ScreenScrollView
       contentContainerStyle={{ paddingTop: spacing.xs }}
+      onRefresh={async () => {
+        setGeneration((current) => current + 1);
+        if (page === 0) {
+          await upcomingQuery.refetch();
+        } else {
+          setPage(0);
+        }
+      }}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        // Within 240 of the end, ask for the next page. Answered only when there is one.
+        if (contentSize.height - contentOffset.y - layoutMeasurement.height <= 240) loadMore.current?.();
+      }}
+      refreshable={Boolean(property)}
       safeAreaEdges={["top", "bottom"]}
+      scrollEventThrottle={16}
       surface={colors.surface}
     >
       <UpcomingCyclesHeader monthName={monthName} propertyName={property?.name ?? null} />
@@ -63,48 +91,66 @@ export default function OwnerUpcomingCyclesScreen() {
           icon={CalendarClock}
 
           title="Choose a property first"
-          description="Open the workspace tab on the home screen and select a property to view its upcoming billing cycles."
+          description="Open the Overview tab on Home and select a property to view its upcoming billing cycles."
         />
+      ) : !pages && upcomingQuery.isError ? (
+        <LoadFailed error={upcomingQuery.error} onReload={() => void upcomingQuery.refetch()} />
+      ) : !pages ? (
+        // The real pill and cards with ghost data, as far as the fold (skeleton rule).
+        <SkeletonBoundary>
+          <View style={{ gap: spacing.md }}>
+            <MonthDivider count={GHOST_CYCLES.length} label={monthName} />
+            <View style={{ gap: spacing.sm }}>
+              {GHOST_CYCLES.map((item) => <UpcomingCycleRow item={item} key={item.tenancyId} />)}
+            </View>
+          </View>
+        </SkeletonBoundary>
       ) : (
         <>
-          <MonthDivider label={monthName} />
+          <MonthDivider count={pages.totalElements} label={monthName} />
 
-          {upcomingQuery.isFetching && items.length === 0 ? (
-            <OwnerPaymentListSkeleton rows={3} />
-          ) : items.length === 0 ? (
+          {items.length === 0 ? (
             <EmptyState
               artwork={NO_BILL_ILLUSTRATION}
               title={`All cycles generated for ${monthName}`}
               description="Every active monthly tenancy has already been billed for this month. New upcoming dates appear once the month rolls over. Daily stays are billed once for the whole stay."
             />
           ) : (
-            <View style={{ gap: spacing.sm, opacity: upcomingQuery.isFetching ? 0.6 : 1 }}>
+            <View style={{ gap: spacing.sm }}>
               {items.map((item) => (
                 <UpcomingCycleRow item={item} key={item.tenancyId} />
               ))}
+              {pages.hasNext || upcomingQuery.isFetching ? (
+                <ActivityIndicator color={colors.muted} style={{ padding: spacing.sm }} />
+              ) : upcomingQuery.isError ? (
+                <LoadFailed error={upcomingQuery.error} onReload={() => void upcomingQuery.refetch()} />
+              ) : (
+                <ListEnd />
+              )}
             </View>
           )}
-
-          {pageData && pageData.totalElements > 0 ? (
-            <PaginationBar
-              hasNext={pageData.hasNext}
-              hasPrevious={pageData.hasPrevious}
-              onNext={() => setPage((current) => current + 1)}
-              onPrevious={() => setPage((current) => Math.max(0, current - 1))}
-              page={pageData.page}
-              totalElements={pageData.totalElements}
-              totalPages={pageData.totalPages}
-            />
-          ) : null}
-
-          {upcomingQuery.isError ? (
-            <LoadFailed error={upcomingQuery.error} onReload={() => void upcomingQuery.refetch()} />
-          ) : null}
         </>
       )}
     </ScreenScrollView>
   );
 }
+
+/** Sample cycles for the skeleton: never shown as text. */
+const GHOST_CYCLES = [0, 1].map((index) => ({
+  baseAmountPaise: 1_350_000,
+  currentCycleNumber: 6,
+  currentCycleStatus: "PAID",
+  currentPeriodEndDate: "2026-12-06",
+  currentPeriodStartDate: "2026-11-07",
+  nextCycleStartDate: "2026-12-07",
+  roomId: `ghost-room-${index}`,
+  roomNumber: "104",
+  tenancyEndDate: null,
+  tenancyId: `ghost-${index}`,
+  tenancyReferenceCode: "TEN-2026-000055",
+  tenantName: "Debangshu Das",
+  tenantUserId: `ghost-user-${index}`,
+})) satisfies UpcomingBillingCycle[];
 
 function UpcomingCyclesHeader({ monthName, propertyName }: { monthName: string; propertyName: string | null }) {
   return (
@@ -121,31 +167,46 @@ function UpcomingCyclesHeader({ monthName, propertyName }: { monthName: string; 
   );
 }
 
-function MonthDivider({ label }: { label: string }) {
+/**
+ * The month these cycles fall in (user, 2026-11-26: redesigned from a pale blue caps pill).
+ * A raised white pill with the coloured calendar the month switcher carries, and how many.
+ */
+function MonthDivider({ count, label }: { count: number | null; label: string }) {
   const { colors, fonts } = useTheme();
+  const skeleton = useIsSkeleton();
 
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-      <View style={{ backgroundColor: colors.borderStrong, flex: 1, height: 1 }} />
+      <View style={{ backgroundColor: colors.border, flex: 1, height: 1 }} />
       <View
         style={{
-          backgroundColor: colors.primarySoft,
+          alignItems: "center",
+          backgroundColor: colors.surface,
+          borderColor: colors.borderStrong,
+          borderCurve: "continuous",
           borderRadius: 999,
+          borderWidth: 1,
+          flexDirection: "row",
+          gap: 6,
           paddingHorizontal: spacing.md,
-          paddingVertical: 5,
+          paddingVertical: 7,
+          ...cardShadow(colors.shadow),
         }}
       >
-        <Text style={{ color: colors.primaryDeep, fontFamily: fonts.sansBold, fontSize: 10, letterSpacing: 0.8 }}>
-          {label.toUpperCase()}
-        </Text>
+        {skeleton ? <Skeleton height={18} radius={5} width={18} /> : <ColorCalendarIcon size={18} />}
+        <GhostText ghostWidth={110} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{label}</GhostText>
+        {count != null && count > 0 ? (
+          <GhostText ghostWidth={56} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 13 }}>{`· ${count} ${count === 1 ? "cycle" : "cycles"}`}</GhostText>
+        ) : null}
       </View>
-      <View style={{ backgroundColor: colors.borderStrong, flex: 1, height: 1 }} />
+      <View style={{ backgroundColor: colors.border, flex: 1, height: 1 }} />
     </View>
   );
 }
 
 function UpcomingCycleRow({ item }: { item: UpcomingBillingCycle }) {
   const { colors, fonts, type } = useTheme();
+  const skeleton = useIsSkeleton();
   const days = daysUntil(item.nextCycleStartDate);
   // A monthly tenancy on notice that ends before its next period start will
   // never get that cycle — the tenancy closes first.
@@ -155,42 +216,47 @@ function UpcomingCycleRow({ item }: { item: UpcomingBillingCycle }) {
     <View
       style={{
         backgroundColor: colors.surface,
-        borderColor: colors.border,
+        // The same depth as every card (user, 2026-11-26).
+        borderColor: colors.borderStrong,
+        borderCurve: "continuous",
         borderRadius: radii.card,
         borderWidth: 1,
         gap: spacing.md,
         padding: spacing.md,
+        ...cardShadow(colors.shadow),
       }}
     >
       <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.md }}>
-        <View style={{ alignItems: "center", height: 44, justifyContent: "center", width: 44 }}>
-          <CalendarClock color={colors.primary} size={28} strokeWidth={2.1} />
+        {/* Coloured art in an outlined square, as the other cards carry it (user, 2026-11-26). */}
+        <View style={{ alignItems: "center", borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, height: 44, justifyContent: "center", width: 44 }}>
+          {skeleton ? <Skeleton height={34} radius={8} width={34} /> : <UpcomingCycleArt size={34} />}
         </View>
 
         <View style={{ flex: 1, gap: 2 }}>
           <CardNameRow rowStyle={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-            <FitText
+            <GhostText
+              ghostWidth="60%"
               style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: cardText(17), }}
               numberOfLines={1}
             >
               {cardName(item.tenantName || "Tenant")}
-            </FitText>
+            </GhostText>
             <CardStatus>{item.tenancyEndDate != null ? <StatusPill label="On notice" tone="warning" /> : null}</CardStatus>
           </CardNameRow>
-          <FitText numberOfLines={1} style={[smallerCardText(type.caption), { color: colors.muted }]}>
+          <GhostText ghostWidth="45%" numberOfLines={1} style={[smallerCardText(type.caption), { color: colors.muted }]}>
             {item.tenancyReferenceCode}
-          </FitText>
+          </GhostText>
 
           <View style={{ alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: 4 }}>
             {item.roomNumber ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-                <BedDouble color={colors.muted} size={14} strokeWidth={2.1} />
-                <Text style={[smallerCardText(type.caption), { color: colors.ink }]}>Room {item.roomNumber}</Text>
+                <GhostIcon color={colors.muted} icon={BedDouble} size={14} strokeWidth={2.1} />
+                <GhostText ghostWidth={62} style={[smallerCardText(type.caption), { color: colors.ink }]}>{`Room ${item.roomNumber}`}</GhostText>
               </View>
             ) : null}
             <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
-              <Banknote color={colors.muted} size={14} strokeWidth={2.1} />
-              <Text style={[smallerCardText(type.caption), { color: colors.ink }]}>{formatMoneyPaise(item.baseAmountPaise)} / month</Text>
+              <GhostIcon color={colors.muted} icon={Banknote} size={14} strokeWidth={2.1} />
+              <GhostText ghostWidth={110} style={[smallerCardText(type.caption), { color: colors.ink }]}>{`${formatMoneyPaise(item.baseAmountPaise)} / month`}</GhostText>
             </View>
           </View>
         </View>
@@ -214,11 +280,11 @@ function UpcomingCycleRow({ item }: { item: UpcomingBillingCycle }) {
       </View>
 
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-        <DueChip days={days} suppressed={endsBeforeNextCycle} />
+        <GhostPill width={90}><DueChip days={days} suppressed={endsBeforeNextCycle} /></GhostPill>
         {endsBeforeNextCycle ? (
-          <Text style={[smallerCardText(type.description), { color: colors.muted, flex: 1, textAlign: "right" }]}>
-            Tenancy ends {formatFullDate(item.tenancyEndDate as string)} — before this cycle.
-          </Text>
+          <GhostText style={[smallerCardText(type.description), { color: colors.muted, flex: 1, textAlign: "right" }]}>
+            {`Tenancy ends ${formatFullDate(item.tenancyEndDate as string)}, before this cycle.`}
+          </GhostText>
         ) : null}
       </View>
     </View>
@@ -236,8 +302,9 @@ function DueChip({ days, suppressed }: { days: number; suppressed: boolean }) {
       : days === 0
         ? "Starts today"
         : `In ${days} day${days === 1 ? "" : "s"}`;
-  const color = suppressed ? colors.muted : days <= 3 ? colors.jade : colors.primary;
-  const backgroundColor = suppressed ? colors.surfaceSunken : days <= 3 ? colors.jadeSoft : colors.primarySoft;
+  // No pale blue fill (app rule): green when it is close, a neutral grey otherwise.
+  const color = suppressed ? colors.muted : days <= 3 ? colors.jade : colors.neutralText;
+  const backgroundColor = suppressed ? colors.surfaceSunken : days <= 3 ? colors.jadeSoft : colors.neutralSoft;
 
   return (
     <View style={{ alignItems: "center", backgroundColor, borderRadius: 999, flexDirection: "row", gap: 4, paddingHorizontal: spacing.sm, paddingVertical: 4 }}>
@@ -265,18 +332,20 @@ function ScheduleCell({
   const { colors, fonts, type } = useTheme();
   return (
     <View style={[{ gap: 4, minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 }, style]}>
-      <FitText
+      <GhostText
+        ghostWidth="70%"
         numberOfLines={1}
         style={[type.eyebrow, { color: colors.kicker, fontSize: 10 }]}
       >
         {label}
-      </FitText>
-      <FitText
+      </GhostText>
+      <GhostText
+        ghostWidth="55%"
         numberOfLines={1}
         style={{ color: highlight ? colors.primary : colors.ink, fontFamily: fonts.sansBold, fontSize: 14, fontVariant: ["tabular-nums"], lineHeight: 19 }}
       >
         {value}
-      </FitText>
+      </GhostText>
     </View>
   );
 }

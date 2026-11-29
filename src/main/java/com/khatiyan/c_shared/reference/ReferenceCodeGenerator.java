@@ -1,5 +1,8 @@
 package com.khatiyan.c_shared.reference;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Year;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,6 +13,15 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class ReferenceCodeGenerator {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -27,7 +39,7 @@ public class ReferenceCodeGenerator {
 
         return "%s-%d-%06d".formatted(
                 prefix,
-                Year.now().getValue(),
+                Year.now(clock).getValue(),
                 sequenceValue);
     }
 }

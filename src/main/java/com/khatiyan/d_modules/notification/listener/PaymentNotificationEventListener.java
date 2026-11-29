@@ -95,7 +95,7 @@ public class PaymentNotificationEventListener {
                 event.ownerUserId(),
                 "Payout could not be deposited",
                 "We collected " + formatAmount(event.ownerNetPaise())
-                        + " but could not deposit it into your bank. Your money is safe — please check your bank details.",
+                        + " but could not deposit it into your bank. Your money is safe. Please check your bank details.",
                 NotificationCategory.PAYMENT,
                 NotificationPriority.HIGH,
                 NotificationSubtype.PAYOUT_FAILED,

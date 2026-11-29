@@ -93,6 +93,28 @@ class ChatServiceGuardTest {
                 .hasMessageContaining("Only enquiry conversations");
     }
 
+    /** The property team chat of a current stay cannot be deleted (user, 2026-11-15). */
+    @Test
+    void aCurrentStaysTeamChatCannotBeDeleted() {
+        ChatThread thread = ChatThread.forTenancy(PROPERTY, UUID.randomUUID());
+        when(chatAccessService.requireReadable(ACTOR, thread.getId())).thenReturn(thread);
+
+        assertThatThrownBy(() -> chatService.deleteThreadForMe(ACTOR, thread.getId()))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("property team chat stays");
+    }
+
+    /** Once the stay ends its chat closes, and then it may go like any other. */
+    @Test
+    void anEndedStaysTeamChatIsNoLongerProtected() {
+        ChatThread thread = ChatThread.forTenancy(PROPERTY, UUID.randomUUID());
+        thread.close();
+
+        assertThat(ChatService.isCurrentStayTeamThread(thread)).isFalse();
+        assertThat(ChatService.isCurrentStayTeamThread(ChatThread.forEnquiry(PROPERTY, UUID.randomUUID()))).isFalse();
+        assertThat(ChatService.isCurrentStayTeamThread(ChatThread.forTenancy(PROPERTY, UUID.randomUUID()))).isTrue();
+    }
+
     @Test
     void managementReadingAThreadCannotCloseSomebodyElsesConversation() {
         ChatThread thread = ChatThread.forEnquiry(PROPERTY, UUID.randomUUID());

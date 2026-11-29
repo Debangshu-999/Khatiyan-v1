@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.staff.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -62,6 +65,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class SalaryAccountService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final PropertyModule propertyModule;
     private final ReferenceCodeGenerator referenceCodeGenerator;
@@ -287,7 +299,7 @@ public class SalaryAccountService {
     }
 
     private void settle(SalaryAccount account, long additionalAmountPaise, SalaryPaymentMethod method, LocalDate paidOn, String notes, UUID actorUserId) {
-        LocalDate effectivePaidOn = paidOn != null ? paidOn : LocalDate.now();
+        LocalDate effectivePaidOn = paidOn != null ? paidOn : LocalDate.now(clock);
         List<SalaryMonth> months = salaryMonthRepository.findBySalaryAccountIdOrderByPayrollMonthDesc(account.getId());
         for (SalaryMonth month : months) {
             long remaining = month.getNetAmountPaise() - month.getPaidAmountPaise();
@@ -303,7 +315,7 @@ public class SalaryAccountService {
         if (additionalAmountPaise > 0 && method == null) {
             throw new ValidationException("Choose a payment method for the additional settlement amount");
         }
-        account.settle(LocalDate.now(), additionalAmountPaise);
+        account.settle(LocalDate.now(clock), additionalAmountPaise);
     }
 
     @Transactional(readOnly = true)
@@ -550,7 +562,7 @@ public class SalaryAccountService {
         // Manual opens always target the current month and record today as the
         // opening day, mirroring the scheduler (which opens a month on the day it
         // first becomes due). A future payroll policy can prorate using opened_on.
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         LocalDate payrollMonth = YearMonth.from(today).atDay(1);
         if (salaryMonthRepository.findBySalaryAccountIdAndPayrollMonth(account.getId(), payrollMonth).isPresent()) {
             return detail(account);

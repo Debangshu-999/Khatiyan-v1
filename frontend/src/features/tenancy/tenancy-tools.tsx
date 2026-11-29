@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
+import { ChecklistArt } from "@/components/checklist-art";
 import { Image, Text, View, useWindowDimensions, type ImageSourcePropType } from "react-native";
-import { ClipboardCheck, FileSignature, MapPin, Utensils, Wrench } from "lucide-react-native";
+import { ArrowRight, FileSignature, MapPin, Utensils } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { FitText } from "@/components/fit-text";
@@ -18,13 +20,13 @@ import { useGetMoveInChecklistQuery, useGetMyActiveTenancyQuery } from "@/store/
 import { cardShadow, softShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
-import { CONCERNS_ARTWORK, DEPOSIT_ARTWORK } from "./tenant-tool-cards";
+import { toolTileWidth } from "./tool-tile-width";
+import { CONCERNS_ARTWORK } from "./tenant-tool-cards";
+import { EnquiriesArt } from "./enquiries-art";
+import { BillingArt } from "@/features/owner/workspace-module-icons";
+import { BookingsArt, DepositSafeArt, VisitorDeskArt } from "@/features/owner/home-tool-art";
 
 /** The owner's Billing drawing, so a bill looks the same on both sides (user, 2026-11-10). */
-const BILLING_ARTWORK = require("../../../assets/images/workspace/billing-module.png");
-const ENQUIRIES_ARTWORK = require("../../../assets/empty-states/enquiries.png");
-const VISITS_ARTWORK = require("../../../assets/images/workspace/manage_visits.png");
-const BOOKINGS_ARTWORK = require("../../../assets/icons/home-tools/bookings.png");
 
 export type TenancyTool = {
   key: string;
@@ -58,17 +60,19 @@ export function useTenancyTools(): { tools: TenancyTool[]; tenancyId: string | n
 
   const toPay = cycles.filter((cycle) => cycle.status === "UNPAID" || cycle.status === "OVERDUE").length;
   const tools: TenancyTool[] = [
-    { artwork: BILLING_ARTWORK, badge: toPay, key: "bills", route: { params: { tenancyId }, pathname: "/tenancy-bills" }, title: "Bills" },
+    // The owner's own drawings for Bills, Deposit manager, Visits and Bookings (user, 2026-11-15).
+    { art: (size: number) => <BillingArt size={size + 8} />, badge: toPay, key: "bills", route: { params: { tenancyId }, pathname: "/tenancy-bills" }, title: "Bills" },
     ...(stayOuts?.available
       ? [{ art: (size: number) => <StayOutIcon size={size} />, key: "stay-outs", route: { pathname: "/tenancy-stay-outs" }, title: "Stay outs" }]
       : []),
     { artwork: CONCERNS_ARTWORK, key: "concerns", route: { pathname: "/concerns" }, title: "Concerns" },
-    { artwork: DEPOSIT_ARTWORK, key: "deposit", route: { params: { tenancyId }, pathname: "/tenancy-deposit" }, title: "Deposit manager" },
+    { art: (size: number) => <DepositSafeArt size={size + 8} />, key: "deposit", route: { params: { tenancyId }, pathname: "/tenancy-deposit" }, title: "Deposit manager" },
     { art: (size: number) => <DamageRecordIcon size={size + 6} />, key: "damages", route: { params: { tenancyId }, pathname: "/tenancy-damages" }, title: "Damage records" },
     { art: (size: number) => <RequestDeskIcon size={size + 8} />, key: "request-desk", route: { pathname: "/tenancy-request-desk" }, title: "Request desk" },
     ...(moveIn
       ? [{
-          art: (size: number) => <ToolGlyph icon={ClipboardCheck} size={size} />,
+          // The checklist screen's own clipboard drawing (user, 2026-11-21), not a glyph on a disc.
+          art: (size: number) => <ChecklistArt pending={Boolean(moveIn.canRespond)} size={size + 8} />,
           badge: moveIn.canRespond ? 1 : 0,
           key: "move-in",
           route: { params: { role: "tenant", tenancyId }, pathname: "/move-in-checklist" },
@@ -82,21 +86,12 @@ export function useTenancyTools(): { tools: TenancyTool[]; tenancyId: string | n
     { art: (size: number) => <RedPinIcon size={size + 4} />, key: "nearby", route: { pathname: "/discovery" }, title: "Nearby" },
     // Moved here from the Account tab, with the owner's own marks (user, 2026-11-13).
     // The owner's own drawings (Home tools and the Enquiries screen), no "My" (user, 2026-11-13).
-    { artwork: ENQUIRIES_ARTWORK, key: "enquiries", route: { pathname: "/my-enquiries" }, title: "Enquiries" },
-    { artwork: VISITS_ARTWORK, key: "visits", route: { pathname: "/my-visits" }, title: "Visits" },
-    { artwork: BOOKINGS_ARTWORK, key: "bookings", route: { pathname: "/my-bookings" }, title: "Bookings" },
+    // Enquiries: its old picture redrawn in colour (user, 2026-11-15).
+    { art: (size: number) => <EnquiriesArt size={size + 8} />, key: "enquiries", route: { pathname: "/my-enquiries" }, title: "Enquiries" },
+    { art: (size: number) => <VisitorDeskArt size={size + 8} />, key: "visits", route: { pathname: "/my-visits" }, title: "Visits" },
+    { art: (size: number) => <BookingsArt size={size + 8} />, key: "bookings", route: { pathname: "/my-bookings" }, title: "Bookings" },
   ];
   return { tenancyId, tools };
-}
-
-/** A glyph on a blue disc, for tools without a drawing of their own. */
-function ToolGlyph({ icon: Icon, size }: { icon: typeof Wrench; size: number }) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ alignItems: "center", backgroundColor: colors.primary, borderRadius: 999, height: size, justifyContent: "center", width: size }}>
-      <Icon color="#FFFFFF" size={size * 0.52} strokeWidth={2} />
-    </View>
-  );
 }
 
 /** One square tile, built like the owner's pinned services. */
@@ -154,7 +149,7 @@ export function TenancyToolTile({ bare = false, tool, width }: { bare?: boolean;
 export function TenancyToolGrid({ bare = false, tools, width }: { bare?: boolean; tools: TenancyTool[]; width: number }) {
   const [measured, setMeasured] = useState(0);
   const usable = measured || width;
-  const tileWidth = usable > 0 ? Math.floor((usable - spacing.sm * 2) / 3) : 0;
+  const tileWidth = toolTileWidth(usable, spacing.sm);
   return (
     <View
       onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}
@@ -195,26 +190,56 @@ export function TenancyToolsHomeCard() {
       <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
         {/* A golden key, slanted, head down (user, 2026-11-11). */}
         <GoldenKeyIcon size={22} />
-        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 18 }}>Tenancy tools</Text>
+        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 20 }}>Tenancy tools</Text>
       </View>
       <TenancyToolGrid tools={tools.slice(0, HOME_TILE_COUNT)} width={inner} />
-      {/* A white button with a blue edge and label, the app's secondary button. */}
+      {/* A gradient button, blue into violet with a soft sheen and an arrow in a frosted disc (user, 2026-11-15). */}
       <AnimatedPressable
         accessibilityLabel="View all tenancy tools"
         accessibilityRole="button"
         onPress={() => router.push("/tenancy-tools" as never)}
-        style={{
-          alignItems: "center",
-          backgroundColor: colors.surface,
-          borderColor: colors.primary,
-          borderCurve: "continuous",
-          borderRadius: radii.card,
-          borderWidth: 1.5,
-          justifyContent: "center",
-          minHeight: 44,
-        }}
+        style={{ borderRadius: radii.card }}
       >
-        <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 14 }}>View more</Text>
+        <LinearGradient
+          colors={["#3D6BEA", "#5A5CE6", "#7A52DC"]}
+          end={{ x: 1, y: 0.5 }}
+          start={{ x: 0, y: 0.5 }}
+          style={{
+            alignItems: "center",
+            borderCurve: "continuous",
+            borderRadius: radii.card,
+            flexDirection: "row",
+            gap: spacing.sm,
+            justifyContent: "center",
+            minHeight: 46,
+            overflow: "hidden",
+            paddingHorizontal: spacing.md,
+          }}
+        >
+          {/* A light sheen across the top half. */}
+          <LinearGradient
+            colors={["rgba(255, 255, 255, 0.22)", "rgba(255, 255, 255, 0)"]}
+            end={{ x: 0.5, y: 1 }}
+            pointerEvents="none"
+            start={{ x: 0.5, y: 0 }}
+            style={{ height: "55%", left: 0, position: "absolute", right: 0, top: 0 }}
+          />
+          <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 14.5, letterSpacing: 0.2 }}>View more</Text>
+          <View
+            style={{
+              alignItems: "center",
+              backgroundColor: "rgba(255, 255, 255, 0.22)",
+              borderColor: "rgba(255, 255, 255, 0.35)",
+              borderRadius: 999,
+              borderWidth: 1,
+              height: 24,
+              justifyContent: "center",
+              width: 24,
+            }}
+          >
+            <ArrowRight color="#FFFFFF" size={14} strokeWidth={2.6} />
+          </View>
+        </LinearGradient>
       </AnimatedPressable>
     </View>
   );

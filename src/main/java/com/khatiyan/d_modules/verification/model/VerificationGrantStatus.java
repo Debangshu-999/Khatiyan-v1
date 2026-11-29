@@ -15,7 +15,8 @@ public enum VerificationGrantStatus {
     VERIFIED,
 
     /**
-     * Every granted attempt has been used and none passed.
+     * Every granted attempt has been used and none passed. Never for an
+     * Aadhaar check, which has no limit on tries (2026-11-28).
      *
      * <p>Not a verdict on the tenant — a mistyped Aadhaar number three times
      * over lands here too. The owner can grant more attempts, which costs them

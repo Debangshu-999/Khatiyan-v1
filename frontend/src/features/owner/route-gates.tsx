@@ -35,6 +35,9 @@ export const ROUTE_GATES: Record<string, { label: string; resource: ManagerResou
   "/owner-meal-attendance": { label: "Meal attendance", resource: "FOOD" },
   "/owner-meal-attendance-history": { label: "Meal attendance", resource: "FOOD" },
   "/owner-meal-ratings": { label: "Meal ratings", resource: "FOOD" },
+  "/owner-electricity": { label: "Electricity", resource: "BILLING_CYCLES" },
+  // The server checks TENANCY_RULES for recording damage (DamageRecordService.create).
+  "/owner-record-damage": { label: "Record damage", resource: "TENANCY_RULES" },
   "/owner-deposit-manager": { label: "Deposits", resource: "DEPOSITS" },
   "/owner-local-places": { label: "Nearby places", resource: "NEARBY_PLACES" },
   "/owner-notice-create": { label: "New notice", resource: "NOTICES" },

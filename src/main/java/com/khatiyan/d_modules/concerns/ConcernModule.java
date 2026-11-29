@@ -77,6 +77,10 @@ public class ConcernModule {
         return concernService.listPropertyConcernHistory(actorUserId, propertyId, page, size);
     }
 
+    public PageResponse<ConcernResponse> listPropertyConcernHistory(UUID actorUserId, UUID propertyId, int page, int size, String search) {
+        return concernService.listPropertyConcernHistory(actorUserId, propertyId, page, size, search);
+    }
+
     public List<ConcernResponse> listEscalatedConcerns(UUID actorUserId, UUID propertyId) {
         return concernService.listEscalatedConcerns(actorUserId, propertyId);
     }

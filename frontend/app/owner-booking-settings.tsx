@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Switch, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
 import { LinearGradient } from "expo-linear-gradient";
 import { CircleHelp, Info, LockKeyhole, RotateCcw, UsersRound } from "lucide-react-native";
 
@@ -28,6 +29,8 @@ import { ModeRow } from "@/features/enquiry/handler-mode-sheet";
 import { errorMessage } from "@/features/forms/server-error";
 import { isUnchanged } from "@/features/forms/unchanged";
 import { ActionButton, FormInput, IconButton, NoticeBar } from "@/features/owner/owner-ui";
+import { AssignTurnsArt, BedsArt, FromBookingArt, IncomeArt, PaidBillArt, PastEmployeesArt, TokenRecordArt } from "@/components/control-art";
+import { NoticeArt } from "@/features/owner/workspace-module-icons";
 import { useAppSelector } from "@/store/hooks";
 import {
   useCreateBookingSettingsMutation,
@@ -220,7 +223,7 @@ function BookingSettingsEditor({ propertyName, settings, readError, onReload }: 
         <ScreenHeader title="Booking" italicTail="settings." subtitle={`How bookings work at ${propertyName}.`} />
         {/* At the top, on opening the screen and again whenever a setting is
             actually changed (user, 2026-10-10). Gone once the change is saved. */}
-        {!savedOnce || dirty ? <NoticeBar tone="info" title="Changes apply to new requests" message="Existing requests keep their terms." /> : null}
+        {!savedOnce || dirty ? <NoticeCard text="Existing requests keep their terms." title="Changes apply to new requests" /> : null}
         {!baseline.configured ? <NoticeBar tone="warning" title="Set up bookings first" message="This property takes no booking requests until you save these settings." /> : null}
         {serverChanged && dirty ? <NoticeBar tone="warning" title="Settings changed elsewhere" message="Your edits are still here. Reload the latest settings before saving." /> : null}
         {readError ? <NoticeBar tone="warning" title="Could not refresh settings" message={readError} /> : null}
@@ -230,7 +233,7 @@ function BookingSettingsEditor({ propertyName, settings, readError, onReload }: 
           </View>
         ) : null}
 
-        <SettingCard title="Take a token" description="Paid directly to you to confirm a booking. The app only records it." trailing={<SettingSwitch label="Take a token" value={draft.tokenRequired} disabled={working} onChange={(value) => change("tokenRequired", value)} />}>
+        <SettingCard art={<TokenRecordArt size={34} />} compact title="Take a token" description="Paid directly to you to confirm a booking. The app only records it." trailing={<SettingSwitch label="Take a token" value={draft.tokenRequired} disabled={working} onChange={(value) => change("tokenRequired", value)} />}>
           {draft.tokenRequired ? null : <NoticeBar tone="warning" title="Bookings without a token" message="Agreeing terms confirms the booking at once. A tenant who then cancels cannot book here again for 30 days." />}
         </SettingCard>
 
@@ -238,14 +241,14 @@ function BookingSettingsEditor({ propertyName, settings, readError, onReload }: 
           <>
             {/* What the owner should know about the amount sits behind the
                 question mark, in the app's How it works sheet (user, 2026-10-10). */}
-            <SettingCard title="Token amount" trailing={<IconButton accessibilityLabel="How the token works" icon={CircleHelp} onPress={() => setTokenHelpOpen(true)} />}>
+            <SettingCard art={<IncomeArt size={34} />} compact title="Token amount" trailing={<IconButton accessibilityLabel="How the token works" icon={CircleHelp} onPress={() => setTokenHelpOpen(true)} />}>
               <FormInput label="Fixed token amount" required prefix="₹" placeholder="Enter amount" value={draft.tokenAmount} error={errors.tokenAmount} keyboardType="decimal-pad" disabled={working} onChangeText={(value) => change("tokenAmount", value)} />
             </SettingCard>
 
             {/* The rules that are not the owner's to choose sit behind the
                 question mark, in the same sheet the Token amount card opens
                 (user, 2026-10-10). The card keeps only the choice. */}
-            <SettingCard title="Token refund policy" description="Refundable if the tenant cancels?" trailing={<IconButton accessibilityLabel="Token refund rules" icon={CircleHelp} onPress={() => setRefundHelpOpen(true)} />}>
+            <SettingCard art={<PaidBillArt size={40} />} title="Token refund policy" description="Refundable if the tenant cancels?" trailing={<IconButton accessibilityLabel="Token refund rules" icon={CircleHelp} onPress={() => setRefundHelpOpen(true)} />}>
               <ModeRow label="Yes, refund the token" selected={draft.tokenRefundable === true} disabled={working} onPress={() => change("tokenRefundable", true)} />
               <ModeRow label="No, keep the token" selected={draft.tokenRefundable === false} disabled={working} onPress={() => change("tokenRefundable", false)} />
               <FieldError message={errors.tokenRefundable} />
@@ -258,20 +261,20 @@ function BookingSettingsEditor({ propertyName, settings, readError, onReload }: 
             The numbers are the server's, never typed into this screen. The pale
             blue wash was asked for on this card by name, and sets the one card
             that is read apart from the ones that are answered. */}
-        <SettingCard title="Move-in policies" tinted>
+        <SettingCard art={<FromBookingArt size={40} />} title="Move-in policies" tinted>
           <Policy heading="Move-in date" text={`A tenant chooses a move-in date ${baseline.minimumAdvanceDays} to ${baseline.maximumAdvanceDays} days after sending the request. This window is the same for every property.`} />
           <Policy heading="Date change" text={`Once the booking is confirmed, the tenant can move the date one time, by up to ${baseline.datePushMaximumDays} days. So a booking never reaches past ${baseline.maximumAdvanceDays + baseline.datePushMaximumDays} days.`} />
         </SettingCard>
 
-        <SettingCard title="Beds being vacated" description="Also offer beds an approved exit is about to free. Off shows only beds free today." trailing={<SettingSwitch label="Show beds being vacated" value={draft.showFutureVacancies} disabled={working} onChange={(value) => change("showFutureVacancies", value)} />} />
+        <SettingCard art={<BedsArt size={34} />} compact title="Beds being vacated" description="Also offer beds an approved exit is about to free. Off shows only beds free today." trailing={<SettingSwitch label="Show beds being vacated" value={draft.showFutureVacancies} disabled={working} onChange={(value) => change("showFutureVacancies", value)} />} />
 
         {/* What a tick does is said by the list itself, and only when there is someone to tick. */}
-        <SettingCard title="Booking access">
+        <SettingCard art={<PastEmployeesArt size={40} />} title="Booking access">
           <BookingAccessList propertyId={baseline.propertyId} draft={access} disabled={working} onChange={(permissions, enabled) => setAccess((current) => bookingAccessDraftAfter(current, permissions, enabled))} />
         </SettingCard>
 
         {/* The same rows as the Enquiries screen's own handler setting (user, 2026-10-10). */}
-        <SettingCard title="How requests are assigned">
+        <SettingCard art={<AssignTurnsArt size={40} />} title="How requests are assigned">
           {/* Named and ordered as the Enquiries setting is, with the same Suggested mark (user, 2026-10-11). */}
           <ModeRow suggested label="Auto assigned" description="Each new request goes to the next person in turn, so everyone gets an even share. The owner is included in the turns as well." selected={draft.assignmentMode === "SYSTEM_TURNS"} disabled={working} onPress={() => change("assignmentMode", "SYSTEM_TURNS")} />
           <ModeRow label="First to respond" description="New requests wait for anyone with booking access, you included. Whoever responds first handles the request." selected={draft.assignmentMode === "FIRST_VIEW"} disabled={working} onPress={() => change("assignmentMode", "FIRST_VIEW")} />
@@ -324,7 +327,11 @@ function BookingSettingsEditor({ propertyName, settings, readError, onReload }: 
  * One decision, in a card of its own: what it is, a line saying what it does,
  * and the control. A yes or no decision carries its switch beside the title.
  */
-function SettingCard({ title, description, trailing, tinted = false, children }: {
+function SettingCard({ art, compact = false, title, description, trailing, tinted = false, children }: {
+  /** Its colour art at the left of the heading (user, 2026-11-22). */
+  art?: ReactNode;
+  /** Tighter padding and gaps, for a card with one control (user, 2026-11-22). */
+  compact?: boolean;
   title: string;
   description?: string;
   trailing?: ReactNode;
@@ -332,17 +339,19 @@ function SettingCard({ title, description, trailing, tinted = false, children }:
   tinted?: boolean;
   children?: ReactNode;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
+  // The art, then the name and what it does, the control at the right (user, 2026-11-22).
   const heading = (
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
+      {art}
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[type.display, { color: colors.ink, fontSize: 19 }]}>{title}</Text>
-        {description ? <Text style={[type.description, { color: colors.muted }]}>{description}</Text> : null}
+        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 16, lineHeight: 21 }}>{title}</Text>
+        {description ? <Text style={[type.description, { color: colors.muted, fontSize: 12.5, lineHeight: 17 }]}>{description}</Text> : null}
       </View>
       {trailing}
     </View>
   );
-  if (!tinted) return <Card>{heading}{children}</Card>;
+  if (!tinted) return <Card style={compact ? { gap: spacing.sm, padding: spacing.md } : undefined}>{heading}{children}</Card>;
   // The section heading band's own two colours, so the wash belongs to the app.
   return (
     <Card style={{ gap: 0, overflow: "hidden", padding: 0 }}>
@@ -355,8 +364,7 @@ function SettingCard({ title, description, trailing, tinted = false, children }:
 }
 
 function SettingSwitch({ label, value, disabled, onChange }: { label: string; value: boolean; disabled: boolean; onChange: (value: boolean) => void }) {
-  const { colors } = useTheme();
-  return <Switch accessibilityLabel={label} disabled={disabled} value={value} onValueChange={onChange} thumbColor={colors.surface} trackColor={{ false: colors.borderStrong, true: colors.primary }} />;
+  return <AppSwitch accessibilityLabel={label} disabled={disabled} onChange={onChange} value={value} />;
 }
 
 /** One rule under its own heading: its name, then the rule in a plain sentence or two. */
@@ -368,6 +376,25 @@ function Policy({ heading, text }: { heading: string; text: string }) {
       {/* The tenant property board's own description type (user, 2026-10-10). */}
       <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16 }}>{text}</Text>
     </View>
+  );
+}
+
+/**
+ * The note at the top (user, 2026-11-22): a card with the notice board's art, its
+ * heading and line, on a soft blue wash, in place of the plain info bar.
+ */
+function NoticeCard({ text, title }: { text: string; title: string }) {
+  const { colors, fonts, type } = useTheme();
+  return (
+    <Card style={{ gap: 0, overflow: "hidden", padding: 0 }}>
+      <LinearGradient colors={["#EAF2FF", "#FFFFFF"]} end={{ x: 1, y: 1 }} start={{ x: 0, y: 0 }} style={{ alignItems: "center", flexDirection: "row", gap: spacing.md, padding: spacing.md }}>
+        <NoticeArt size={40} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>{title}</Text>
+          <Text style={[type.description, { color: colors.inkSoft, fontSize: 12.5, lineHeight: 17 }]}>{text}</Text>
+        </View>
+      </LinearGradient>
+    </Card>
   );
 }
 

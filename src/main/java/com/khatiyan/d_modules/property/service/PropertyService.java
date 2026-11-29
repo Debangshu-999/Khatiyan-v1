@@ -112,7 +112,8 @@ public class PropertyService {
                 request.includedMeals(),
                 request.electricityIncluded(),
                 request.bathroomType(),
-                request.availableSharingTypes(),
+                // None at creation: the room types made next fill it (P3.11.a, 2026-11-27).
+                java.util.Set.of(),
                 request.facilities(),
                 request.customFacilities(),
                 request.dailyGuestAcRatePaise(),
@@ -347,7 +348,8 @@ public class PropertyService {
                 request.includedMeals(),
                 request.electricityIncluded(),
                 request.bathroomType(),
-                request.availableSharingTypes(),
+                // Never from the form: it follows the room types (P3.11.a, 2026-11-27).
+                java.util.Set.copyOf(property.getAvailableSharingTypes()),
                 request.facilities(),
                 request.customFacilities(),
                 request.dailyGuestAcRatePaise(),

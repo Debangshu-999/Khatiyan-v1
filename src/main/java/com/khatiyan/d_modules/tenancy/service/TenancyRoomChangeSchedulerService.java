@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.tenancy.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -30,6 +33,15 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class TenancyRoomChangeSchedulerService {
 
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+
     private static final ZoneId SCHEDULER_ZONE = ZoneId.of("Asia/Kolkata");
 
     private final TenancyRoomChangeRequestService roomChangeRequestService;
@@ -57,7 +69,7 @@ public class TenancyRoomChangeSchedulerService {
         // Property timezone, matching the cron's zone. LocalDate.now() reads
         // the JVM default, so on a UTC server this would ask for "yesterday"
         // and skip every transfer due today.
-        LocalDate today = LocalDate.now(SCHEDULER_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(SCHEDULER_ZONE));
         List<UUID> requestIds = roomChangeRequestService.findDueApprovedRequestIds(today, batchSize);
 
         if (requestIds.isEmpty()) {
@@ -111,7 +123,7 @@ public class TenancyRoomChangeSchedulerService {
             zone = "${app.tenancy.room-change-execution-zone:Asia/Kolkata}")
     @SchedulerLock(name = "tenancy-expireStaleRoomChanges", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void expireStaleRoomChangeRequests() {
-        List<UUID> requestIds = roomChangeRequestService.findStaleRequestIds(Instant.now(), batchSize);
+        List<UUID> requestIds = roomChangeRequestService.findStaleRequestIds(Instant.now(clock), batchSize);
 
         if (requestIds.isEmpty()) {
             log.info("Tenancy room change scheduler found no unreviewed requests to expire");

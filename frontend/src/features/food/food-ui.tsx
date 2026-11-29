@@ -1,3 +1,4 @@
+import { FoodCategoryArt } from "@/features/food/food-art";
 import type { ComponentType } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Image, ScrollView, Text, View, type ViewStyle } from "react-native";
@@ -181,31 +182,11 @@ export function FoodProfileMark({
   name: string;
   size?: number;
 }) {
-  const { colors } = useTheme();
   const kind = category ?? categoryFromName(name);
-  const look: Record<FoodProfileCategory, { background: string; color: string; icon: MaterialIconName }> = {
-    EGGETARIAN: { background: colors.warningSoft, color: colors.warningText, icon: "egg-outline" },
-    JAIN: { background: colors.warningSoft, color: colors.accent, icon: "om" },
-    NON_VEG: { background: colors.warningSoft, color: colors.warningText, icon: "food-drumstick-outline" },
-    OTHER: { background: colors.surfaceSunken, color: colors.primary, icon: "silverware-fork-knife" },
-    PESCATARIAN: { background: colors.surfaceSunken, color: colors.primary, icon: "fish" },
-    VEG: { background: colors.successSoft, color: colors.jade, icon: "leaf" },
-  };
-  const { background, color, icon } = kind
-    ? look[kind]
-    : { background: colors.surfaceSunken, color: colors.primary, icon: "silverware-fork-knife" as MaterialIconName };
+  // The colour drawing alone, no border, filling most of its square (user, 2026-11-22).
   return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor: background,
-        borderRadius: size / 2,
-        height: size,
-        justifyContent: "center",
-        width: size,
-      }}
-    >
-      <MaterialCommunityIcons color={color} name={icon} size={Math.round(size * 0.52)} />
+    <View style={{ alignItems: "center", height: size, justifyContent: "center", width: size }}>
+      <FoodCategoryArt category={kind ?? null} size={Math.round(size * 0.86)} />
     </View>
   );
 }
@@ -364,11 +345,14 @@ export function entrySummary(entry: FoodMenuEntry): string {
 export function FoodStatusChip({
   icon,
   label,
+  small = false,
   tone,
 }: {
   /** Optional: a pill that only carries detail can go without one. */
   icon?: MaterialIconName;
   label: string;
+  /** A step smaller, for the food item cards (user, 2026-11-22). */
+  small?: boolean;
   tone: "success" | "neutral" | "warning";
 }) {
   const { colors, fonts } = useTheme();
@@ -387,12 +371,12 @@ export function FoodStatusChip({
         borderRadius: radii.pill,
         flexDirection: "row",
         gap: spacing.xxs + 1,
-        paddingHorizontal: spacing.sm,
-        paddingVertical: 4,
+        paddingHorizontal: small ? 7 : spacing.sm,
+        paddingVertical: small ? 2 : 4,
       }}
     >
-      {icon ? <MaterialCommunityIcons color={palette.ink} name={icon} size={13} /> : null}
-      <Text style={{ color: palette.ink, fontFamily: fonts.sansBold, fontSize: 11.5 }}>{label}</Text>
+      {icon ? <MaterialCommunityIcons color={palette.ink} name={icon} size={small ? 11 : 13} /> : null}
+      <Text style={{ color: palette.ink, fontFamily: fonts.sansBold, fontSize: small ? 10.5 : 11.5 }}>{label}</Text>
     </View>
   );
 }

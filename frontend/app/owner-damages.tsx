@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyDamage } from "@/components/empty-art";
 import { ActivityIndicator, Text, View } from "react-native";
+import { router } from "expo-router";
 import { ChevronDown, Plus } from "lucide-react-native";
 import { LoadFailed } from "@/components/load-failed";
 import { DamagesIcon } from "@/features/property/property-control-icons";
@@ -8,7 +9,7 @@ import { DamagesIcon } from "@/features/property/property-control-icons";
 import { AlertModal } from "@/components/alert-modal";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { EmptyState } from "@/components/empty-state";
-import { InPageDropdown, useInPageDropdown } from "@/components/anchored-dropdown";
+import { useInPageDropdown } from "@/components/anchored-dropdown";
 import { PILL_CHOICE_MAX_WIDTH, pillChoice } from "@/components/filtered-queue";
 import { SearchField } from "@/components/search-field";
 import { DAMAGE_LEVEL_OPTIONS, type DamageLevelFilter } from "@/features/damage/tenant-damage-records";
@@ -63,12 +64,13 @@ export default function OwnerDamagesScreen() {
   const { canManage } = usePropertyPermissions(propertyId);
   const manage = Boolean(property) && canManage("TENANCY_RULES");
   const [tab, setTab] = useState<Tab>("open");
-  const [recording, setRecording] = useState(false);
+  // Record damage is a screen of its own now (user, 2026-11-22), the same form as the Home tool.
+  const openRecord = () => router.push("/owner-record-damage");
   const [viewing, setViewing] = useState<DamageRecord | null>(null);
   const [editing, setEditing] = useState<DamageRecord | null>(null);
   const [fixing, setFixing] = useState<{ record: DamageRecord; outcome: "repair" | "replace" } | null>(null);
   // Record damage from Quick actions opens the sheet; Mark repaired lands on the open list (user, 2026-10-29).
-  useQuickActionIntent({ "record-damage": () => setRecording(true), "repair-item": () => setTab("open") }, manage);
+  useQuickActionIntent({ "record-damage": openRecord, "repair-item": () => setTab("open") }, manage);
 
   // Separate infinite caches retain each tab's pages. Tag invalidation refetches all
   // cached pages after a repair, edit, deletion or charge, not just the final page.
@@ -163,15 +165,14 @@ export default function OwnerDamagesScreen() {
                 accessibilityLabel={`Damage level: ${chosenLevel.label}`}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: Boolean(levelMenu.trigger) }}
-                // Pinned after a scroll it is a plain pill: no chevron, nothing to open (user, 2026-11-14).
-                disabled={searchPinned}
-                onPress={searchPinned ? undefined : levelMenu.open}
+                // Pinned after a scroll it keeps its chevron and still opens (user, 2026-11-22, reverting 2026-11-14).
+                                onPress={levelMenu.open}
                 style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: `${colors.ink}40`, borderRadius: 999, borderWidth: 1, flexDirection: "row", gap: 4, height: 36, paddingLeft: spacing.md, paddingRight: spacing.sm }}
               >
                 <Text ellipsizeMode="tail" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 12.5, maxWidth: PILL_CHOICE_MAX_WIDTH }}>
                   {pillChoice(chosenLevel.short)}
                 </Text>
-                {searchPinned ? null : <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />}
+                <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />
               </AnimatedPressable>
             </View>
           </View>
@@ -184,7 +185,7 @@ export default function OwnerDamagesScreen() {
               <StatusPill label={`${openCount} open`} textStyle={{ fontSize: 12, letterSpacing: 0, textTransform: "none" }} tone="neutral" />
               {notCharged > 0 ? <StatusPill label={`${notCharged} not charged`} textStyle={{ fontSize: 12, letterSpacing: 0, textTransform: "none" }} tone="warning" /> : null}
             </View>
-            {manage ? <RecordButton onPress={() => setRecording(true)} /> : null}
+            {manage ? <RecordButton onPress={openRecord} /> : null}
           </View>
         ) : null}
 
@@ -194,7 +195,7 @@ export default function OwnerDamagesScreen() {
           <EmptyState
             action={tab === "open" && manage ? (
               <View style={{ flexDirection: "row" }}>
-                <RecordButton onPress={() => setRecording(true)} />
+                <RecordButton onPress={openRecord} />
               </View>
             ) : undefined}
             artworkNode={<EmptyDamage size={120} />}
@@ -232,8 +233,10 @@ export default function OwnerDamagesScreen() {
         </>}
       </ScreenScrollView>
 
-      {levelMenu.trigger && !searchPinned ? (
-        <InPageDropdown onClose={levelMenu.close} trigger={levelMenu.trigger} width={180}>
+      {levelMenu.trigger ? (
+        // A bottom sheet, not a dropdown under the pill (user, 2026-11-22): on a phone the list
+        // landed in the wrong place once the search row was pinned.
+        <SheetShell onClose={levelMenu.close} size="content" title="Choose level">
           {DAMAGE_LEVEL_OPTIONS.map((option) => (
             <AnimatedPressable
               accessibilityRole="button"
@@ -243,17 +246,16 @@ export default function OwnerDamagesScreen() {
                 setLevel(option.value);
                 levelMenu.close();
               }}
-              style={{ backgroundColor: option.value === level ? colors.surfaceSunken : colors.surface, padding: spacing.md }}
+              style={{ backgroundColor: option.value === level ? colors.surfaceSunken : colors.surface, borderRadius: 12, padding: spacing.md }}
             >
               <Text style={{ color: colors.ink, fontFamily: option.value === level ? fonts.sansBold : fonts.sansMedium, fontSize: 14 }}>
                 {option.label}
               </Text>
             </AnimatedPressable>
           ))}
-        </InPageDropdown>
+        </SheetShell>
       ) : null}
 
-      {recording ? <RecordDamageSheet onClose={() => setRecording(false)} propertyId={propertyId} /> : null}
       {editing ? <RecordDamageSheet onClose={() => setEditing(null)} propertyId={propertyId} record={editing} /> : null}
       {viewing ? (
         <DamageRecordDetailSheet

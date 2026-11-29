@@ -68,7 +68,7 @@ const CLAIM_STEPS: HowItWorksStep[] = [
  * account they have no visibility of. The server refuses them too.
  */
 export default function OwnerPaymentClaimsScreen() {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   const propertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId);
   const [month, setMonth] = useState(currentMonth());
   const [guideOpen, setGuideOpen] = useState(false);
@@ -84,7 +84,6 @@ export default function OwnerPaymentClaimsScreen() {
    * stating on both sides of the wire rather than trusting one.
    */
   const claims = (claimsQuery.data ?? []).filter(isOwnerVisible);
-  const waiting = claims.filter((claim) => claim.status === "TENANT_CONFIRMED").length;
 
   /**
    * How many cards are on screen, grown as the owner reaches the bottom.
@@ -133,6 +132,19 @@ export default function OwnerPaymentClaimsScreen() {
         title="Payment"
         italicTail="claims."
         subtitle="Tenants who say they have paid. Check each against your bank statement before approving."
+        // The help beside the title (user, 2026-11-23).
+        trailing={
+          <AnimatedPressable
+            accessibilityLabel="How payment claims work"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={() => setGuideOpen(true)}
+            style={{ alignItems: "center", height: 28, justifyContent: "center", width: 28 }}
+            tapLockMs={0}
+          >
+            <CircleHelp color={colors.kicker} size={20} strokeWidth={2.4} />
+          </AnimatedPressable>
+        }
       />
 
       {/* By month, because a bank statement is read by month. A claim is filed
@@ -144,23 +156,14 @@ export default function OwnerPaymentClaimsScreen() {
       {/* The count and the explainer share a line, and the line is always
           here. A screen with no claims on it is exactly where somebody is most
           likely to be asking what this is for. */}
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-        <Text style={[type.description, { color: colors.muted, flex: 1 }]}>
-          {claims.length > 0
-            ? `${claims.length} ${claims.length === 1 ? "claim" : "claims"}${waiting > 0 ? ` · ${waiting} still waiting on you` : " · all dealt with"}`
-            : ""}
-        </Text>
-        <AnimatedPressable
-          accessibilityLabel="How payment claims work"
-          accessibilityRole="button"
-          hitSlop={10}
-          onPress={() => setGuideOpen(true)}
-          style={{ alignItems: "center", height: 26, justifyContent: "center", width: 26 }}
-          tapLockMs={0}
-        >
-        <CircleHelp color={colors.kicker} size={17} strokeWidth={2.4} />
-        </AnimatedPressable>
-      </View>
+      {/* The month's count in a pale blue pill (user, 2026-11-23). */}
+      {claims.length > 0 ? (
+        <View style={{ alignSelf: "flex-start", backgroundColor: colors.primarySoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 }}>
+          <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 12.5 }}>
+            {`${claims.length} ${claims.length === 1 ? "claim" : "claims"}`}
+          </Text>
+        </View>
+      ) : null}
 
       {guideOpen ? (
         <HowItWorksSheet

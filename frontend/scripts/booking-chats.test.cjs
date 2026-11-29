@@ -35,8 +35,8 @@ test("the owner's card and the tenant's card carry Chat beside the main button, 
 test("Chats has a Bookings section on both sides, after Enquiries", () => {
   assert.match(chatApi, /export type ChatThreadOrigin = "TENANCY" \| "ENQUIRY" \| "PERSONAL" \| "BOOKING";/);
   assert.match(chatApi, /`\$\{base\}\/properties\/\$\{propertyId\}\/threads\/bookings`/);
-  assert.match(chatTab, /\["MINE", "TENANTS", "ENQUIRIES", "BOOKINGS", "NUDGES"\]/);
-  assert.match(chatTab, /const personalOrder: PersonalSection\[\] = \["MINE", "ENQUIRIES", "BOOKINGS", "NUDGES"\];/);
+  assert.match(chatTab, /\["MINE", "TENANTS", "ENQUIRIES", "BOOKINGS"\]/);
+  assert.match(chatTab, /const personalOrder: PersonalSection\[\] = \["MINE", "ENQUIRIES", "BOOKINGS"\];/);
   assert.equal(chatTab.split('label="Bookings"').length - 1, 2, "a Bookings pill on each side");
   // A tenant's booking chats are not mixed into My chats.
   assert.match(chatTab, /thread\.origin !== "ENQUIRY" && thread\.origin !== "BOOKING"/);

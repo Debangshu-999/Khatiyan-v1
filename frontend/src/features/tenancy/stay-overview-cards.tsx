@@ -52,7 +52,6 @@ export function StayTimelineCard({
   const stayed = Math.max(0, daysBetween(startDate, today));
   const length = endDate ? Math.max(1, daysBetween(startDate, endDate)) : null;
   const progress = length ? Math.min(1, stayed / length) : null;
-  const left = endDate ? Math.max(0, daysBetween(today, endDate)) : null;
 
   return (
     <FormCard>
@@ -73,7 +72,8 @@ export function StayTimelineCard({
             />
           </View>
           <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 13, textAlign: "center" }}>
-            {`Day ${stayed + 1}${left != null ? `, ${left} ${left === 1 ? "day" : "days"} to go` : " of your stay"}`}
+            {/* "Day 2 of 61" whenever there is an end date, fixed or an open stay given notice (user, 2026-11-22). */}
+            {length != null ? `Day ${Math.min(stayed + 1, length)} of ${length}` : `Day ${stayed + 1} of your stay`}
           </Text>
         </View>
         <CalendarPageTile iso={endDate} unset />
@@ -117,6 +117,7 @@ export function AgreementDrawing({ onLight = false, size = 96 }: { /** On a whit
 export function AgreementHeroCard({
   actionLabel = "View agreement",
   badge = "Signed",
+  compact = false,
   drawingFirst = false,
   onView,
   term,
@@ -126,6 +127,11 @@ export function AgreementHeroCard({
   /** The owner's Tenancy control uses the same card with its own words (user, 2026-11-14). */
   actionLabel?: string;
   badge?: string;
+  /**
+   * One short full-width row (user, 2026-11-29: the owner's Tenancy control):
+   * a smaller drawing, the chip and title, and a small white button at the right.
+   */
+  compact?: boolean;
   /** The drawing on the left, so a long title keeps the width (user, 2026-11-14: the owner's card). */
   drawingFirst?: boolean;
   onView: () => void;
@@ -135,6 +141,38 @@ export function AgreementHeroCard({
   title?: string;
 }) {
   const { colors, fonts } = useTheme();
+  if (compact) {
+    return (
+      <View style={{ borderRadius: radii.card, ...cardShadow(colors.shadow) }}>
+        <LinearGradient
+          colors={["#1E2A78", "#3E4FC9", "#6A4FD8"]}
+          end={{ x: 1, y: 1 }}
+          start={{ x: 0, y: 0 }}
+          style={{ alignItems: "center", borderCurve: "continuous", borderRadius: radii.card, flexDirection: "row", gap: spacing.sm, overflow: "hidden", paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 }}
+        >
+          <View pointerEvents="none" style={{ backgroundColor: "rgba(255, 255, 255, 0.07)", borderRadius: 999, height: 120, position: "absolute", right: -40, top: -50, width: 120 }} />
+          <AgreementDrawing size={52} />
+          {/* The title first, the chip under it (user, 2026-11-29). */}
+          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ color: "#FFFFFF", fontFamily: fonts.display, fontSize: 17, lineHeight: 22 }}>{title}</Text>
+            <View style={{ alignSelf: "flex-start", backgroundColor: "rgba(255, 255, 255, 0.16)", borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 2 }}>
+              <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10.5 }}>{badge}</Text>
+            </View>
+          </View>
+          <AnimatedPressable
+            accessibilityLabel={actionLabel}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onView}
+            style={{ alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 999, flexDirection: "row", gap: 2, paddingLeft: 12, paddingRight: 8, paddingVertical: 7 }}
+          >
+            <Text style={{ color: "#1E2A78", fontFamily: fonts.sansBold, fontSize: 12.5 }}>{actionLabel}</Text>
+            <ChevronRight color="#1E2A78" size={14} strokeWidth={2.6} />
+          </AnimatedPressable>
+        </LinearGradient>
+      </View>
+    );
+  }
   return (
     <View style={{ borderRadius: radii.card, ...cardShadow(colors.shadow) }}>
       <LinearGradient
@@ -179,13 +217,22 @@ export function AgreementHeroCard({
  * the wallet has its arrow, then the name and one short line. Green once
  * accepted, yellow while it waits on the tenant.
  */
-export function MoveInChecklistCard({ onPress, status }: { onPress: () => void; status: "WAITING" | "NOTED" | "ACCEPTED" }) {
+export function MoveInChecklistCard({ onPress, status }: { onPress: () => void; status: "WAITING" | "NOTED" | "ACCEPTED" | "DISPUTED" | "RESOLVED" }) {
   const { colors, fonts } = useTheme();
   const accepted = status === "ACCEPTED";
   const palette = accepted
     ? { border: "#A6F4C5", colors: ["#ECFDF3", "#D1FADF"] as const, mark: "#079455", note: "#067647" }
     : { border: "#FEDF89", colors: ["#FFFAEB", "#FEF0C7"] as const, mark: "#DC6803", note: "#B54708" };
-  const note = accepted ? "Accepted" : status === "NOTED" ? "You noted a difference" : "Waiting for your answer";
+  // The dispute's two waits (user, 2026-11-21): on the property, then on the tenant.
+  const note = accepted
+    ? "Accepted"
+    : status === "NOTED"
+      ? "You noted a difference"
+      : status === "DISPUTED"
+        ? "Awaiting resolution"
+        : status === "RESOLVED"
+          ? "Dispute answered, accept it"
+          : "Waiting for your answer";
   return (
     <AnimatedPressable accessibilityLabel={`Move-in checklist, ${note}`} accessibilityRole="button" onPress={onPress} style={{ flex: 1 }}>
       <View style={{ borderRadius: radii.card, flex: 1, ...cardShadow(colors.shadow) }}>

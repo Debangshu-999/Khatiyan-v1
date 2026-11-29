@@ -256,8 +256,9 @@ class MealRatingIntegrationTest {
 
         MealRatingsSummaryResponse summary = ratings.summary(owner, property);
 
-        assertThat(summary.profileAnalytics()).hasSize(1);
-        MealRatingsSummaryResponse.MealAnalytics lunch = summary.profileAnalytics().get(0).meals().get(0);
+        // Every active plan is listed (user, 2026-11-22); only the rated one carries meals.
+        assertThat(rated(summary)).hasSize(1);
+        MealRatingsSummaryResponse.MealAnalytics lunch = rated(summary).get(0).meals().get(0);
         assertThat(lunch.mealType()).isEqualTo(MealType.LUNCH);
         assertThat(lunch.thisWeek().get(0).date()).isEqualTo(today);
         assertThat(lunch.thisWeek().get(0).rating()).isEqualTo(3.0);
@@ -298,7 +299,7 @@ class MealRatingIntegrationTest {
 
         MealRatingsSummaryResponse summary = ratings.summary(owner, property);
 
-        assertThat(summary.profileAnalytics().get(0).ratingLastWeek()).isEqualTo(3.0);
+        assertThat(rated(summary).get(0).ratingLastWeek()).isEqualTo(3.0);
         assertThat(summary.dishGroups().get(0).dishes().get(0).lastWeek()).isEqualTo(3.0);
     }
 
@@ -307,7 +308,7 @@ class MealRatingIntegrationTest {
         rating(today, first, dailyVeg, rice, 5, null);
         rating(today.minusDays(20), first, dailyVeg, rice, 1, null);
 
-        MealRatingsSummaryResponse.PlanAnalytics plan = ratings.summary(owner, property).profileAnalytics().get(0);
+        MealRatingsSummaryResponse.PlanAnalytics plan = rated(ratings.summary(owner, property)).get(0);
 
         assertThat(plan.ratingThisWeek()).isEqualTo(5.0);
         assertThat(plan.ratingLastWeek()).isNull();
@@ -578,4 +579,10 @@ class MealRatingIntegrationTest {
                 """, UUID.randomUUID(), property, id, owner, "MGR-R-" + id.toString().substring(0, 12));
         return id;
     }
+
+    /** The plans that have ratings: every active plan is listed now, the unrated ones with no meals. */
+    private static java.util.List<MealRatingsSummaryResponse.PlanAnalytics> rated(MealRatingsSummaryResponse summary) {
+        return summary.profileAnalytics().stream().filter(plan -> !plan.meals().isEmpty()).toList();
+    }
+
 }

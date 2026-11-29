@@ -36,7 +36,18 @@ public record UserIdentityResponse(
         Gender gender,
         boolean agreementReady,
         boolean identityVerified,
-        boolean genderVerified) {
+        boolean genderVerified,
+        boolean detailsLocked,
+        /** The Verified tenant badge, or null (user, 2026-11-28). */
+        VerifiedTenantBadge verifiedTenant) {
+
+    /** Without the badge, as callers before 2026-11-28 build it. */
+    public UserIdentityResponse(UUID id, String fullName, String phone, String email, boolean emailVerified,
+            String permanentAddress, String permanentAddressPincode, LocalDate dateOfBirth, Gender gender,
+            boolean agreementReady, boolean identityVerified, boolean genderVerified, boolean detailsLocked) {
+        this(id, fullName, phone, email, emailVerified, permanentAddress, permanentAddressPincode, dateOfBirth,
+                gender, agreementReady, identityVerified, genderVerified, detailsLocked, null);
+    }
 
     public static UserIdentityResponse from(User user) {
         return new UserIdentityResponse(
@@ -51,7 +62,10 @@ public record UserIdentityResponse(
                 user.getGender(),
                 user.hasAgreementIdentity(),
                 user.isIdentityLocked(),
-                user.isIdentityLocked() && user.isIdentityGenderVerified());
+                user.isIdentityLocked() && user.isIdentityGenderVerified(),
+                // Name, date of birth and gender lock at signing (2026-11-28).
+                user.areVerifiedDetailsLocked(),
+                VerifiedTenantBadge.of(user));
     }
 
     /** Age in whole years on a given day, or null when no birth date is held. */

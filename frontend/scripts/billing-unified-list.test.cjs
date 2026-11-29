@@ -16,6 +16,9 @@ function declaration(file, name) {
 
 const code = ts.transpileModule([
   declaration("src/store/services/billing-api.ts", "isDamageBill"),
+  declaration("src/store/services/billing-api.ts", "isElectricityBill"),
+  declaration("src/store/services/billing-api.ts", "electricityPeriod"),
+  declaration("src/store/services/billing-api.ts", "parseElectricityLabel"),
   declaration("app/owner-billing.tsx", "filterBillsByType"),
   declaration("app/owner-billing.tsx", "unpaidBillsFirst"),
   "exports.filterBillsByType = filterBillsByType; exports.unpaidBillsFirst = unpaidBillsFirst;",
@@ -26,6 +29,7 @@ vm.runInNewContext(code, { exports: list });
 const rent = { category: "RENT_CYCLE", cycleNumber: 3, id: "rent", lineItems: [{ label: "Rent" }], status: "PAID" };
 const damage = { category: "ONE_OFF", cycleNumber: null, id: "damage", lineItems: [{ label: "Damage DMG-2026-000012: Chair (D2), split 2" }], status: "PAID" };
 const other = { category: "ONE_OFF", cycleNumber: null, id: "other", lineItems: [{ label: "Early exit penalty" }], status: "PAID" };
+const power = { category: "ONE_OFF", cycleNumber: null, id: "power", lineItems: [{ label: "Electricity · Room 101 · 1 Nov to 23 Nov · 2 of 24 nights · 85 units" }], status: "UNPAID" };
 const ids = (cycles) => Array.from(cycles, (cycle) => cycle.id);
 
 test("the type filter splits one-off bills into damage and other, and All keeps everything", () => {
@@ -34,6 +38,13 @@ test("the type filter splits one-off bills into damage and other, and All keeps 
   assert.deepEqual(ids(list.filterBillsByType(bills, "RENT")), ["rent"]);
   assert.deepEqual(ids(list.filterBillsByType(bills, "DAMAGE")), ["damage"]);
   assert.deepEqual(ids(list.filterBillsByType(bills, "OTHER")), ["other"]);
+});
+
+test("electricity bills have their own type, and Other bills leaves them out (user, 2026-11-24)", () => {
+  const bills = [rent, damage, other, power];
+  assert.deepEqual(ids(list.filterBillsByType(bills, "ELECTRICITY")), ["power"]);
+  assert.deepEqual(ids(list.filterBillsByType(bills, "OTHER")), ["other"]);
+  assert.deepEqual(ids(list.filterBillsByType(bills, "ALL")), ["rent", "damage", "other", "power"]);
 });
 
 test("money still owed comes first, and the rest keep their order", () => {
@@ -60,16 +71,21 @@ test("the screen has one list, no tabs, and All as the default type", () => {
   assert.match(screen, /footer=\{showsRentCycles \? <UpcomingCyclesLink/);
 });
 
-test("unpaid has one icon, and Payment history's three counts wear filled marks with sentence case labels", () => {
+test("unpaid has one icon, and Payment history's three counts wear vector receipts with sentence case labels", () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const views = read("src/features/owner/bill-views.tsx");
   assert.match(views, /icon: UnpaidBillGlyph, label: "Unpaid"/);
   assert.match(views, /"UPCOMING" \? Clock3 : UnpaidBillGlyph/);
-  assert.match(read("src/features/billing/tenant-bill-card.tsx"), /"UPCOMING" \? Clock3 : UnpaidBillGlyph/);
+  // The ticket's status mark: a clock while upcoming, the one unpaid glyph otherwise (2026-11-27).
+  assert.match(read("src/features/billing/tenant-bill-card.tsx"), /upcoming \? Clock3 : UnpaidBillGlyph/);
   assert.doesNotMatch(read("src/features/owner/status-filter-marks.tsx"), /case "UNPAID":\s+return <Disc color=\{colors\.warning\} icon=\{Wallet\}/);
   const history = read("app/owner-payment-history.tsx");
   assert.match(history, /<HistoryMetric label="Unpaid" status="UNPAID"/);
-  assert.match(history, /<BillStatusMark value=\{status\} \/>/);
+  // Vector receipts with a tick, clock or cross, no filled disc (user, 2026-11-24).
+  assert.match(history, /<HistoryMetricIcon status=\{status\} \/>/);
+  assert.match(history, /PAID: "receipt-text-check"/);
+  assert.match(history, /LATE_PAY: "receipt-text-clock"/);
+  assert.match(history, /UNPAID: "receipt-text-remove"/);
   assert.doesNotMatch(history, /type\.eyebrow, \{ color: colors\.kicker, fontSize: 9/);
   assert.match(history, /cardShadow\(colors\.shadow\)/);
 });

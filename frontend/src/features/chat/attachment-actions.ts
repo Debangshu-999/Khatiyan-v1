@@ -1,5 +1,9 @@
 import { Platform } from "react-native";
 
+import { normalizeApiBaseUrl } from "@/config/api";
+import { DeviceFileError, downloadToCache, openOnDevice, saveToDevice } from "@/lib/device-files";
+import { forgetDownload, markDownloading, rememberDownload, savedLocation } from "@/features/chat/downloaded-files";
+
 import type { ChatAttachment } from "@/store/services/chat-api";
 
 /**
@@ -22,9 +26,10 @@ export class AttachmentError extends Error {}
  * log and is appended in brackets.
  */
 function fail(readable: string, cause: unknown): never {
-  const detail = cause instanceof Error ? cause.message : String(cause);
+  // The cause to the log only (user, 2026-11-29): a "Call to function…" line
+  // from the native module had reached the screen.
   console.warn(`[chat attachments] ${readable}`, cause);
-  throw new AttachmentError(detail ? `${readable}\n\n(${detail})` : readable);
+  throw new AttachmentError(readable);
 }
 
 /**
@@ -163,55 +168,54 @@ async function ensureCanSave() {
 }
 
 /**
- * Hands a document to whatever app on the device can read it.
+ * Downloads a chat file and opens it in the phone's own app (user, 2026-11-29).
  *
- * <p>Deliberately not a preview of our own. A PDF, a spreadsheet and a scan of
- * an agreement all want different readers, and the one the person already uses
- * will beat anything rendered here — it has their zoom, their annotations and
- * their print setup.
- *
- * <p>Android is handed a `content://` URI, never the `file://` one. Passing a
- * file URI across an app boundary throws `FileUriExposedException`; the content
- * URI is granted through the app's FileProvider and is what the receiving app
- * is allowed to read.
+ * <p>Through our server, not the file's public link: Cloudinary refuses PDF
+ * delivery on this account, and the server checks the reader is in the chat.
+ * The file is saved to the phone's download folder first, then handed to
+ * whichever app reads that kind of file, never a preview of our own.
  */
-export async function openFileWithApp(attachment: ChatAttachment) {
+export async function downloadAndOpenChatFile({
+  apiBaseUrl,
+  attachment,
+  messageId,
+  threadId,
+  token,
+}: {
+  apiBaseUrl: string;
+  attachment: ChatAttachment;
+  messageId: string;
+  threadId: string;
+  token: string | null;
+}) {
   if (Platform.OS !== "android") {
-    throw new AttachmentError("Opening files is only supported on Android.");
+    throw new AttachmentError("Downloading files is only available on Android.");
   }
-
-  const IntentLauncher = load(
-    "open files",
-    () => require("expo-intent-launcher") as typeof import("expo-intent-launcher"),
-  );
-  const legacyFileSystem = load(
-    "open files",
-    () => require("expo-file-system/legacy") as typeof import("expo-file-system/legacy"),
-  );
-
-  const file = await download(attachment.url, attachment.fileName);
-
-  let contentUri: string;
-  try {
-    contentUri = await legacyFileSystem.getContentUriAsync(file.uri);
-  } catch (error) {
-    // Its own step and its own message. This is the one that fails when the
-    // app's FileProvider does not cover the directory the file landed in, which
-    // says nothing about whether a reader for it exists.
-    fail("That file could not be shared with another app.", error);
+  const url = `${normalizeApiBaseUrl(apiBaseUrl)}/api/v1/chat/threads/${threadId}/messages/${messageId}/attachments/${attachment.id}/file`;
+  const mimeType = attachment.contentType ?? "application/octet-stream";
+  // Downloaded before on this phone: open the saved copy (user, 2026-11-29).
+  const already = await savedLocation(attachment.id);
+  if (already) {
+    try {
+      await openOnDevice(already, mimeType);
+      return;
+    } catch {
+      // Moved or deleted since: download it again below.
+      await forgetDownload(attachment.id);
+    }
   }
-
+  markDownloading(attachment.id, true);
   try {
-    // The literal action, because ActivityAction only enumerates the Settings
-    // screens — there is no VIEW constant to reach for.
-    await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
-      data: contentUri,
-      // Read permission for the app that gets picked. Without it the chooser
-      // still appears and the app it opens sees nothing.
-      flags: 1,
-      type: attachment.contentType ?? "*/*",
-    });
+    const cached = await downloadToCache(url, attachment.fileName ?? "file", mimeType, token ? { Authorization: `Bearer ${token}` } : undefined);
+    const saved = await saveToDevice(cached);
+    await rememberDownload(attachment.id, saved);
+    markDownloading(attachment.id, false);
+    await openOnDevice(saved, mimeType);
   } catch (error) {
-    fail("No app on this device can open that file.", error);
+    markDownloading(attachment.id, false);
+    if (error instanceof DeviceFileError) {
+      throw new AttachmentError(error.message);
+    }
+    fail("That file could not be downloaded. Try again.", error);
   }
 }

@@ -34,6 +34,23 @@ export function isDocumentUrl(url: string): boolean {
   return /\/raw\/upload\//.test(url) || /\.pdf($|[?#])/i.test(url);
 }
 
+/** Chat files: PDF, Word, Excel and CSV only (user, 2026-11-29). */
+export const CHAT_FILE_UPLOAD = {
+  extensions: ["pdf", "doc", "docx", "xls", "xlsx", "csv"],
+  maxBytes: 5 * 1024 * 1024,
+  label: "PDF, Word, Excel or CSV",
+  maxLabel: "5 MB",
+  mimeTypes: [
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/csv",
+    "text/comma-separated-values",
+  ],
+} as const;
+
 export const DOCUMENT_UPLOAD = {
   extensions: ["pdf", "doc", "docx", "xls", "xlsx", "txt"],
   maxBytes: 5 * 1024 * 1024,

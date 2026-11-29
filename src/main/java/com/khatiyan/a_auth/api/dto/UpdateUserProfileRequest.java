@@ -1,5 +1,6 @@
 package com.khatiyan.a_auth.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -13,7 +14,7 @@ public record UpdateUserProfileRequest(
 
     @NotBlank
     @Size(max = 120)
-    String fullName,
+    @EnglishName String fullName,
 
     /**
      * Stored photo URL, or blank to remove the photo.

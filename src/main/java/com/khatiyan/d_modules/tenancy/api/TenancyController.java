@@ -310,6 +310,19 @@ public class TenancyController {
      * Beds in full rooms a new monthly stay can be booked into ahead: approved
      * room changes, and stays certain to end soon. The onboarding room picker.
      */
+    /** Beds held by unsigned agreements, per room: the room picker shows them as reserved. */
+    @GetMapping("/properties/{propertyId}/held-beds")
+    public List<HeldBedsResponse> listHeldBeds(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID propertyId) {
+        return tenancyService.listHeldBeds(user.userId(), propertyId).stream()
+                .map(held -> new HeldBedsResponse(held.getRoomId(), held.getBeds()))
+                .toList();
+    }
+
+    /** One room's beds held by unsigned agreements. */
+    public record HeldBedsResponse(UUID roomId, long beds) {}
+
     @GetMapping("/properties/{propertyId}/upcoming-vacancies")
     public List<UpcomingVacancyResponse> listUpcomingVacancies(
             @AuthenticationPrincipal UserPrincipal user,

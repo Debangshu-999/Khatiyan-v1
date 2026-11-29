@@ -22,6 +22,8 @@ import com.khatiyan.d_modules.verification.api.dto.VerificationAttemptResponse;
 import com.khatiyan.d_modules.verification.api.dto.VerificationGrantResponse;
 import com.khatiyan.d_modules.verification.api.dto.VerificationResultResponse;
 import com.khatiyan.d_modules.verification.service.VerificationService;
+import com.khatiyan.d_modules.verification.aadhaarqr.AadhaarFileCredentials;
+import com.khatiyan.c_shared.exception.BusinessException;
 
 import jakarta.validation.Valid;
 
@@ -44,11 +46,50 @@ public class VerificationController {
 
     private final VerificationModule verificationModule;
     private final VerificationService verificationService;
+    private final AadhaarFileCredentials aadhaarFiles;
+    private final com.khatiyan.d_modules.verification.aadhaarqr.AadhaarCheckRateLimit aadhaarCheckRateLimit;
 
     public VerificationController(
-            VerificationModule verificationModule, VerificationService verificationService) {
+            VerificationModule verificationModule, VerificationService verificationService,
+            AadhaarFileCredentials aadhaarFiles,
+            com.khatiyan.d_modules.verification.aadhaarqr.AadhaarCheckRateLimit aadhaarCheckRateLimit) {
         this.verificationModule = verificationModule;
         this.verificationService = verificationService;
+        this.aadhaarFiles = aadhaarFiles;
+        this.aadhaarCheckRateLimit = aadhaarCheckRateLimit;
+    }
+
+    /** The upload: the e-Aadhaar PDF with its password (photos dropped 2026-11-28). */
+    public record AadhaarFileRequest(
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 14_000_000) String fileBase64,
+            @jakarta.validation.constraints.Size(max = 40) String password) {
+    }
+
+    /**
+     * A check done with the tenant's own e-Aadhaar PDF (user,
+     * 2026-11-28). The file is read and its UIDAI signature checked before an
+     * attempt is used: a wrong password or an unverified document costs nothing and
+     * says what to fix. The file is never kept.
+     */
+    @PostMapping("/grants/{grantId}/aadhaar-file")
+    public ResponseEntity<VerificationAttemptResponse> verifyWithAadhaarFile(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID grantId,
+            @Valid @RequestBody AadhaarFileRequest request) {
+        // A few checks an hour per tenant, before the file is read (user, 2026-11-28).
+        aadhaarCheckRateLimit.check(user.userId());
+        byte[] file;
+        try {
+            file = java.util.Base64.getDecoder().decode(request.fileBase64().trim());
+        } catch (IllegalArgumentException notBase64) {
+            throw new BusinessException("AADHAAR_PDF_ONLY", "Upload your e-Aadhaar PDF, downloaded from the UIDAI website.");
+        }
+        if (file.length > 10 * 1024 * 1024) {
+            throw new BusinessException("AADHAAR_FILE_TOO_LARGE", "The PDF is larger than 5 MB. Upload the e-Aadhaar as downloaded.");
+        }
+        return ResponseEntity.ok(VerificationAttemptResponse.from(verificationModule.completeWithAadhaarFile(
+                grantId, user.userId(), aadhaarFiles.read(file, request.password()))));
     }
 
     /** Everything this tenant has been asked to complete. */

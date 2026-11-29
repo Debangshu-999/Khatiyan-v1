@@ -1,6 +1,5 @@
 import { ModalTitleRule } from "@/components/modal-title-rule";
 import { SheetCloseButton } from "@/components/help-modal-header";
-import { ModalTitle } from "@/components/modal-title";
 import { useEffect, useState, type ReactNode } from "react";
 import { Animated, Keyboard, KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -28,6 +27,7 @@ export const RESEND_COOLDOWN_SECONDS = 30;
  * agreement has no sheet of its own, so it uses {@link OtpCodeSheet}.
  */
 export function OtpCodeEntry({
+  art,
   boxed = false,
   busy,
   busyLabel,
@@ -38,6 +38,8 @@ export function OtpCodeEntry({
   onSubmit,
   resending,
 }: {
+  /** A drawing beside the message (user, 2026-11-21: the signing code's phone). */
+  art?: ReactNode;
   /** Signing uses auth's six boxes with explicit confirmation. */
   boxed?: boolean;
   busy: boolean;
@@ -74,9 +76,13 @@ export function OtpCodeEntry({
 
   return (
     <View style={{ gap: spacing.md }}>
-      <Text style={[type.modalDescription, { color: colors.muted }, boxed ? { fontFamily: fonts.sans } : undefined]}>
-        {message}
-      </Text>
+      {/* Smaller beside its drawing (user, 2026-11-21). */}
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+        {art ?? null}
+        <Text style={[type.modalDescription, { color: colors.muted, flex: 1 }, boxed ? { fontFamily: fonts.sans, fontSize: 13.5, lineHeight: 19 } : undefined]}>
+          {message}
+        </Text>
+      </View>
 
       {boxed ? (
         <OtpBoxes value={otp} onChangeText={setOtp} busy={busy || resending} />
@@ -124,6 +130,7 @@ export function OtpCodeEntry({
  * would leave the person confirming something they can no longer see.
  */
 export function OtpCodeSheet({
+  art,
   busy,
   busyLabel,
   cooldownSeconds = RESEND_COOLDOWN_SECONDS,
@@ -151,6 +158,8 @@ export function OtpCodeSheet({
   onSubmit: (otp: string) => void;
   resending: boolean;
   title: string;
+  /** A drawing beside the message. */
+  art?: ReactNode;
 }) {
   const { colors, fonts } = useTheme();
   const { room: keyboardRoom } = useKeyboardRoom();
@@ -181,13 +190,16 @@ export function OtpCodeSheet({
             }}
           >
             <View>
-              <ModalTitle style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 22, textAlign: "center" }}>
+              {/* At the left like every other sheet's title (user, 2026-11-21): centred inside
+                  ModalTitle's 80% box it sat off to one side. */}
+              <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.modalTitle, fontSize: 22 }}>
                 {title}
-              </ModalTitle>
+              </Text>
               <ModalTitleRule />
             </View>
 
             <OtpCodeEntry
+              art={art}
               boxed
               busy={busy}
               busyLabel={busyLabel}

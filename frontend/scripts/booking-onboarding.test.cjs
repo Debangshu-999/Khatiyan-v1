@@ -74,9 +74,18 @@ test("the wizard onboards a booking with its agreed terms locked, through the bo
   assert.match(wizard, /setRoomId\(booking\.roomId\);/);
   assert.match(wizard, /setStartDate\(startOfToday\(\)\);/);
   assert.match(wizard, /nameLockedTo=\{fromBooking \? booking\?\.tenantName \?\? null : null\}/);
-  for (const label of ["Room", "Rent / month", "Deposit", "Start date"]) {
-    assert.ok(new RegExp(`<Field label="${label}">\\s+<LockedValue`).test(wizard), label);
+  // Shown locked in one card of the booking's terms (user, 2026-11-21): room, rent, deposit, start.
+  assert.match(wizard, /<BookingTermsCard/);
+  for (const prop of ["roomNumber=", "rentPaise=", "depositPaise=", "startDate="]) {
+    assert.ok(wizard.includes(prop), prop);
   }
+  const card = read("src/features/owner/onboard-room-step.tsx");
+  for (const label of ["Rent / month", "Deposit", "Starts", "Agreed in the booking"]) {
+    assert.ok(card.includes(label), label);
+  }
+  // Nothing on it is an input.
+  const bookingCard = card.slice(card.indexOf("export function BookingTermsCard"));
+  assert.doesNotMatch(bookingCard.slice(0, bookingCard.search(/\r?\n\}\r?\n/)), /TextInput|onChangeText|onPress/);
   // No room picker and no rent or deposit inputs from a booking.
   assert.match(wizard, /\{selectedProperty && !fromBooking \? \(/);
   assert.match(wizard, /\{roomId && !fromBooking \? \(/);

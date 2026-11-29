@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, Modal, Pressable, Text, View } from "react-native";
+import { Animated, Dimensions, Easing, Modal, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { X } from "lucide-react-native";
+import { useSegments } from "expo-router";
+import { useTabBarHidden } from "@/components/tab-bar-visibility";
+import { Check, X } from "lucide-react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
-import { StatusIcon, statusTonePalette, type StatusTone } from "@/components/status-icon";
+import { useBottomBarHeight } from "@/components/bottom-bar-store";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -83,6 +85,20 @@ type ToastContextValue = {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const AUTO_DISMISS_MS = 3000;
+
+/** The bottom tab bar's row, over the home-indicator inset (app/(tabs)/_layout.tsx). */
+const TAB_BAR_HEIGHT = 60;
+
+/**
+ * A solid banner per type (user, 2026-11-27, after a job app's toast): teal when
+ * it worked, red when it failed, amber when it did not happen. The same in both
+ * themes, white text on each.
+ */
+const TOAST_FILL: Record<ToastTone, string> = {
+  ok: "#14A88C",
+  error: "#DC3B42",
+  warning: "#D97706",
+};
 const MAX_TOASTS = 4;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -180,6 +196,24 @@ function ToastViewport({
   toasts: ToastItem[];
 }) {
   const insets = useSafeAreaInsets();
+  // Just above the tab bar where it shows, else just above the screen's edge (user, 2026-11-27).
+  // A screen inside a tab can take the bar away (the unsigned Tenancy tab, 2026-11-28).
+  const tabBarHidden = useTabBarHidden();
+  const overTabBar = useSegments()[0] === "(tabs)" && !tabBarHidden;
+  // Just above a screen's pinned footer, which already clears the tab bar and the inset.
+  const footerHeight = useBottomBarHeight();
+  // The toast window is a little short on its first frame: Android grows it to the
+  // whole screen a frame later, for the translucent system bars. A toast laid out
+  // then sat that much too high and dropped into place as it faded in (user,
+  // 2026-11-28). So the toasts wait, unseen, until the window has its real height,
+  // and only then rise from below. A short fallback covers a window that never
+  // reports the expected height (split screen), so no toast is held back for good.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const fallback = setTimeout(() => setSettled(true), 160);
+    return () => clearTimeout(fallback);
+  }, []);
+  const fullHeight = Dimensions.get(Platform.OS === "android" ? "screen" : "window").height;
 
   return (
     <Modal
@@ -194,6 +228,9 @@ function ToastViewport({
       <Pressable
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
+        onLayout={(event) => {
+          if (Math.abs(event.nativeEvent.layout.height - fullHeight) <= 2) setSettled(true);
+        }}
         onPress={onDismissAll}
         style={{ flex: 1 }}
       >
@@ -201,14 +238,14 @@ function ToastViewport({
           pointerEvents="box-none"
           style={{
             gap: spacing.sm,
-            left: spacing.md,
+            bottom: footerHeight > 0 ? footerHeight + spacing.sm : insets.bottom + (overTabBar ? TAB_BAR_HEIGHT + spacing.sm : spacing.sm + 4),
+            left: spacing.sm,
             position: "absolute",
-            right: spacing.md,
-            top: insets.top + spacing.sm,
+            right: spacing.sm,
           }}
         >
           {toasts.map((toast) => (
-            <ToastCard key={toast.id} onDismiss={onDismiss} toast={toast} />
+            <ToastCard key={toast.id} onDismiss={onDismiss} ready={settled} toast={toast} />
           ))}
         </View>
       </Pressable>
@@ -216,8 +253,8 @@ function ToastViewport({
   );
 }
 
-function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
-  const { colors, fonts } = useTheme();
+function ToastCard({ toast, onDismiss, ready }: { toast: ToastItem; onDismiss: (id: string) => void; ready: boolean }) {
+  const { fonts } = useTheme();
   const anim = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
 
@@ -235,60 +272,66 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
   }, [anim, onDismiss, toast.id]);
 
   useEffect(() => {
+    // Held at the start, unseen, until the toast window has settled (see ToastViewport).
+    if (!ready) return undefined;
     Animated.timing(anim, {
-      duration: 240,
+      duration: 280,
       easing: Easing.out(Easing.cubic),
       toValue: 1,
       useNativeDriver: true,
     }).start();
     const timer = setTimeout(close, AUTO_DISMISS_MS);
     return () => clearTimeout(timer);
-  }, [anim, close]);
+  }, [anim, close, ready]);
 
-  // One lookup for the mark and the rule beneath it, so they cannot disagree.
-  const tone: StatusTone = toast.tone === "ok" ? "success" : toast.tone;
-  const { fill } = statusTonePalette(tone, colors);
-
-  const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [-44, 0] });
+  // Rises gently from below into place, and sinks back the same way when it goes.
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [32, 0] });
 
   return (
-    <Animated.View style={{ alignSelf: "flex-start", maxWidth: "100%", opacity: anim, transform: [{ translateX }] }}>
-      <View
+    <Animated.View style={{ opacity: anim, transform: [{ translateY }] }}>
+      <AnimatedPressable
+        accessibilityLabel={`${toast.message} Tap to dismiss.`}
+        accessibilityRole="button"
+        onPress={close}
         style={{
           alignItems: "center",
-          backgroundColor: colors.surface,
-          borderColor: colors.borderStrong,
+          backgroundColor: TOAST_FILL[toast.tone],
           borderCurve: "continuous",
-          borderRadius: 16,
-          // A thick rule along the bottom carries the tone. The old card said it
-          // only through a soft tile behind the icon, which at 30px was too
-          // little colour to register before the toast timed out.
-          borderBottomColor: fill,
-          borderBottomWidth: 4,
-          borderWidth: 1,
+          borderRadius: 10,
           flexDirection: "row",
           gap: spacing.sm + 2,
-          paddingHorizontal: spacing.sm + 2,
-          paddingRight: spacing.xs,
-          paddingVertical: spacing.sm,
+          minHeight: 54,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm + 2,
+          shadowColor: "#000000",
+          shadowOffset: { height: 4, width: 0 },
+          shadowOpacity: 0.18,
+          shadowRadius: 10,
+          elevation: 6,
         }}
       >
-        <StatusIcon size={22} tone={tone} />
-        <Text
-          style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansMedium, fontSize: 13.5, lineHeight: 19 }}
-        >
+        <ToastMark tone={toast.tone} />
+        <Text style={{ color: "#FFFFFF", flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 15, lineHeight: 21 }}>
           {toast.message}
         </Text>
-        <AnimatedPressable
-          accessibilityLabel="Dismiss notification"
-          accessibilityRole="button"
-          hitSlop={10}
-          onPress={close}
-          style={{ alignItems: "center", backgroundColor: colors.neutralSoft, borderRadius: 999, height: 26, justifyContent: "center", width: 26 }}
-        >
-          <X color={colors.kicker} size={15} strokeWidth={2.4} />
-        </AnimatedPressable>
-      </View>
+      </AnimatedPressable>
     </Animated.View>
+  );
+}
+
+/** A white disc with the type's mark in its colour: a tick, a cross or a "!". */
+function ToastMark({ tone }: { tone: ToastTone }) {
+  const { fonts } = useTheme();
+  const fill = TOAST_FILL[tone];
+  return (
+    <View style={{ alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 999, height: 26, justifyContent: "center", width: 26 }}>
+      {tone === "ok" ? (
+        <Check color={fill} size={16} strokeWidth={3.2} />
+      ) : tone === "error" ? (
+        <X color={fill} size={16} strokeWidth={3.2} />
+      ) : (
+        <Text style={{ color: fill, fontFamily: fonts.sansBold, fontSize: 17, lineHeight: 20 }}>!</Text>
+      )}
+    </View>
   );
 }

@@ -28,6 +28,10 @@ public record AttentionSummary(
      */
     long salaryPaymentsDue,
     /** Agreements signed by the owner and still waiting on the tenant. */
-    long agreementsPendingAcceptance
+    long agreementsPendingAcceptance,
+    /** Escalated concerns someone has taken up and not resolved (2026-11-27). */
+    long stalledConcerns,
+    /** The month (yyyy-MM) the oldest overdue bill is filed under, so Overdue payments opens there (2026-11-27). */
+    String oldestOverdueMonth
 ) {
 }

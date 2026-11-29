@@ -144,7 +144,7 @@ export default function OwnerDepositHistoryScreen() {
           artworkNode={<EmptyDeposit size={120} />}
 
           title="Choose a property first"
-          description="Open the workspace tab on the home screen and select a property to view its deposit history."
+          description="Open the Overview tab on Home and select a property to view its deposit history."
         />
       ) : (
         <>

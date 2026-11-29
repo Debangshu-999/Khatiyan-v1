@@ -1,7 +1,7 @@
 import { View } from "react-native";
 
 import { Card } from "@/components/card";
-import { Section } from "@/components/section";
+import { InsightsSection } from "@/features/analytics/insights-section";
 import { Skeleton } from "@/components/skeletons/primitives";
 import { OwnerDataListSkeleton } from "@/components/skeletons/owner/shared";
 import { OwnerMetricGridSkeleton, OwnerSummaryCardSkeleton } from "@/components/skeletons/owner/shared";
@@ -184,10 +184,10 @@ export function OwnerFinanceAnalyticsSkeleton({ periodTitle }: { periodTitle: st
   return (
     <View style={{ gap: spacing.lg }}>
       <View style={{ alignItems: "center" }}><Skeleton height={12} width="52%" /></View>
-      <Section title="Right now">
+      <InsightsSection title="Right now">
         <FinanceAnalyticsCardSkeleton kind="tiles" />
-      </Section>
-      <Section title={periodTitle}>
+      </InsightsSection>
+      <InsightsSection title={periodTitle}>
         <FinanceAnalyticsCardSkeleton kind="hero-columns" />
         <FinanceAnalyticsCardSkeleton kind="hero-line" />
         <FinanceAnalyticsCardSkeleton kind="donut" />
@@ -197,7 +197,7 @@ export function OwnerFinanceAnalyticsSkeleton({ periodTitle }: { periodTitle: st
         <FinanceAnalyticsCardSkeleton kind="budget" />
         <FinanceAnalyticsCardSkeleton kind="bars" />
         <FinanceAnalyticsCardSkeleton kind="bars" />
-      </Section>
+      </InsightsSection>
     </View>
   );
 }

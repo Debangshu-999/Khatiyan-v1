@@ -121,6 +121,6 @@ class ConcernModuleTest {
                 null,
                 null,
                 null,
-                List.of(), 0L, "Tenant", null);
+                List.of(), 0L, "Tenant", null, null);
     }
 }

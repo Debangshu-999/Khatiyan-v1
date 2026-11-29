@@ -22,6 +22,7 @@ import { useGetPropertyVisitsQuery } from "@/store/services/enquiry-chat-api";
 import { useRecordExternalVisitMutation, type VisitImpression, type VisitInterest } from "@/store/services/lead-api";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
+import { englishNameError, keepEnglishNameLetters } from "@/features/forms/english-name";
 
 const IMPRESSIONS: SelectOption<VisitImpression>[] = [
   { label: "Yes, they liked it", value: "LIKED" },
@@ -108,6 +109,7 @@ export default function OwnerExternalVisitScreen() {
     const budgetPaise = interested ? rupeesToPaise(budget) : null;
     const errors: Partial<Record<Field, string>> = {};
     if (!name.trim()) errors.name = "Enter their name.";
+    else if (englishNameError(name)) errors.name = englishNameError(name)!;
     if (phone.replace(/\D/g, "").length < 10) errors.phone = "Enter a 10-digit phone number.";
     if (slotOptions.length > 0 && !slot) errors.slot = "Choose the slot they came in.";
     if (!impression) errors.impression = "Choose how they found the place.";
@@ -157,7 +159,7 @@ export default function OwnerExternalVisitScreen() {
         <Card>
           <View style={{ gap: spacing.md }}>
             <FormSectionTitle title="Visitor details" />
-            <FormInput error={form.errors.name} label="Name" onChangeText={(next) => { setName(next); form.clearField("name"); }} placeholder="Their full name" required value={name} />
+            <FormInput error={form.errors.name} label="Name" onChangeText={(next) => { setName(keepEnglishNameLetters(next)); form.clearField("name"); }} placeholder="Their full name" required value={name} />
             <PhoneField error={form.errors.phone} label="Phone" onChangeText={(next) => { setPhone(next); form.clearField("phone"); }} value={phone} />
             {slotOptions.length > 0 ? (
               <SelectField error={form.errors.slot} label="Visiting slot" onChange={(next) => { setSlot(next); form.clearField("slot"); }} options={slotOptions} value={slot} />

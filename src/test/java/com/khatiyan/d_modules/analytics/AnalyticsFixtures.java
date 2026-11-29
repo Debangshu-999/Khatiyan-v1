@@ -253,4 +253,37 @@ public final class AnalyticsFixtures {
                 """, id, "+91" + (6000000000L + (long) (Math.random() * 3999999999L)), gender, dateOfBirth);
         return id;
     }
+
+    /** A user with a name, for cards that show who did something. */
+    public UUID namedUser(String fullName) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO auth.users (id, phone, full_name, role, is_active, is_phone_verified, credential_version,
+                    created_at, updated_at)
+                VALUES (?, ?, ?, 'USER', true, true, 0, now(), now())
+                """, id, "+91" + (6000000000L + (long) (Math.random() * 3999999999L)), fullName);
+        return id;
+    }
+
+    /**
+     * A concern with the times the concern cards read (2026-11-25). Any time may be
+     * null. {@code assignedAt} stands for the first action when only one is needed.
+     */
+    public UUID concern(UUID propertyId, String category, String status, Instant createdAt, Instant assignedAt,
+            Instant resolvedAt, UUID resolvedBy, Instant reopenedAt, Instant escalatedAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO concern.concerns (id, property_id, room_id, tenancy_id, raised_by_user_id, category, status,
+                    title, description, created_at, updated_at, reference_code, assigned_at, resolved_at,
+                    resolved_by_user_id, reopened_at, escalated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'Fixture concern', 'Raised by a test.', ?, now(), ?, ?, ?, ?, ?, ?)
+                """, id, propertyId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), category, status,
+                Timestamp.from(createdAt), ref("CON"), ts(assignedAt), ts(resolvedAt), resolvedBy, ts(reopenedAt),
+                ts(escalatedAt));
+        return id;
+    }
+
+    private static Timestamp ts(Instant instant) {
+        return instant == null ? null : Timestamp.from(instant);
+    }
 }

@@ -1,4 +1,5 @@
 import { ModalTitle } from "@/components/modal-title";
+import { VisitArt } from "@/features/discovery/components/profile-action-art";
 import { useState } from "react";
 import { ActivityIndicator, Image, Text, View } from "react-native";
 
@@ -13,7 +14,6 @@ import { useGetMyEnquiryChannelConsentsQuery, useOpenDirectBookingMutation } fro
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
-const VISIT_ARTWORK = require("../../../../assets/images/workspace/manage_visits.png");
 
 /**
  * A visit booked straight from the property profile, with no enquiry (user,
@@ -79,7 +79,8 @@ export function BookAStayFlow({ onDone, propertyId }: { onDone: () => void; prop
   return <SheetShell contentMaxSize="tall" onClose={onDone} size="content" title="">
     <View style={{ gap: spacing.md }}>
       <View style={{ alignItems: "center", gap: spacing.xs, paddingTop: spacing.xs }}>
-        <Image accessibilityIgnoresInvertColors resizeMode="contain" source={VISIT_ARTWORK} style={{ height: 72, width: 72 }} />
+        {/* The Book a visit tile's vector, not the photo-style artwork (user, 2026-11-27). */}
+        <VisitArt size={72} />
         <ModalTitle accessibilityRole="header" style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 24, textAlign: "center" }}>Visit first?</ModalTitle>
         <Text style={[type.modalDescription, { color: colors.ink, textAlign: "center" }]}>Seeing the rooms first helps you choose well.</Text>
       </View>

@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,8 +55,28 @@ public class BillReceiptPdfService {
 
     /** Dates are the tenant's, so they are read in the tenant's zone. */
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+
+    /**
+     * The app icon, as on the phone's home screen (user, 2026-11-26): navy tile, the towers and
+     * the house with its lit window. Inlined so the PDF needs nothing beyond its own bytes.
+     */
+    private static final String LOGO_SRC = pngDataUri("receipt/khatiyan-mark.png");
+
+    /** The letterhead's filled black icons (2026-11-27), the same glyphs the app's receipt draws. */
+    private static final String PROPERTY_ICON_SRC = pngDataUri("receipt/icon-property.png");
+    private static final String ADDRESS_ICON_SRC = pngDataUri("receipt/icon-address.png");
+    private static final String PHONE_ICON_SRC = pngDataUri("receipt/icon-phone.png");
+    private static final String EMAIL_ICON_SRC = pngDataUri("receipt/icon-email.png");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
     private static final Pattern DAMAGE_CHARGE = Pattern.compile("^Damage (DMG-\\d{4}-\\d+): (.+?)(?: \\((D[123])\\))?(, split \\d+)?$");
+    /**
+     * The label the electricity run gives its charge (P1.6.d): "Electricity · Room 101 · 1 Nov to 23 Nov ·
+     * 2 of 24 nights · 85 units", or "Electricity · fixed charge · 5 Oct to 5 Nov". Read here, as on
+     * screen: the bill is "Electricity bill (1 Nov – 23 Nov)", its charge row
+     * "Electricity charge (1 Nov – 23 Nov). 2 nights" (user, 2026-11-24).
+     */
+    private static final Pattern ELECTRICITY_CHARGE = Pattern.compile(
+            "^Electricity · (?:Room .+? · )?(?:fixed charge · )?(\\d{1,2} [A-Za-z]{3}) to (\\d{1,2} [A-Za-z]{3})(?: · (\\d+) of \\d+ nights)?(?: · .*)?$");
 
     /**
      * The receipt as PDF bytes.
@@ -151,15 +173,16 @@ public class BillReceiptPdfService {
             charges.append(row("Booking token received", "- " + money(bookingToken), false));
         }
 
+        // Each line behind its filled black icon, as the app's receipt (user, 2026-11-27).
         StringBuilder contact = new StringBuilder();
         if (notBlank(letterhead.address())) {
-            contact.append("<div class=\"line\">").append(escape(letterhead.address())).append("</div>");
+            contact.append(contactLine(ADDRESS_ICON_SRC, escape(letterhead.address())));
         }
         if (notBlank(letterhead.ownerPhone())) {
-            contact.append("<div class=\"line\">").append(escape(phone(letterhead.ownerPhone()))).append("</div>");
+            contact.append(contactLine(PHONE_ICON_SRC, escape(phone(letterhead.ownerPhone()))));
         }
         if (notBlank(letterhead.ownerEmail())) {
-            contact.append("<div class=\"line\">").append(escape(letterhead.ownerEmail())).append("</div>");
+            contact.append(contactLine(EMAIL_ICON_SRC, escape(letterhead.ownerEmail())));
         }
 
         String billDetails = detailRow("Bill Number", cycle.referenceCode(), true)
@@ -184,6 +207,7 @@ public class BillReceiptPdfService {
                 @page { size: A4; margin: 30px 34px 32px; }
                 * { box-sizing: border-box; font-family: "Inter", sans-serif; color: #0c1734; }
                 body { background: #ffffff; margin: 0; }
+                img.indic { vertical-align: -0.25em; }
 
                 table.letterhead { border-collapse: collapse; table-layout: fixed; width: 100%%; }
                 table.letterhead td { padding: 0; vertical-align: middle; }
@@ -192,12 +216,13 @@ public class BillReceiptPdfService {
                 td.motto { text-align: center; width: 126px; }
                 .property-name { font-size: 27px; font-weight: 700; line-height: 1.16; margin-bottom: 5px; }
                 .line { color: #4f5d78; font-size: 10.5px; line-height: 1.48; }
+                img.name-icon { height: 22px; margin-right: 6px; vertical-align: -3px; width: 22px; }
+                /* Centred in the building icon's 22px slot with its 6px gap after: the icons
+                   stack in one column, the words start under the name (2026-11-27). */
+                img.line-icon { height: 11px; margin-left: 5.5px; margin-right: 11.5px; vertical-align: -1px; width: 11px; }
 
                 .brand-mark { margin: 0 auto; text-align: center; width: 78px; }
-                .roof { border-bottom: 18px solid #b68418; border-left: 30px solid transparent; border-right: 30px solid transparent; height: 0; margin: 0 auto -8px; width: 0; }
-                .house { background: #0c1734; height: 38px; margin: 0 auto; padding-top: 11px; text-align: center; width: 50px; }
-                .window { background: #b68418; display: inline-block; height: 9px; margin: 0 2px; width: 9px; }
-                .ground { background: #0c1734; height: 2px; margin: 3px auto 0; width: 68px; }
+                img.brand-logo { display: block; height: 58px; margin: 0 auto; width: 58px; }
                 .brand-caption { font-size: 5.5px; font-weight: 700; letter-spacing: .9px; margin-top: 4px; white-space: nowrap; }
                 .motto-line { font-size: 8px; font-weight: 700; letter-spacing: 2.8px; line-height: 1.7; }
                 .motto-rule { background: #b68418; height: 2px; margin: 5px auto 0; width: 36px; }
@@ -235,14 +260,12 @@ public class BillReceiptPdfService {
                 <tr>
                   <td class="brand">
                     <div class="brand-mark">
-                      <div class="roof"></div>
-                      <div class="house"><span class="window"></span><span class="window"></span></div>
-                      <div class="ground"></div>
+                      <img class="brand-logo" alt="Khatiyan" src="%s"/>
                       <div class="brand-caption">COMFORT LIVES HERE</div>
                     </div>
                   </td>
                   <td class="who">
-                    <div class="property-name">%s</div>
+                    <div class="property-name"><img class="name-icon" alt="" src="%s"/>%s</div>
                     %s
                   </td>
                   <td class="motto">
@@ -288,7 +311,9 @@ public class BillReceiptPdfService {
             </body>
             </html>
             """.formatted(
-                escape(blankToDash(letterhead.propertyName())),
+                LOGO_SRC,
+                PROPERTY_ICON_SRC,
+                IndicTextImage.html(blankToDash(letterhead.propertyName()), true),
                 contact.toString(),
                 billDetails,
                 billTo,
@@ -320,7 +345,20 @@ public class BillReceiptPdfService {
                 // The level is left out for a damage recorded without one (2026-11-07).
                 ? row("Damage: " + damage.group(2) + (damage.group(3) == null ? "" : " - " + damage.group(3))
                         + (damage.group(4) == null ? "" : damage.group(4)), "(" + damage.group(1) + ")", money(amountPaise), false)
-                : row(label, money(amountPaise), false);
+                : row(electricityName(label, true).orElse(label), money(amountPaise), false);
+    }
+
+    /** The bill's name, or (asCharge) the charge row's "Electricity charge (…). 2 nights". */
+    private static Optional<String> electricityName(String label, boolean asCharge) {
+        Matcher power = ELECTRICITY_CHARGE.matcher(label);
+        if (!power.matches()) {
+            return Optional.empty();
+        }
+        String name = (asCharge ? "Electricity charge (" : "Electricity bill (") + power.group(1) + " – " + power.group(2) + ")";
+        String nights = power.group(3);
+        return Optional.of(asCharge && nights != null
+                ? name + ". " + nights + ("1".equals(nights) ? " night" : " nights")
+                : name);
     }
 
     private static String detailRow(String label, String value, boolean code) {
@@ -335,7 +373,7 @@ public class BillReceiptPdfService {
         }
         String label = cycle.lineItems().isEmpty() ? "One-off bill" : cycle.lineItems().get(0).label();
         Matcher damage = DAMAGE_CHARGE.matcher(label);
-        return damage.matches() ? "Damage bill" : label;
+        return damage.matches() ? "Damage bill" : electricityName(label, false).orElse(label);
     }
 
     private static String money(long paise) {
@@ -410,12 +448,27 @@ public class BillReceiptPdfService {
         if (value == null) {
             return "";
         }
-        return value
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;");
+        // Text holding an Indian script is drawn as an inline image (2026-11-25): the
+        // engine cannot join its letters. Everything else is escaped as before.
+        return IndicTextImage.html(value, false);
+    }
+
+    /** A classpath PNG inlined as a data URI, as the logo is. */
+    private static String pngDataUri(String path) {
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(resourceBytes(path));
+    }
+
+    /** One letterhead line: its icon, then the (already escaped) text. */
+    private static String contactLine(String iconSrc, String escapedText) {
+        return "<div class=\"line\"><img class=\"line-icon\" alt=\"\" src=\"" + iconSrc + "\"/>" + escapedText + "</div>";
+    }
+
+    private static byte[] resourceBytes(String path) {
+        try (InputStream in = new ClassPathResource(path).getInputStream()) {
+            return in.readAllBytes();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Receipt image missing from the classpath: " + path, ex);
+        }
     }
 
     private static InputStream font(String path) {

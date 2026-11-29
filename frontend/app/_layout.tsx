@@ -14,6 +14,7 @@ import { ScreenErrorFallback } from "@/components/screen-error-fallback";
 import { useBlurInputOnOutsideTap } from "@/components/blur-input-on-outside-tap";
 import { ToastProvider } from "@/components/toast";
 import { SessionExpiryGuard } from "@/features/auth/session-expiry-guard";
+import { PushNotificationHandling } from "@/features/notifications/push-handling";
 import { loadAppSettings, pinnedOwnerModulesForUser, themeModeForUser } from "@/config/app-settings-storage";
 import { useAppDispatch } from "@/store/hooks";
 import { setActiveAccount } from "@/store/slices/account-slice";
@@ -104,6 +105,8 @@ function ThemedRootStack() {
       <StatusBar style={isDark ? "light" : "dark"} />
       {/* Above the navigator so it can announce an expiry from any screen. */}
       <SessionExpiryGuard />
+      {/* Push: banners while open, taps open the feed, token refresh. */}
+      <PushNotificationHandling />
       {/* Opens on the property last selected (user, 2026-11-14). */}
       <RememberOwnerProperty />
       <Stack
@@ -121,7 +124,6 @@ function ThemedRootStack() {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="get-started" options={{ animation: "fade", headerShown: false }} />
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="account-select" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -138,6 +140,7 @@ function ThemedRootStack() {
         <Stack.Screen name="owner-onboard-tenant" options={{ headerShown: false }} />
         <Stack.Screen name="owner-agreement-preview" options={{ headerShown: false }} />
         <Stack.Screen name="owner-active-tenancy-detail" options={{ headerShown: false }} />
+        <Stack.Screen name="tenant-profile" options={{ headerShown: false }} />
         <Stack.Screen name="owner-billing" options={{ headerShown: false }} />
         <Stack.Screen name="owner-analytics/[division]" options={{ headerShown: false }} />
         <Stack.Screen name="owner-payment-history" options={{ headerShown: false }} />
@@ -198,6 +201,11 @@ function ThemedRootStack() {
         <Stack.Screen name="owner-nearby-places" options={{ headerShown: false }} />
         <Stack.Screen name="owner-add-manager" options={{ headerShown: false }} />
         <Stack.Screen name="owner-staff" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-manager-details" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-edit-manager" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-staff-member" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-end-employment-confirm" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-team-history" options={{ headerShown: false }} />
         <Stack.Screen name="owner-manager-permissions" options={{ headerShown: false }} />
         <Stack.Screen name="owner-tenancy-agreement" options={{ headerShown: false }} />
         <Stack.Screen name="owner-exit-policies" options={{ headerShown: false }} />
@@ -323,6 +331,27 @@ function ThemedRootStack() {
           }}
         />
         <Stack.Screen
+          name="owner-resolve-dispute"
+          options={{
+            headerShown: false,
+            presentation: "card",
+          }}
+        />
+        <Stack.Screen
+          name="owner-record-damage"
+          options={{
+            headerShown: false,
+            presentation: "card",
+          }}
+        />
+        <Stack.Screen
+          name="owner-electricity"
+          options={{
+            headerShown: false,
+            presentation: "card",
+          }}
+        />
+        <Stack.Screen
           name="tenancy-room-change-request"
           options={{
             headerShown: false,
@@ -343,8 +372,9 @@ function ThemedRootStack() {
             presentation: "card",
           }}
         />
-        <Stack.Screen name="tenancy-nearby-map" options={{ headerShown: false, presentation: "card" }} />
         <Stack.Screen name="tenancy-food" options={{ headerShown: false, presentation: "card" }} />
+        <Stack.Screen name="report-problem" options={{ headerShown: false, presentation: "card" }} />
+        <Stack.Screen name="verify-aadhaar" options={{ headerShown: false, presentation: "card" }} />
         <Stack.Screen name="tenancy-food-menu" options={{ headerShown: false, presentation: "card" }} />
         <Stack.Screen
           name="account-settings"

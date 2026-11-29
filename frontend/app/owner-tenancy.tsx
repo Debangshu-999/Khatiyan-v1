@@ -1,4 +1,5 @@
 import { StayStatusMark } from "@/features/owner/status-filter-marks";
+import { WALLET_ENABLED } from "@/config/features";
 import { HelpModalClose } from "@/components/help-modal-header";
 import { FILTER_CHIP_RADIUS } from "@/components/filter-bubbles";
 import { LoadFailed } from "@/components/load-failed";
@@ -363,10 +364,10 @@ export default function OwnerTenancyWorkspaceScreen() {
           <View>
             {/* The tenant's agreement card, in the owner's words (user, 2026-11-14). */}
             <AgreementHeroCard
-              actionLabel="Set up agreement"
+              actionLabel="Set up"
               badge="Monthly stays"
-              // The drawing first and only the chip and title (user, 2026-11-14).
-              drawingFirst
+              // One short row, a smaller drawing and a small Set up button (user, 2026-11-29).
+              compact
               onView={() => guard("TENANCY_RULES", "Tenancy agreement", () => router.push("/owner-tenancy-agreement"))}
               title="Tenancy agreement"
             />
@@ -426,7 +427,8 @@ export default function OwnerTenancyWorkspaceScreen() {
                     onEndTenancy={() => router.push({ pathname: "/owner-end-tenancy", params: { tenancyId: tenancy.id } })}
                     onOpen={() => openActiveTenancy(tenancy)}
                     agreementExpiresAt={agreementExpiry.get(tenancy.id) ?? null}
-                    onProvideAttempts={canManage("TENANCY_CREATE") ? () => setAttemptsFor(tenancy) : undefined}
+                    // Attempts are for paid checks, parked with the wallet (user, 2026-11-28).
+                    onProvideAttempts={WALLET_ENABLED && canManage("TENANCY_CREATE") ? () => setAttemptsFor(tenancy) : undefined}
                     onRemove={() => setPendingRemoval(tenancy)}
                     removing={removingId === tenancy.id}
                     roomLabel={roomLabel}

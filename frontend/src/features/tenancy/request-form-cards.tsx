@@ -6,6 +6,7 @@ import { CircleHelp } from "lucide-react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
+import { GhostText } from "@/components/skeletons/boundary";
 import { HighlightPanel } from "@/components/highlight-card";
 import { PropertyNameCard } from "@/components/property-name-card";
 import { cardShadow, softShadow } from "@/theme/shadows";
@@ -108,24 +109,55 @@ export function FactColumn({
       {/* A 1px line like the rule above the row, not a border: a border is thinned on a scaled
           screen (0.8px at 1.25x) and read fainter than the rule (user, 2026-11-15). */}
       {divided ? <View style={{ backgroundColor: dividerColor ?? colors.border, bottom: 0, left: 0, position: "absolute", top: 0, width: 1 }} /> : null}
-      <Text style={[type.caption, { color: colors.muted, fontSize: 10.5 }]}>{label}</Text>
-      <Text numberOfLines={1} style={{ color: tone ?? colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{value}</Text>
+      <GhostText fit={false} ghostWidth="60%" style={[type.caption, { color: colors.muted, fontSize: 10.5 }]}>{label}</GhostText>
+      <GhostText fit={false} ghostWidth="75%" numberOfLines={1} style={{ color: tone ?? colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{value}</GhostText>
     </View>
   );
 }
 
-/** A tear-off calendar page: the month on a red band, the day and weekday under it. */
+/** The page's size and corner: squarer, like a real desk calendar (user, 2026-11-22). */
+const PAGE = { radius: 8, size: 58 };
+
+/** Two binding rings over the top edge, like a real calendar's (user, 2026-11-22). */
+function CalendarRings() {
+  const { colors } = useTheme();
+  const ring = {
+    backgroundColor: colors.surface,
+    borderColor: colors.inkSoft,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    height: 11,
+    position: "absolute",
+    top: -5,
+    width: 6,
+  } as const;
+  return (
+    <>
+      <View pointerEvents="none" style={[ring, { left: 15 }]} />
+      <View pointerEvents="none" style={[ring, { right: 15 }]} />
+    </>
+  );
+}
+
+/** A tear-off calendar page: the month on a red band, the day and weekday under it, two rings on top. */
 export function CalendarPageTile({ iso, unset = false }: { iso: string | null; /** A grey page reading Not set (2026-11-11: an open stay's end). */ unset?: boolean }) {
   const { colors, fonts } = useTheme();
+  const frame = { borderColor: colors.borderStrong, borderRadius: PAGE.radius, borderWidth: 1, height: PAGE.size, overflow: "hidden", width: PAGE.size } as const;
+  const body = { alignItems: "center", backgroundColor: colors.surface, flex: 1, justifyContent: "center" } as const;
   if (!iso && unset) {
     return (
-      <View style={{ borderColor: colors.borderStrong, borderRadius: radii.card, borderWidth: 1, overflow: "hidden", width: 56 }}>
-        <View style={{ alignItems: "center", backgroundColor: colors.kicker, paddingVertical: 2 }}>
-          <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10.5, letterSpacing: 0.6 }}>END</Text>
+      <View style={{ paddingTop: 5 }}>
+        <View style={frame}>
+          <View style={{ alignItems: "center", backgroundColor: colors.kicker, paddingVertical: 2 }}>
+            <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10.5, letterSpacing: 0.6 }}>END</Text>
+          </View>
+          <View style={body}>
+            <Text allowFontScaling={false} style={{ color: colors.muted, fontFamily: fonts.display, fontSize: 16, lineHeight: 20 }}>–</Text>
+            <Text style={{ color: colors.muted, fontFamily: fonts.sansSemiBold, fontSize: 10 }}>Not set</Text>
+          </View>
         </View>
-        <View style={{ alignItems: "center", backgroundColor: colors.surface, paddingBottom: 4, paddingTop: 2 }}>
-          <Text allowFontScaling={false} style={{ color: colors.muted, fontFamily: fonts.display, fontSize: 18, lineHeight: 24 }}>–</Text>
-          <Text style={{ color: colors.muted, fontFamily: fonts.sansSemiBold, fontSize: 10.5 }}>Not set</Text>
+        <View style={{ left: 0, position: "absolute", right: 0, top: 5 }}>
+          <CalendarRings />
         </View>
       </View>
     );
@@ -133,13 +165,19 @@ export function CalendarPageTile({ iso, unset = false }: { iso: string | null; /
   const date = iso ? new Date(`${iso}T12:00:00+05:30`) : null;
   const part = (options: Intl.DateTimeFormatOptions) => (date ? new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "Asia/Kolkata" }).format(date) : "");
   return (
-    <View style={{ borderColor: colors.borderStrong, borderRadius: radii.card, borderWidth: 1, overflow: "hidden", width: 56 }}>
-      <View style={{ alignItems: "center", backgroundColor: "#E5484D", paddingVertical: 2 }}>
-        <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10.5, letterSpacing: 0.6 }}>{date ? part({ month: "short" }).toUpperCase() : "BILL"}</Text>
+    <View style={{ paddingTop: 5 }}>
+      <View style={frame}>
+        <View style={{ alignItems: "center", backgroundColor: "#E5484D", paddingVertical: 2 }}>
+          <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 10.5, letterSpacing: 0.6 }}>{date ? part({ month: "short" }).toUpperCase() : "BILL"}</Text>
+        </View>
+        <View style={body}>
+          <Text adjustsFontSizeToFit allowFontScaling={false} minimumFontScale={0.7} numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 16, lineHeight: 20 }}>{date ? part({ day: "numeric" }) : "--"}</Text>
+          <Text style={{ color: colors.muted, fontFamily: fonts.sansSemiBold, fontSize: 10 }}>{date ? part({ weekday: "short" }) : "End"}</Text>
+        </View>
       </View>
-      <View style={{ alignItems: "center", backgroundColor: colors.surface, paddingBottom: 4, paddingTop: 2 }}>
-        <Text adjustsFontSizeToFit allowFontScaling={false} minimumFontScale={0.7} numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 16, lineHeight: 22 }}>{date ? part({ day: "numeric" }) : "--"}</Text>
-        <Text style={{ color: colors.muted, fontFamily: fonts.sansSemiBold, fontSize: 10.5 }}>{date ? part({ weekday: "short" }) : "End"}</Text>
+      {/* The rings sit over the page's top edge, outside its clipped frame. */}
+      <View style={{ left: 0, position: "absolute", right: 0, top: 5 }}>
+        <CalendarRings />
       </View>
     </View>
   );

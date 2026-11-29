@@ -2,6 +2,7 @@ import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, us
 import {
   Animated,
   Dimensions,
+  Easing,
   Keyboard,
   Platform,
   RefreshControl,
@@ -22,7 +23,9 @@ import {
   CompactHeaderSlotContext,
   type CompactHeaderContent,
 } from "@/components/compact-screen-header";
-import { focusedInput, keyboardHeldByModal } from "@/components/keyboard-intent";
+import { focusedInput, keyboardHeldByModal, onKeyboardComing, onKeyboardLeaving } from "@/components/keyboard-intent";
+import { expectedKeyboardHeight, rememberKeyboardHeight } from "@/components/use-keyboard-inset";
+import { ScreenScrollRevealContext, type RevealView } from "@/components/screen-scroll-reveal";
 import { contentFitsWithoutScroll, getHeaderScrollMinHeight } from "@/components/header-scroll-layout";
 import { ScreenHeader, ScreenHeaderScrollContext } from "@/components/screen-header";
 import { API_TAGS, api } from "@/store/api";
@@ -75,6 +78,20 @@ type ScreenScrollViewProps = ScrollViewProps & {
    * whole (2026-10-28, the booking wizard's last line was locked under Continue).
    */
   bottomPaddingCovered?: boolean;
+  /**
+   * Make room and bring the focused input into view the moment it takes focus,
+   * from the keyboard's last measured height, and drop it the moment it blurs,
+   * the sheets' way (user, 2026-11-27: the concern screen's status note). Off, the
+   * page waits for Android to report the keyboard, which it does only once the
+   * keyboard has finished moving.
+   */
+  keyboardEarly?: boolean;
+  /**
+   * With keyboardEarly, the block to keep in view above the keyboard: the input
+   * with its button under it, say, rather than the input's text line alone
+   * (user, 2026-11-27: the concern note's Save sat under the keyboard).
+   */
+  keyboardRevealRef?: { current: View | null };
   safeAreaEdges?: Edge[];
 };
 
@@ -93,6 +110,8 @@ export function ScreenScrollView({
   scrollOnlyWhenNeeded = false,
   fitWithoutScroll = true,
   bottomPaddingCovered = false,
+  keyboardEarly = false,
+  keyboardRevealRef,
   safeAreaEdges,
   stickyHeaderIndices,
   style,
@@ -128,8 +147,27 @@ export function ScreenScrollView({
   // Where the list currently sits, so the nudge above is relative rather than
   // absolute — scrollTo takes an absolute offset.
   const scrollOffset = useRef(0);
+  // Brings a view inside the page into sight (user, 2026-11-21), after a frame or
+  // two so a card that has just appeared has its size. Its top first when it is
+  // taller than the room, otherwise all of it; never scrolls up.
+  const revealView = useRef<RevealView>((view, { bottom = 0, margin = spacing.md } = {}) => {
+    if (!view) return;
+    setTimeout(() => {
+      const scroller = scrollRef.current as unknown as { measureInWindow?: View["measureInWindow"] } | null;
+      scroller?.measureInWindow?.((_x, top, _width, height) => {
+        view.measureInWindow((_vx, viewTop, _vw, viewHeight) => {
+          const roomBottom = top + height - bottom;
+          const toShowBottom = viewTop + viewHeight + margin - roomBottom;
+          const toShowTop = viewTop - top - margin;
+          const delta = Math.min(toShowBottom, toShowTop);
+          if (delta > 0) scrollRef.current?.scrollTo({ animated: true, y: scrollOffset.current + delta });
+        });
+      });
+    }, 120);
+  }).current;
   useEffect(() => {
-    if (Platform.OS !== "android") {
+    // A page with the early lift moves itself (below), so it keeps no room and scrolls nothing here.
+    if (Platform.OS !== "android" || keyboardEarly) {
       return;
     }
 
@@ -167,7 +205,66 @@ export function ScreenScrollView({
       onShow.remove();
       onHide.remove();
     };
-  }, [insets.bottom]);
+  }, [insets.bottom, keyboardEarly]);
+
+  // The early start (see keyboardEarly), the sheets' way: the page slides up on
+  // the native thread the moment the input takes focus, far enough to clear the
+  // keyboard's last measured height, and back the moment it blurs. Nothing is
+  // re-rendered, so it moves with the keyboard rather than after it
+  // (user, 2026-11-27: the concern screen's status note).
+  const lift = useRef(new Animated.Value(0)).current;
+  const liftBy = useRef(0);
+  useEffect(() => {
+    if (Platform.OS !== "android" || !keyboardEarly) {
+      return;
+    }
+    const slideTo = (value: number, duration: number) => {
+      liftBy.current = value;
+      Animated.timing(lift, {
+        duration,
+        easing: Easing.out(Easing.cubic),
+        toValue: -value,
+        useNativeDriver: true,
+      }).start();
+    };
+    // How far the block must rise to sit clear above a keyboard whose top edge is
+    // at keyboardTop. The slide is stopped first and read where it really is: a
+    // measure taken mid-slide, added to the slide's target, overshot and left a
+    // gap under the block (user, 2026-11-27).
+    const clear = (keyboardTop: number, then: (rise: number) => void) => {
+      lift.stopAnimation((current) => {
+        const target = keyboardRevealRef?.current ?? focusedInput();
+        if (!target?.measureInWindow) {
+          then(-current);
+          return;
+        }
+        target.measureInWindow((_x, y, _width, height) => {
+          then(Math.max(0, -current + y + height + spacing.sm - keyboardTop));
+        });
+      });
+    };
+    const offComing = onKeyboardComing(() => {
+      if (keyboardHeldByModal()) return;
+      clear(Dimensions.get("screen").height - expectedKeyboardHeight(), (rise) => slideTo(rise, 250));
+    });
+    const offLeaving = onKeyboardLeaving(() => slideTo(0, 200));
+    // Settles on the real keyboard once Android reports it, and remembers it for next time.
+    const onShow = Keyboard.addListener("keyboardDidShow", (event) => {
+      if (keyboardHeldByModal()) return;
+      rememberKeyboardHeight(Math.max(0, Dimensions.get("screen").height - event.endCoordinates.screenY));
+      // Always slides on from where it was stopped, to the real keyboard's edge.
+      clear(event.endCoordinates.screenY, (rise) => slideTo(rise, 160));
+    });
+    const onHide = Keyboard.addListener("keyboardDidHide", () => {
+      if (liftBy.current !== 0) slideTo(0, 160);
+    });
+    return () => {
+      offComing();
+      offLeaving();
+      onShow.remove();
+      onHide.remove();
+    };
+  }, [keyboardEarly, keyboardRevealRef, lift]);
   const [contentHeight, setContentHeight] = useState(0);
   /**
    * Where the page's last item ends, from a zero-height marker after it
@@ -306,11 +403,13 @@ export function ScreenScrollView({
       >
         {resolvedBackground}
       </View>
+      <ScreenScrollRevealContext.Provider value={revealView}>
       <CompactHeaderSlotContext.Provider value={COMPACT_SCREEN_HEADERS ? setCompactHeader : null}>
       {compactHeader ? <CompactHeaderBar content={compactHeader} surface={surface ?? colors.surface} /> : null}
       <ScreenHeaderScrollContext.Provider
         value={{ scrollY: headerScrollY, sticky: stickyScreenHeader, surface: surface ?? colors.background }}
       >
+        <KeyboardLift active={keyboardEarly} lift={lift}>
         <ScrollView
           ref={scrollRef}
           showsVerticalScrollIndicator={false}
@@ -397,8 +496,10 @@ export function ScreenScrollView({
             />
           ) : null}
         </ScrollView>
+        </KeyboardLift>
       </ScreenHeaderScrollContext.Provider>
       </CompactHeaderSlotContext.Provider>
+      </ScreenScrollRevealContext.Provider>
       </View>
     </View>
   );
@@ -429,4 +530,10 @@ function isScreenHeaderElement(child: ReactNode) {
     return (component.displayName ?? component.name ?? "").endsWith("Header");
   }
   return false;
+}
+
+/** The page's early keyboard lift (see keyboardEarly). Other pages render their scroll view as before. */
+function KeyboardLift({ active, children, lift }: { active: boolean; children: ReactNode; lift: Animated.Value }) {
+  if (!active) return <>{children}</>;
+  return <Animated.View style={{ flex: 1, transform: [{ translateY: lift }] }}>{children}</Animated.View>;
 }

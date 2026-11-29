@@ -46,7 +46,9 @@ public record ConcernResponse(
         /** The row's version (2026-09-29): sent back as If-Match when a screen acts on it. */
         long version,
         String raisedByName,
-        Instant reopenResolvedAt
+        Instant reopenResolvedAt,
+        /** Last pick-up, reopen or status update: the stalled clock (2026-11-27). */
+        Instant lastActivityAt
 ) {
     public static ConcernResponse from(
             Concern concern,
@@ -90,6 +92,6 @@ public record ConcernResponse(
             concern.getReopenedAt(),
             concern.getCreatedAt(),
             concern.getUpdatedAt(),
-            photos, concern.getVersion(), raisedByName, concern.getReopenResolvedAt());
+            photos, concern.getVersion(), raisedByName, concern.getReopenResolvedAt(), concern.getLastActivityAt());
     }
 }

@@ -1,5 +1,6 @@
 package com.khatiyan.a_auth.firebase.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -8,6 +9,6 @@ import jakarta.validation.constraints.Size;
  */
 public record FirebaseRegisterRequest(
     @NotBlank String idToken,
-    @NotBlank @Size(max = 120) String fullName
+    @NotBlank @Size(max = 120) @EnglishName String fullName
 ) {
 }

@@ -1,6 +1,6 @@
 import { View } from "react-native";
 
-import { Section } from "@/components/section";
+import { InsightsSection } from "@/features/analytics/insights-section";
 import { Skeleton } from "@/components/skeletons/primitives";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -54,11 +54,11 @@ export function OwnerTenantsAnalyticsSkeleton() {
   return (
     <View style={{ gap: spacing.lg }}>
       <View style={{ alignItems: "center" }}><Skeleton height={12} width="52%" /></View>
-      <Section title="Rooms and beds">
+      <InsightsSection title="Rooms and beds">
         <TenantsCardSkeleton kind="donut" />
         <TenantsCardSkeleton kind="columns" />
         <TenantsCardSkeleton kind="bar" />
-      </Section>
+      </InsightsSection>
     </View>
   );
 }

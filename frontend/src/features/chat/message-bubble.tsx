@@ -1,3 +1,5 @@
+import { FileCardIcon } from "@/features/chat/file-card-icon";
+import { useIsDownloaded, useIsDownloading } from "@/features/chat/downloaded-files";
 import { useRef } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { Ban, FileText } from "lucide-react-native";
@@ -9,6 +11,9 @@ import type { ChatMessage } from "@/store/services/chat-api";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
+import { roomForIndianScript } from "@/features/translation/indian-script";
+import { TranslateLink } from "@/features/translation/translate-controls";
+import { useTranslation } from "@/features/translation/use-translation";
 
 /**
  * How much of the row one bubble may take.
@@ -74,6 +79,31 @@ const FRAME_TILES = 3;
 /** Where a held message sits on screen, so a menu can open beside it. */
 export type MessageAnchor = { height: number; y: number };
 
+/** The width of a file card in a message (user, 2026-11-29). */
+const FILE_CHIP_WIDTH = 236;
+
+/** The card's icon: the disc and page, "PDF" on a PDF, the arrow until downloaded. */
+function FileDisc({ attachmentId, contentType, fileName }: { attachmentId: string; contentType: string | null | undefined; fileName: string | null | undefined; mine?: boolean }) {
+  const { colors } = useTheme();
+  const downloaded = useIsDownloaded(attachmentId);
+  const downloading = useIsDownloading(attachmentId);
+  const pdf = Boolean(contentType?.includes("pdf") || fileName?.toLowerCase().endsWith(".pdf"));
+  // A white circle with a small blue page, as in a messenger (user, 2026-11-29).
+  return <FileCardIcon color={colors.primary} downloaded={downloaded} downloading={downloading} pdf={pdf} />;
+}
+
+/** "1.2 MB PDF": the size, then the type from the name or the content type. */
+function fileMeta(sizeBytes: number | null | undefined, fileName: string | null | undefined, contentType: string | null | undefined) {
+  const size = sizeBytes == null
+    ? null
+    : sizeBytes >= 1024 * 1024
+      ? `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+  const extension = fileName?.includes(".") ? fileName.split(".").pop() : null;
+  const type = (extension ?? (contentType?.includes("pdf") ? "pdf" : contentType?.includes("csv") ? "csv" : null))?.toUpperCase() ?? "FILE";
+  return size ? `${size} ${type}` : type;
+}
+
 export function MessageBubble({
   editing,
   message,
@@ -124,8 +154,11 @@ export function MessageBubble({
   seenBy?: number;
 }) {
   const { colors, fonts, type } = useTheme();
-  const bubbleRef = useRef<View>(null);
+  // Translate an Indian-language message to English on the phone (user, 2026-11-25).
+  // Incoming messages only (user, 2026-11-29): my own are never translated.
   const mine = message.mine;
+  const translation = useTranslation([message.deleted || mine ? null : message.body]);
+  const bubbleRef = useRef<View>(null);
   const attachmentsOnly = message.attachments.length > 0 && !message.body;
   /**
    * Opens the action menu, from wherever inside the row it was held.
@@ -148,6 +181,7 @@ export function MessageBubble({
 
   const images = message.attachments.filter((attachment) => attachment.kind === "IMAGE");
   const files = message.attachments.filter((attachment) => attachment.kind === "FILE");
+  const metaOnStampRow = files.length === 1 && !message.body && !message.deleted;
   const seen = mine && !pending && seenBy !== undefined && seenBy > 0;
 
   return (
@@ -268,28 +302,38 @@ export function MessageBubble({
 
           {files.map((attachment) => (
             <Pressable
-              accessibilityLabel={`Open ${attachment.fileName ?? "document"}`}
+              accessibilityLabel={`Download ${attachment.fileName ?? "document"}`}
               accessibilityRole="button"
               key={attachment.id}
               onLongPress={handleLongPress}
               onPress={() => onOpenFile?.(attachment)}
+              // A file card in the messenger style (user, 2026-11-29): a round
+              // disc with the document, the name in bold over two lines at most,
+              // then its size and type. Every card the same width.
               style={{
                 alignItems: "center",
-                borderColor: colors.border,
-                borderRadius: 10,
-                borderWidth: 1,
                 flexDirection: "row",
-                gap: spacing.xs,
-                padding: spacing.xs,
+                gap: spacing.sm,
+                paddingVertical: 4,
+                width: FILE_CHIP_WIDTH,
               }}
             >
-              <FileText color={colors.inkSoft} size={18} strokeWidth={2.2} />
-              <FitText
-                numberOfLines={1}
-                style={{ color: colors.inkSoft, flex: 1, fontFamily: fonts.sans, fontSize: 13 }}
-              >
-                {attachment.fileName ?? "Document"}
-              </FitText>
+              {/* Tapping downloads it, then opens it in the phone's own app. */}
+              <FileDisc attachmentId={attachment.id} contentType={attachment.contentType} fileName={attachment.fileName} mine={mine} />
+              <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                <Text
+                  ellipsizeMode="tail"
+                  numberOfLines={2}
+                  style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 12.5, lineHeight: 16 }}
+                >
+                  {attachment.fileName ?? "Document"}
+                </Text>
+                {/* Under the name; with one file and no text the time sits at the
+                    right of this same line, as a messenger has it (user, 2026-11-29). */}
+                <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 11.5, lineHeight: 20 }}>
+                  {fileMeta(attachment.sizeBytes, attachment.fileName, attachment.contentType)}
+                </Text>
+              </View>
             </Pressable>
           ))}
 
@@ -301,7 +345,9 @@ export function MessageBubble({
               `marginLeft: "auto"` costs nothing while the bubble is hugging a
               short message — there is no slack to absorb — and right-aligns the
               stamp once a long message has pushed the row out to MAX_BUBBLE_WIDTH. */}
-          <View style={{ alignItems: "flex-end", flexDirection: "row", flexWrap: "wrap" }}>
+          {/* One file and no text: the row rises onto the file's size line, so the
+              time sits at its right (user, 2026-11-29). */}
+          <View style={{ alignItems: "flex-end", flexDirection: "row", flexWrap: "wrap", marginTop: metaOnStampRow ? -28 : 0 }}>
             {/* The family is what sets the weight here, not `fontWeight`.
                 Unnamed, this fell back to the platform face — Roboto on
                 Android, which is visibly heavier than Inter at the same size
@@ -312,13 +358,13 @@ export function MessageBubble({
                   color: colors.ink,
                   fontFamily: fonts.sans,
                   fontSize: 14.5,
-                  lineHeight: 20,
+                  // Room for tall Indian-script letters (2026-11-25).
+                  lineHeight: roomForIndianScript(translation.shown(message.body), 20),
                 }}
               >
-                {message.body}
+                {translation.shown(message.body)}
               </Text>
             ) : null}
-
             {message.deleted ? (
               <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
                 <Ban color={colors.muted} size={13} strokeWidth={2.2} />
@@ -357,6 +403,10 @@ export function MessageBubble({
           </View>
         </View>
 
+        {/* Others' messages: under the bubble, on its own side (user, 2026-11-28). */}
+        {!mine && message.body ? <TranslateLink translation={translation} /> : null}
+
+        {/* No Translate on my own messages (user, 2026-11-29): only incoming ones. */}
         {seen ? (
           <Text
             style={{

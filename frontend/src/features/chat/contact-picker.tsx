@@ -1,3 +1,4 @@
+import { ChatAvatar } from "@/features/chat/chat-avatar";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 
@@ -11,15 +12,17 @@ import {
   useListChatContactsQuery,
   type ChatContact,
 } from "@/store/services/chat-api";
-import { spacing } from "@/theme/spacing";
+import { PersonArt, TeamArt } from "@/features/account/settings-art";
+import { cardShadow } from "@/theme/shadows";
+import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";
 
 const ROLE_LABEL: Record<ChatContact["role"], string> = {
-  MANAGER: "Manager",
+  MANAGER: "Managers",
   OWNER: "Owner",
-  TENANT: "Tenant",
+  TENANT: "Tenants",
 };
 
 /**
@@ -56,7 +59,7 @@ export function ContactPicker({
   roles: ChatContact["role"][];
   title?: string;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   const contactsQuery = useListChatContactsQuery(propertyId, {
     ...CHAT_LIVE_OPTIONS,
     skip: !propertyId,
@@ -81,7 +84,9 @@ export function ContactPicker({
   }
 
   return (
-    <SheetShell size="tall" dismissOnDrag onClose={onClose} title={title}>
+    // A fixed 60 percent, the list scrolling inside (user, 2026-11-28: 70 was too tall).
+    // No cross (user, 2026-11-29): swipe down or back closes it.
+    <SheetShell closeHidden size="sixty" dismissOnDrag onClose={onClose} title={title}>
       {contactsQuery.isLoading ? <SkeletonCard /> : null}
 
       {!contactsQuery.isLoading && grouped.length === 0 ? (
@@ -91,8 +96,29 @@ export function ContactPicker({
       ) : null}
 
       {grouped.map((group) => (
-        <View key={group.role} style={{ gap: spacing.xs }}>
-          <Text style={[type.eyebrow, { color: colors.kicker }]}>{ROLE_LABEL[group.role]}</Text>
+        // Each group a card of its own, its title inside with a line under it
+        // (user, 2026-11-29).
+        <View
+          key={group.role}
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderCurve: "continuous",
+            borderRadius: radii.card,
+            borderWidth: 1,
+            marginBottom: spacing.md,
+            paddingHorizontal: spacing.md,
+            ...cardShadow(colors.shadow),
+          }}
+        >
+          {/* The group's colour drawing before its title (user, 2026-11-29). */}
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.sm + 2 }}>
+            {group.role === "MANAGER" ? <TeamArt size={24} /> : <PersonArt size={24} />}
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>
+              {ROLE_LABEL[group.role]}
+            </Text>
+          </View>
+          <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.md, marginBottom: spacing.xs }} />
           {group.people.map((contact) => (
             <AnimatedPressable
               accessibilityRole="button"
@@ -109,20 +135,8 @@ export function ContactPicker({
                 paddingVertical: spacing.sm,
               }}
             >
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: colors.surfaceSunken,
-                  borderRadius: 999,
-                  height: 34,
-                  justifyContent: "center",
-                  width: 34,
-                }}
-              >
-                <Text style={{ color: colors.inkSoft, fontSize: 12, fontWeight: "700" }}>
-                  {initialsOf(contact.name)}
-                </Text>
-              </View>
+              {/* Their profile photo, initials when they have none (user, 2026-11-29). */}
+              <ChatAvatar name={contact.name} photoUrl={contact.photoUrl ?? null} size={34} />
               <FitText numberOfLines={1} style={{ color: colors.ink, flex: 1, fontWeight: "600" }}>
                 {cardName(contact.name)}
               </FitText>

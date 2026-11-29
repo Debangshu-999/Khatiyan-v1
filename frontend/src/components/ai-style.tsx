@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Animated, Text, View } from "react-native";
+import { type ReactNode, useState } from "react";
+import { Text, View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import Svg, { Defs, LinearGradient as SvgGradient, Rect, Stop } from "react-native-svg";
 
-import { AnimatedPressable } from "@/components/animated-pressable";
+import { AppSwitch } from "@/components/app-switch";
 import { GhostPill, GhostText, useIsSkeleton } from "@/components/skeleton-boundary";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -58,7 +58,10 @@ export function aiGradientSpans(text: string) {
   });
 }
 
-/** An AI feature on and off, in the AI's colours (user, 2026-11-02). */
+/**
+ * An AI feature on and off, in the AI's colours (user, 2026-11-02): the app's
+ * one switch (2026-11-28), the AI's gradient on its track and the sparkle on its knob.
+ */
 export function AiModeToggle({
   accessibilityLabel,
   disabled = false,
@@ -71,38 +74,15 @@ export function AiModeToggle({
   onChange: (enabled: boolean) => void;
 }) {
   const { colors } = useTheme();
-  const slide = useRef(new Animated.Value(enabled ? 1 : 0)).current;
-  useEffect(() => {
-    const animation = Animated.timing(slide, { duration: 200, toValue: enabled ? 1 : 0, useNativeDriver: true });
-    animation.start();
-    return () => animation.stop();
-  }, [enabled, slide]);
   return (
-    <AnimatedPressable
+    <AppSwitch
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: enabled, disabled }}
       disabled={disabled}
-      hitSlop={8}
-      onPress={() => onChange(!enabled)}
-      style={{ backgroundColor: colors.surfaceSunken, borderRadius: 999, height: 28, justifyContent: "center", overflow: "hidden", width: 50 }}
-    >
-      {enabled ? <AiGradient /> : null}
-      <Animated.View
-        style={{
-          alignItems: "center",
-          backgroundColor: "#FFFFFF",
-          borderRadius: 999,
-          height: 22,
-          justifyContent: "center",
-          marginLeft: 3,
-          transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }],
-          width: 22,
-        }}
-      >
-        <Sparkles color={enabled ? AI_INK : colors.kicker} size={13} strokeWidth={2.4} />
-      </Animated.View>
-    </AnimatedPressable>
+      onChange={onChange}
+      onFill={<AiGradient />}
+      renderIcon={() => <Sparkles color={enabled ? AI_INK : colors.kicker} size={12} strokeWidth={2.4} />}
+      value={enabled}
+    />
   );
 }
 
@@ -139,7 +119,8 @@ export function AiNoteCard({ text }: { text: string }) {
       <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
         <AiSparkleDisc />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <BoldedText text={text} />
+          {/* A size down from the review cards' paragraphs (user, 2026-11-21): one line on a property. */}
+          <BoldedText fontSize={12} lineHeight={17} text={text} />
         </View>
       </View>
     </AiCardFrame>
@@ -177,11 +158,11 @@ function AiSparkleDisc() {
  * The AI's paragraph in plain black, in the family of the card's "AI review" title but
  * smaller, with the key words it marked a weight heavier (user, 2026-11-02).
  */
-function BoldedText({ text }: { text: string }) {
+function BoldedText({ fontSize = 13, lineHeight = 20, text }: { fontSize?: number; lineHeight?: number; text: string }) {
   const { colors, fonts } = useTheme();
   // One bar would say a line is coming: while it loads, a paragraph's worth stands in.
   if (useIsSkeleton()) {
-    const line = { fontSize: 13, lineHeight: 20 };
+    const line = { fontSize, lineHeight };
     return (
       <View>
         <GhostText ghostWidth="96%" style={line}>{text}</GhostText>
@@ -191,7 +172,7 @@ function BoldedText({ text }: { text: string }) {
     );
   }
   return (
-    <Text style={{ color: colors.ink, fontFamily: fonts.displaySoft, fontSize: 13, lineHeight: 20 }}>
+    <Text style={{ color: colors.ink, fontFamily: fonts.displaySoft, fontSize, lineHeight }}>
       {text.split("**").map((part, index) =>
         index % 2 === 1 ? <Text key={`${index}-${part}`} style={{ fontFamily: fonts.display }}>{part}</Text> : part,
       )}

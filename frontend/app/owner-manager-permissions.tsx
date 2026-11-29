@@ -1,7 +1,8 @@
 import { LoadFailed } from "@/components/load-failed";
 import { HowItWorksSheet } from "@/components/how-it-works-sheet";
 import { useEffect, useMemo, useState } from "react";
-import { ScrollView, Switch, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
 import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams } from "expo-router";
@@ -11,7 +12,8 @@ import { Check, ChevronDown, ChevronUp, Info, ShieldCheck, X } from "lucide-reac
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
-import { InfoModal } from "@/components/info-modal";
+import { SheetShell } from "@/components/sheet-shell";
+import { ArrowBullet } from "@/components/arrow-bullet";
 import { ScreenHeader } from "@/components/screen-header";
 import { PINNED_FOOTER_CLEARANCE, PinnedFooter } from "@/components/pinned-footer";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
@@ -217,7 +219,6 @@ export default function OwnerManagerPermissionsScreen() {
         <PinnedFooter>
           <ActionButton
             disabled={!dirty || saveState.isLoading}
-            icon={Check}
             label={saveState.isLoading ? "Saving…" : dirty ? "Save permissions" : "No changes"}
             onPress={() => void save()}
           />
@@ -235,34 +236,32 @@ export default function OwnerManagerPermissionsScreen() {
 // once, and it was pushing the actual controls below the fold.
 function PermissionRulesSheet({ onClose }: { onClose: () => void }) {
   const { colors, fonts, type } = useTheme();
+  // Simplified with the levels in it (user, 2026-11-27): seven points and a line
+  // under some sections became six, and each level is said once, here.
   const rules: { body: string; title: string }[] = [
     {
       title: "They start with nothing",
-      body: "A new manager has no access at all. Every module is off until you switch it on — including one you have just re-added after removing them.",
+      body: "A new manager has no access. Every module stays off until you switch it on, even after you re-add them.",
     },
     {
-      title: "Off means invisible",
-      body: "A module that is off does not appear in their workspace or on their home shortcuts. They are not told it exists.",
+      title: "Off hides the module",
+      body: "It is not in their workspace or on their Home shortcuts. Switch it on and it appears, then pick a level for each screen in it.",
     },
     {
-      title: "On means it appears",
-      body: "Switching a module on adds it to their workspace. You then choose what they can do on each screen inside it.",
+      title: "Blocked",
+      body: "The screen stays listed but will not open, or it opens and says they have no access.",
     },
     {
-      title: "View only removes the controls",
-      body: "They can open the screen and read everything on it, but every button that would change something is gone — not greyed out, gone.",
+      title: "View only",
+      body: "They can read everything on the screen, and every button that changes something is removed.",
     },
     {
-      title: "View & Manage lets them act",
-      body: "The screen behaves for them exactly as it does for you.",
-    },
-    {
-      title: "A blocked screen still shows",
-      body: "In a module with several screens, a blocked one stays listed but refuses to open. The module is already telling them it exists, so hiding it would only confuse.",
+      title: "View & Manage",
+      body: "The screen works for them as it does for you.",
     },
     {
       title: "Only you can change this",
-      body: "Managers cannot see or edit permissions — their own or anyone else's. Removing a manager clears their permissions entirely.",
+      body: "Managers cannot see or edit permissions. Removing a manager clears their access.",
     },
   ];
 
@@ -270,7 +269,7 @@ function PermissionRulesSheet({ onClose }: { onClose: () => void }) {
   // bars on Android, so the sheet's own padding no longer clears the navigation
   // bar and the button at its foot becomes untappable. The billing rules sheet
   // omits it and sits correctly.
-  return <HowItWorksSheet eyebrow="Access" title="How permissions work" steps={rules} onClose={onClose} />;
+  return <HowItWorksSheet eyebrow="Access" showStepTitles title="How permissions work" steps={rules} onClose={onClose} />;
 }
 
 function ModuleCard({
@@ -315,16 +314,14 @@ function ModuleCard({
             </View>
             {on ? <Chevron color={colors.kicker} size={18} strokeWidth={2.4} /> : null}
           </AnimatedPressable>
-          <Switch
+          <AppSwitch
             accessibilityLabel={`${module.label} access`}
-            onValueChange={(next) => {
+            onChange={(next) => {
               onChange((current) => applyModuleToggle(module, next, current));
               // Switching on opens it: the owner has just said they want this
               // module, and the levels are the next decision.
               setExpanded(next);
             }}
-            thumbColor={colors.surface}
-            trackColor={{ false: colors.borderStrong, true: colors.primary }}
             value={on}
           />
         </View>
@@ -401,13 +398,7 @@ function ModuleCard({
                   </View>
                 ))}
 
-                {collapse ? null : (
-                  <Text style={[type.caption, { color: colors.kicker, lineHeight: 17 }]}>
-                    {section.blockedBehaviour === "toast"
-                      ? "Blocked here means the screen will not open, and they are told why."
-                      : "Blocked here means the section opens but explains they have no access."}
-                  </Text>
-                )}
+                {/* What Blocked does is said once, in How it works (user, 2026-11-27). */}
               </View>
             ))
           : null}
@@ -466,6 +457,10 @@ function ModuleSummary({ draft, module }: { draft: Draft; module: AccessModule }
  *   without.
  */
 function levelsFor(screen: AccessScreen, collapse: boolean) {
+  // Read-only screens: Blocked or View only (Dashboard, 2026-11-27).
+  if (screen.noManage) {
+    return SCREEN_LEVELS.filter((option) => option.level !== "MANAGE");
+  }
   if (collapse || screen.noBlocked) {
     return POSITIVE_LEVELS;
   }
@@ -509,11 +504,11 @@ function ScreenHeading({ screen }: { screen: AccessScreen }) {
       </AnimatedPressable>
 
       {open ? (
-        <InfoModal onClose={() => setOpen(false)} title={screen.label}>
-          <Text style={[type.modalDescription, { color: colors.muted }]}>
-            {screen.description}
-          </Text>
-        </InfoModal>
+        // A bottom-up sheet named for the item, its cover as the text, no artwork
+        // (user, 2026-11-27). The levels are explained once, in How it works.
+        <SheetShell onClose={() => setOpen(false)} size="content" title={screen.label}>
+          <ScreenCovers screen={screen} />
+        </SheetShell>
       ) : null}
     </View>
   );
@@ -589,3 +584,39 @@ function LevelOption({
 import { CircleHelp } from "lucide-react-native";
 import { HelpModalHeader } from "@/components/help-modal-header";
 import { FitText } from "@/components/fit-text";
+
+/**
+ * What an item covers, as points rather than one paragraph (user, 2026-11-27):
+ * what they can see, then what View & Manage adds, then any note.
+ */
+function ScreenCovers({ screen }: { screen: AccessScreen }) {
+  const { colors, fonts, type } = useTheme();
+  const lineHeight = type.modalDescription.lineHeight ?? 20;
+  const points = (items: string[]) => (
+    <View style={{ gap: spacing.xs }}>
+      {items.map((item) => (
+        <View key={item} style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
+          <ArrowBullet lineHeight={lineHeight} />
+          <Text style={[type.modalDescription, { color: colors.inkSoft, flex: 1 }]}>{item}</Text>
+        </View>
+      ))}
+    </View>
+  );
+  const heading = { color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 };
+  return (
+    // No room under the last point (user, 2026-11-27): the sheet's own padding is enough.
+    <View style={{ gap: spacing.md }}>
+      <View style={{ gap: spacing.sm }}>
+        <Text style={heading}>What it covers</Text>
+        {points(screen.covers)}
+      </View>
+      {screen.manage?.length ? (
+        <View style={{ gap: spacing.sm }}>
+          <Text style={heading}>View &amp; Manage also lets them</Text>
+          {points(screen.manage)}
+        </View>
+      ) : null}
+      {screen.note ? <Text style={[type.description, { color: colors.muted }]}>{screen.note}</Text> : null}
+    </View>
+  );
+}

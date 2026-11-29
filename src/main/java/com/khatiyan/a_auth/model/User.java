@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.khatiyan.c_shared.audit.BaseEntity;
+import com.khatiyan.c_shared.exception.BusinessException;
 import com.khatiyan.c_shared.exception.ValidationException;
 
 import jakarta.persistence.Column;
@@ -112,6 +113,38 @@ public class User extends BaseEntity {
     @Column(name = "identity_gender_verified", nullable = false)
     private boolean identityGenderVerified;
 
+    /**
+     * When the verified date of birth and gender were locked: at signing the
+     * agreement, not at verification (user, 2026-11-28). Until then they stay
+     * editable, and signing refuses them if they moved off the verified copy
+     * the check kept. The name still locks at verification.
+     */
+    @Column(name = "identity_details_locked_at")
+    private Instant identityDetailsLockedAt;
+
+    /**
+     * The Verified tenant badge's own copy of what the Aadhaar said (user,
+     * 2026-11-28). The badge itself is {@code identity_verified_at}: null means
+     * none. The copy is what an owner reuses and what signing compares with.
+     */
+    @Column(name = "verified_full_name", length = 200)
+    private String verifiedFullName;
+
+    @Column(name = "verified_date_of_birth")
+    private LocalDate verifiedDateOfBirth;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verified_gender", length = 20)
+    private Gender verifiedGender;
+
+    /**
+     * The last four of the Aadhaar the account was first verified with. Kept
+     * after the badge is lost: one mobile can be linked to several family
+     * members' Aadhaars, so a later check must be the same Aadhaar.
+     */
+    @Column(name = "verified_aadhaar_last_four", length = 4)
+    private String verifiedAadhaarLastFour;
+
     @Column(name = "profile_photo_url", length = 500)
     private String profilePhotoUrl;
 
@@ -187,14 +220,150 @@ public class User extends BaseEntity {
     }
 
     public void updateProfile(String fullName) {
-        requireIdentityUnlocked();
+        boolean changed = !sameName(fullName, this.fullName);
+        // Locked from signing to the end of the tenancy, with the date of birth
+        // and gender (user, 2026-11-28). The same name in other case is no change.
+        if (areVerifiedDetailsLocked()) {
+            if (changed) {
+                throw new ValidationException(
+                        "Your name is locked during your tenancy and cannot be changed here");
+            }
+            return;
+        }
+        if (changed) {
+            dropVerifiedTenantBadge();
+        }
         this.fullName = fullName;
         this.profileCompleted = true;
     }
 
-    /** Whether a government record has settled who this person is. */
+    /** Whether a government record has settled who this person is. Locks the name. */
     public boolean isIdentityLocked() {
         return identityVerifiedAt != null;
+    }
+
+    /**
+     * The address from the Aadhaar the person verified with (user, 2026-11-28:
+     * everything the Aadhaar carries prefills the profile). It replaces what was
+     * typed, like the rest, but is not verified and stays the person's own to
+     * edit. A blank part or a pincode that is not six digits is left out.
+     */
+    public void prefillAddressFromId(String address, String pincode) {
+        if (!isBlank(address)) {
+            String line = address.trim();
+            this.permanentAddress = line.length() > 300 ? line.substring(0, 300) : line;
+        }
+        if (pincode != null && pincode.trim().matches("[0-9]{6}")) {
+            this.permanentAddressPincode = pincode.trim();
+        }
+    }
+
+    /** Whether the verified date of birth and gender are locked: only once signed. */
+    public boolean areVerifiedDetailsLocked() {
+        return identityDetailsLockedAt != null;
+    }
+
+    /**
+     * Locks the verified date of birth and gender, at signing (user, 2026-11-28).
+     * Nothing to lock on an unverified account, and the first lock stands.
+     */
+    public void lockVerifiedDetails(Instant at) {
+        // Every account, verified or not (user, 2026-11-28): after signing the
+        // profile must not drift from the agreement.
+        if (identityDetailsLockedAt == null) {
+            this.identityDetailsLockedAt = at;
+        }
+    }
+
+    /** Reopens name, date of birth and gender: the last signed tenancy has ended. */
+    public void unlockVerifiedDetails() {
+        this.identityDetailsLockedAt = null;
+    }
+
+    /** Whether this account holds the Verified tenant badge. */
+    public boolean hasVerifiedTenantBadge() {
+        return identityVerifiedAt != null;
+    }
+
+    /**
+     * Awards the Verified tenant badge from a passed Aadhaar check (user,
+     * 2026-11-28).
+     *
+     * <ul>
+     * <li>Only the Aadhaar the account was first verified with: a different last
+     * four is refused, since one mobile can be linked to a whole family.</li>
+     * <li>During a signed tenancy the profile cannot move, so the Aadhaar must
+     * match it (name ignoring case and spacing) or the badge is refused.</li>
+     * <li>Otherwise the Aadhaar's name, date of birth and gender replace the
+     * profile's.</li>
+     * </ul>
+     */
+    public void earnVerifiedTenantBadge(
+            String fullName, LocalDate dateOfBirth, Gender gender, String aadhaarLastFour, String source, Instant at) {
+        BusinessException refusal = verifiedTenantRefusal(fullName, dateOfBirth, gender, aadhaarLastFour);
+        if (refusal != null) {
+            throw refusal;
+        }
+        if (!areVerifiedDetailsLocked()) {
+            this.fullName = fullName;
+            this.dateOfBirth = dateOfBirth;
+            if (gender != null) {
+                this.gender = gender;
+            }
+        }
+        this.verifiedFullName = fullName;
+        this.verifiedDateOfBirth = dateOfBirth;
+        this.verifiedGender = gender;
+        if (aadhaarLastFour != null) {
+            this.verifiedAadhaarLastFour = aadhaarLastFour;
+        }
+        this.identityGenderVerified = gender != null;
+        this.identityVerifiedSource = source;
+        this.identityVerifiedAt = at;
+        this.profileCompleted = true;
+    }
+
+    /**
+     * Why this Aadhaar cannot earn the badge on this account, or null when it can:
+     * a different Aadhaar, or details that differ from a signed agreement.
+     */
+    public BusinessException verifiedTenantRefusal(
+            String fullName, LocalDate dateOfBirth, Gender gender, String aadhaarLastFour) {
+        if (verifiedAadhaarLastFour != null && aadhaarLastFour != null
+                && !verifiedAadhaarLastFour.equals(aadhaarLastFour)) {
+            return new BusinessException("AADHAAR_DIFFERENT", "This account was verified with a different Aadhaar.");
+        }
+        if (areVerifiedDetailsLocked()) {
+            boolean matches = sameName(fullName, this.fullName)
+                    && Objects.equals(dateOfBirth, this.dateOfBirth)
+                    && (gender == null || gender == this.gender);
+            if (!matches) {
+                return new BusinessException("VERIFIED_DETAILS_DIFFER_FROM_AGREEMENT",
+                        "Your Aadhaar details don't match your signed agreement. "
+                                + "You can verify again once this tenancy ends.");
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Any change to name, date of birth or gender outside a signed tenancy
+     * (user, 2026-11-28). Putting the verified values back does not restore it:
+     * only a new check does. The last four stays, for the same-Aadhaar rule.
+     */
+    private void dropVerifiedTenantBadge() {
+        this.identityVerifiedAt = null;
+        this.identityVerifiedSource = null;
+        this.identityGenderVerified = false;
+    }
+
+    /** The same name as typed: case and spacing are not a change. */
+    private static boolean sameName(String left, String right) {
+        return normalisedName(left).equalsIgnoreCase(normalisedName(right));
+    }
+
+    private static String normalisedName(String name) {
+        return name == null ? "" : name.trim().replaceAll("[ \\t\\n\\x0B\\f\\r]+", " ");
     }
 
     /**
@@ -217,42 +386,9 @@ public class User extends BaseEntity {
             Gender gender,
             String source,
             Instant verifiedAt) {
-        if (isIdentityLocked() && !sameDocument(this.identityVerifiedSource, source)) {
-            throw new ValidationException("This person's identity is already verified against another document");
-        }
-        this.fullName = fullName;
-        this.dateOfBirth = dateOfBirth;
-        // Only a credential that carries a gender locks it. The OTP check never
-        // did, and must not close a field it did not verify.
-        if (gender != null) {
-            this.gender = gender;
-            this.identityGenderVerified = true;
-        }
-        // The address is deliberately NOT taken from the ID (owner's decision,
-        // 2026-09-27): it is of no use to us, and some people would rather not
-        // share it. It stays the person's own, editable, and outside the lock.
-        this.identityVerifiedSource = source;
-        this.identityVerifiedAt = verifiedAt;
-        this.profileCompleted = true;
-    }
-
-    /**
-     * The OTP check and the Aadhaar App read the same Aadhaar, so a tenant
-     * verified one way can be verified again the other.
-     */
-    private static boolean sameDocument(String lockedSource, String source) {
-        return Objects.equals(aadhaarAsOne(lockedSource), aadhaarAsOne(source));
-    }
-
-    private static String aadhaarAsOne(String source) {
-        return "AADHAAR_OKYC".equals(source) ? "AADHAAR" : source;
-    }
-
-    private void requireIdentityUnlocked() {
-        if (isIdentityLocked()) {
-            throw new ValidationException(
-                    "These details come from your verified ID and cannot be changed here");
-        }
+        // The badge path, without a last four (user, 2026-11-28). The old refusal
+        // of a different source gave way to the same-Aadhaar rule.
+        earnVerifiedTenantBadge(fullName, dateOfBirth, gender, null, source, verifiedAt);
     }
 
     /**
@@ -264,29 +400,26 @@ public class User extends BaseEntity {
      */
     public void updateIdentity(
             String permanentAddress, String permanentAddressPincode, LocalDate dateOfBirth, Gender gender) {
-        if (isIdentityLocked()) {
+        // Locked from signing to the end of the tenancy (user, 2026-11-28).
+        if (areVerifiedDetailsLocked()) {
             // Refused, not quietly ignored: the settings screen said "Details
             // saved" while nothing changed (seen 2026-09-27). Unchanged values
-            // pass, since the screen sends every field. The address is not
-            // verified, so it stays editable.
+            // pass, since the screen sends every field. The address is never
+            // locked.
             if (!Objects.equals(dateOfBirth, this.dateOfBirth)) {
                 throw new ValidationException(
-                        "Your date of birth comes from your verified ID and cannot be changed here");
+                        "Your date of birth is locked during your tenancy and cannot be changed here");
+            }
+            if (gender != this.gender) {
+                throw new ValidationException(
+                        "Your gender is locked during your tenancy and cannot be changed here");
             }
             this.permanentAddress = blankToNull(permanentAddress);
             this.permanentAddressPincode = blankToNull(permanentAddressPincode);
-            // Gender stays editable on a locked profile only when no credential
-            // verified it (the OTP check never returned one). An Aadhaar App
-            // check locks it with the name and date of birth (2026-09-27).
-            if (identityGenderVerified) {
-                if (gender != this.gender) {
-                    throw new ValidationException(
-                            "Your gender comes from your verified ID and cannot be changed here");
-                }
-                return;
-            }
-            this.gender = gender;
             return;
+        }
+        if (!Objects.equals(dateOfBirth, this.dateOfBirth) || gender != this.gender) {
+            dropVerifiedTenantBadge();
         }
         this.permanentAddress = blankToNull(permanentAddress);
         this.permanentAddressPincode = blankToNull(permanentAddressPincode);

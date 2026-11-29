@@ -123,6 +123,7 @@ public class PushDeliveryService {
 
         List<PushProvider> deliveryOrder = List.of(PushProvider.ONESIGNAL, PushProvider.FIREBASE, PushProvider.LOG);
         String lastFailureReason = "No supported push provider token found";
+        boolean anyProviderTried = false;
 
         for (PushProvider provider : deliveryOrder) {
             List<String> providerTokens = tokens.stream()
@@ -141,8 +142,10 @@ public class PushDeliveryService {
                 continue;
             }
 
+            anyProviderTried = true;
             pushNotification.markAttempted(provider, now);
             PushSendResult result = pushProvider.send(toCommand(pushNotification, providerTokens));
+            switchOffGonePhones(tokens, provider, result.deadTokens());
 
             if (result.delivered()) {
                 pushNotification.markDelivered(provider, Instant.now());
@@ -157,12 +160,28 @@ public class PushDeliveryService {
             }
         }
 
-        if (pushNotification.getAttemptCount() >= MAX_ATTEMPTS) {
+        // No sender for any of this person's phones (no FCM key on this server):
+        // retrying cannot help, and the attempt count never rises without a try,
+        // so the row would come back every five minutes for ever.
+        if (!anyProviderTried || pushNotification.getAttemptCount() >= MAX_ATTEMPTS) {
             pushNotification.markFailed(lastFailureReason);
             return;
         }
 
         pushNotification.markRetryableFailure(lastFailureReason, Instant.now().plus(RETRY_DELAY));
+    }
+
+    /** Phones the provider says are gone (app uninstalled, data cleared) are not tried again. */
+    private void switchOffGonePhones(List<NotificationDeviceToken> tokens, PushProvider provider, List<String> deadTokens) {
+        if (deadTokens.isEmpty()) {
+            return;
+        }
+        tokens.stream()
+                .filter(token -> token.getProvider() == provider && deadTokens.contains(token.getProviderToken()))
+                .forEach(token -> {
+                    token.deactivate();
+                    log.info("Push device switched off, provider says it is gone tokenId={}", token.getId());
+                });
     }
 
     private PushNotificationCommand toCommand(PushNotification pushNotification, List<String> providerTokens) {
@@ -171,6 +190,7 @@ public class PushDeliveryService {
 
         return new PushNotificationCommand(
                 pushNotification.getId(),
+                recipient.getId(),
                 pushNotification.getUserId(),
                 notification.getTitle(),
                 notification.getBody(),

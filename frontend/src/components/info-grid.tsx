@@ -4,7 +4,7 @@ import { ScrollView, Text, View } from "react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { CenterModal } from "@/components/center-modal";
-import { FitText } from "@/components/fit-text";
+import { GhostIcon, GhostText } from "@/components/skeletons/boundary";
 import { ModalTitle } from "@/components/modal-title";
 import { IconButton } from "@/features/owner/owner-ui";
 import { radii, spacing } from "@/theme/spacing";
@@ -19,16 +19,16 @@ export type NoteCell = { label: string; onPress: () => void };
  * 2026-10-28, for room-change and exit request cards). An odd count leaves the
  * last cell blank rather than stretching one across.
  */
-export function InfoGrid({ cells, notes = [] }: { cells: InfoCell[]; notes?: NoteCell[] }) {
-  const rows = pairs(cells);
-  const noteRows = pairs(notes);
+export function InfoGrid({ cells, columns = 2, notes = [] }: { cells: InfoCell[]; /** Three for a single data row (2026-11-22). */ columns?: 2 | 3; notes?: NoteCell[] }) {
+  const rows = chunk(cells, columns);
+  const noteRows = chunk(notes, 2);
 
   return (
     <View>
       {rows.map((row, index) => (
         <GridRow key={`cells-${index}`} ruled={index > 0}>
           {row.map((cell, column) => (
-            <GridSlot column={column} key={cell?.label ?? `blank-${column}`} padding={spacing.sm}>
+            <GridSlot column={column} key={cell?.label ?? `blank-${column}`} last={column === row.length - 1} padding={spacing.sm}>
               {cell ? <GridCell cell={cell} /> : null}
             </GridSlot>
           ))}
@@ -37,7 +37,7 @@ export function InfoGrid({ cells, notes = [] }: { cells: InfoCell[]; notes?: Not
       {noteRows.map((row, index) => (
         <GridRow key={`notes-${index}`} ruled={rows.length > 0 || index > 0}>
           {row.map((note, column) => (
-            <GridSlot column={column} key={note?.label ?? `blank-${column}`} padding={spacing.xs}>
+            <GridSlot column={column} key={note?.label ?? `blank-${column}`} last={column === row.length - 1} padding={spacing.xs}>
               {note ? <NoteButton note={note} /> : null}
             </GridSlot>
           ))}
@@ -56,7 +56,7 @@ function GridRow({ children, ruled }: { children: ReactNode; ruled: boolean }) {
   );
 }
 
-function GridSlot({ children, column, padding }: { children: ReactNode; column: number; padding: number }) {
+function GridSlot({ children, column, last, padding }: { children: ReactNode; column: number; last: boolean; padding: number }) {
   const { colors } = useTheme();
   return (
     <View
@@ -67,7 +67,7 @@ function GridSlot({ children, column, padding }: { children: ReactNode; column: 
         gap: 3,
         minWidth: 0,
         paddingLeft: column > 0 ? spacing.md : 0,
-        paddingRight: column === 0 ? spacing.md : 0,
+        paddingRight: last ? 0 : spacing.md,
         paddingVertical: padding,
       }}
     >
@@ -76,9 +76,11 @@ function GridSlot({ children, column, padding }: { children: ReactNode; column: 
   );
 }
 
-function pairs<T>(items: T[]): (T | null)[][] {
+function chunk<T>(items: T[], size: number): (T | null)[][] {
   const rows: (T | null)[][] = [];
-  for (let at = 0; at < items.length; at += 2) rows.push([items[at], items[at + 1] ?? null]);
+  for (let at = 0; at < items.length; at += size) {
+    rows.push(Array.from({ length: size }, (_, offset) => items[at + offset] ?? null));
+  }
   return rows;
 }
 
@@ -87,12 +89,12 @@ function GridCell({ cell: { icon: Icon, label, value } }: { cell: InfoCell }) {
   return (
     <>
       <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
-        <Icon color={colors.kicker} size={13} strokeWidth={2.1} />
-        <FitText numberOfLines={1} style={[type.caption, { color: colors.muted, flexShrink: 1 }]}>{label}</FitText>
+        <GhostIcon color={colors.kicker} icon={Icon} size={13} strokeWidth={2.1} />
+        <GhostText ghostWidth="55%" numberOfLines={1} style={[type.caption, { color: colors.muted, flexShrink: 1 }]}>{label}</GhostText>
       </View>
-      <FitText numberOfLines={1} style={[type.caption, { color: colors.ink, fontSize: 13.5, fontWeight: "700" }]}>
+      <GhostText ghostWidth="80%" numberOfLines={1} style={[type.caption, { color: colors.ink, fontSize: 13.5, fontWeight: "700" }]}>
         {value}
-      </FitText>
+      </GhostText>
     </>
   );
 }

@@ -1,15 +1,21 @@
+import { RingSpinner } from "@/components/ring-spinner";
 import { useState } from "react";
-import { ActivityIndicator, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { ImagePlus, QrCode } from "lucide-react-native";
+import { ImagePlus } from "lucide-react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { METHOD_ICON } from "@/features/billing/payment-methods";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 
 import { AlertModal } from "@/components/alert-modal";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { FieldError } from "@/components/field-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
-import { ActionButton, RequiredMark } from "@/features/owner/owner-ui";
+import { RequiredMark } from "@/features/owner/owner-ui";
 import { uploadAsset, UploadError } from "@/features/uploads/upload-asset";
+import { parseUpiQr, upiPayLink, type UpiQrPayee } from "@/features/billing/upi-qr";
+import { scanFromURLAsync } from "expo-camera";
+import QRCode from "react-native-qrcode-svg";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -43,10 +49,25 @@ export function UpiQrField({
   disabled,
   error,
   onChange,
+  onScanned,
+  payeeName,
   required,
   readOnly = false,
+  showLabel = true,
   url,
+  vpa,
 }: {
+  /** False drops the "UPI QR code" label, where the screen says what it is elsewhere. */
+  showLabel?: boolean;
+  /**
+   * What the picked image's QR pays (user, 2026-11-22): its UPI address and name,
+   * read on the phone before the upload, so the form can fill them in.
+   */
+  onScanned?: (found: UpiQrPayee, url: string) => void;
+  /** The form's receiver name, drawn into the preview QR. */
+  payeeName?: string;
+  /** The form's UPI address: the preview is drawn from it, not the photo. */
+  vpa?: string;
   disabled?: boolean;
   /** Shown under the field, like any input's own error. */
   error?: string;
@@ -58,7 +79,7 @@ export function UpiQrField({
   onChange: (value: string) => void;
   url: string;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   // Uploads and permission denials happen mid-operation, with no field to
   // correct — the modal channel rather than an inline error.
   const opErrors = useFormErrors<never>();
@@ -80,6 +101,28 @@ export function UpiQrField({
 
     const asset = result.assets[0];
     setUploading(true);
+    // Read the QR out of the image first (user, 2026-11-22): any screenshot or photo,
+    // wherever the code sits in it. Nothing is uploaded unless it is a UPI QR.
+    let found: UpiQrPayee | null = null;
+    try {
+      const codes = await scanFromURLAsync(asset.uri, ["qr"]);
+      if (codes.length === 0) {
+        opErrors.failFromServer("No QR code found in this image. Try a clearer screenshot of your UPI QR.");
+        setUploading(false);
+        return;
+      }
+      found = codes.map((code) => parseUpiQr(code.data)).find((payee): payee is UpiQrPayee => Boolean(payee)) ?? null;
+      if (!found) {
+        opErrors.failFromServer("This QR is not a UPI payment QR. Choose the QR from your UPI app.");
+        setUploading(false);
+        return;
+      }
+    } catch (scanError) {
+      console.error("QR read failed", scanError);
+      opErrors.failFromServer("Could not read a QR code from this image. Try another screenshot.");
+      setUploading(false);
+      return;
+    }
     try {
       const uploaded = await uploadAsset(
         {
@@ -90,7 +133,9 @@ export function UpiQrField({
         },
         "PAYMENT_PROOF",
       );
-      onChange(uploaded.url);
+      // One change carrying both, so a caller holding one value object loses neither.
+      if (onScanned) onScanned(found, uploaded.url);
+      else onChange(uploaded.url);
     } catch (uploadError) {
       // Only our own message is safe to show. Anything else carries developer
       // text and goes to the log instead.
@@ -107,10 +152,12 @@ export function UpiQrField({
 
   return (
     <View style={{ gap: spacing.sm }}>
-      <Text style={[type.caption, { color: colors.muted, fontWeight: "700" }]}>
-        UPI QR code
-        <RequiredMark required={required} />
-      </Text>
+      {showLabel ? (
+        <Text style={[type.caption, { color: colors.muted, fontWeight: "700" }]}>
+          UPI QR code
+          <RequiredMark required={required} />
+        </Text>
+      ) : null}
 
       {/* No container around this. The square already reads as a bounded object,
           and a border around a bordered preview made two frames for one field —
@@ -132,7 +179,16 @@ export function UpiQrField({
           }}
         >
           {uploading ? (
-            <ActivityIndicator color={colors.primary} />
+            <RingSpinner size={22} stroke={3} />
+          ) : url && vpa?.trim() ? (
+            // The QR drawn from the address, as tenants see it (user, 2026-11-22), not the photo.
+            <QRCode
+              backgroundColor="#FFFFFF"
+              color="#000000"
+              quietZone={12}
+              size={PREVIEW_SIZE - 2}
+              value={upiPayLink({ name: payeeName?.trim() || null, vpa: vpa.trim() })}
+            />
           ) : url ? (
             <Image
               accessibilityLabel="Your UPI QR code"
@@ -144,7 +200,34 @@ export function UpiQrField({
               style={{ height: PREVIEW_SIZE, width: PREVIEW_SIZE }}
             />
           ) : (
-            <QrCode color={colors.kicker} size={54} strokeWidth={1.6} />
+            // Empty: the QR mark, and under it a small Gallery button inside the box (user, 2026-11-22).
+            <View style={{ alignItems: "center", gap: spacing.sm }}>
+              {/* The UPI payment heading's own mark (user, 2026-11-22). */}
+              <MaterialCommunityIcons color={colors.kicker} name={METHOD_ICON.UPI} size={54} />
+              {readOnly ? null : (
+                <AnimatedPressable
+                  accessibilityLabel="Choose your UPI QR from the gallery"
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => void pickFromLibrary()}
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: colors.surface,
+                    // Grey, a quiet control inside the box (user, 2026-11-22).
+                    borderColor: colors.muted,
+                    borderRadius: 999,
+                    borderWidth: 1.5,
+                    flexDirection: "row",
+                    gap: 6,
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: 6,
+                  }}
+                >
+                  <ImagePlus color={colors.muted} size={15} strokeWidth={2.2} />
+                  <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 13 }}>Gallery</Text>
+                </AnimatedPressable>
+              )}
+            </View>
           )}
 
           {/* Inside the frame, bottom right, on its own disc so it stays visible
@@ -175,15 +258,6 @@ export function UpiQrField({
           ) : null}
         </View>
 
-        {url || readOnly ? null : (
-          <ActionButton
-            disabled={busy}
-            icon={ImagePlus}
-            label={uploading ? "Uploading…" : "Gallery"}
-            onPress={() => void pickFromLibrary()}
-            variant="upload"
-          />
-        )}
       </View>
 
       <FieldError message={error} />

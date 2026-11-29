@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.staff.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -13,7 +14,7 @@ import jakarta.validation.constraints.Size;
 
 public record UpdateStaffMemberRequest(
         @NotNull UUID categoryId,
-        @NotBlank @Size(max = 120) String fullName,
+        @NotBlank @Size(max = 120) @EnglishName String fullName,
         LocalDate dateOfBirth,
         @NotNull IdentityVerificationStatus identityVerificationStatus,
         @NotNull SalaryStructure salaryStructure,

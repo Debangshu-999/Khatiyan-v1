@@ -24,6 +24,8 @@ const vectors = compile(read("src/features/property/room-amenity-icons.tsx"), {
 const icons = compile(read("src/features/property/item-icon.tsx"), {
   "@expo/vector-icons": { MaterialCommunityIcons: "MaterialIcon" },
   "lucide-react-native": { AirVent: "AirVent", Fan: "Fan" },
+  // The app's own AC and fan marks (user, 2026-11-28).
+  "@/components/climate-icons": { AcIcon: "AcIcon", FanIcon: "FanIcon" },
   "@/features/property/room-amenity-icons": vectors,
 });
 

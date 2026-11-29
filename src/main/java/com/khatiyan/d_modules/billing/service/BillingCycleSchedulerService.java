@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
@@ -32,6 +35,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Component
 public class BillingCycleSchedulerService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final BillingCycleService billingCycleService;
     private final int monthlyCycleBatchSize;
@@ -90,7 +102,7 @@ public class BillingCycleSchedulerService {
             zone = "${app.billing.monthly-cycle-generation-zone:Asia/Kolkata}")
     @SchedulerLock(name = "billing-generateDueMonthlyCycles", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void generateDueMonthlyCycles() {
-        LocalDate today = LocalDate.now(generationZone);
+        LocalDate today = LocalDate.now(clock.withZone(generationZone));
         int generatedCount = billingCycleService.generateDueMonthlyCycles(today, monthlyCycleBatchSize);
 
         if (generatedCount == 0) {
@@ -111,7 +123,7 @@ public class BillingCycleSchedulerService {
             zone = "${app.billing.cycle-activation-zone:Asia/Kolkata}")
     @SchedulerLock(name = "billing-activateDueCycles", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void activateDueCycles() {
-        LocalDate today = LocalDate.now(activationZone);
+        LocalDate today = LocalDate.now(clock.withZone(activationZone));
         int activatedCount = billingCycleService.activateDueCycles(today);
 
         if (activatedCount == 0) {
@@ -130,7 +142,7 @@ public class BillingCycleSchedulerService {
             zone = "${app.billing.overdue-marker-zone:Asia/Kolkata}")
     @SchedulerLock(name = "billing-markPastDueCycles", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void markPastDueCycles() {
-        LocalDate today = LocalDate.now(overdueZone);
+        LocalDate today = LocalDate.now(clock.withZone(overdueZone));
         int updatedCount = billingCycleService.markPastDueCycles(today);
 
         if (updatedCount == 0) {
@@ -149,7 +161,7 @@ public class BillingCycleSchedulerService {
             zone = "${app.billing.late-fee-recalculation-zone:Asia/Kolkata}")
     @SchedulerLock(name = "billing-recalculateLateFees", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void recalculateLateFees() {
-        LocalDate today = LocalDate.now(lateFeeZone);
+        LocalDate today = LocalDate.now(clock.withZone(lateFeeZone));
         int updatedCount = billingCycleService.recalculateLateFees(today);
 
         if (updatedCount == 0) {
@@ -168,7 +180,7 @@ public class BillingCycleSchedulerService {
             zone = "${app.billing.monthly-report-generation-zone:Asia/Kolkata}")
     @SchedulerLock(name = "billing-generateClosedMonthlyReports", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void generateClosedMonthlyReports() {
-        LocalDate today = LocalDate.now(reportZone);
+        LocalDate today = LocalDate.now(clock.withZone(reportZone));
         int generatedCount = billingCycleService.generateClosedMonthlyReports(today);
 
         if (generatedCount == 0) {

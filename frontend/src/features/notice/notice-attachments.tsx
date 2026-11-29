@@ -259,6 +259,8 @@ export function useNoticeAttachments(
 
   const overlays = (
     <>
+      {/* The refusals were recorded but never drawn (2026-11-21). */}
+      {opErrors.serverError ? <AlertModal message={opErrors.serverError} onClose={opErrors.dismissServerError} /> : null}
       {chooserOpen ? (
         <AttachChoiceSheet
           onClose={() => setChooserOpen(false)}

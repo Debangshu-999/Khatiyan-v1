@@ -1,8 +1,9 @@
 import { Text, View } from "react-native";
-import { BellRing, CalendarDays, Hash, MapPin, User, type LucideProps } from "lucide-react-native";
+import type { LucideProps } from "lucide-react-native";
 import type { ComponentType } from "react";
 
 import { Skeleton } from "@/components/skeletons/primitives";
+import { AddressLabelArt, BellArt, BirthdayLabelArt, GenderLabelArt, PostcodeLabelArt } from "@/features/account/settings-art";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -13,10 +14,10 @@ import { useTheme } from "@/theme/use-theme";
 export function AccountIdentityFieldsSkeleton() {
   return (
     <View style={{ gap: spacing.md }}>
-      <IdentityField icon={MapPin} label="Permanent address" multiline />
-      <IdentityField icon={Hash} label="PIN code" />
-      <IdentityField icon={CalendarDays} label="Date of birth" />
-      <IdentityField icon={User} label="Gender" />
+      <IdentityField icon={AddressLabelArt} label="Permanent address" multiline />
+      <IdentityField icon={PostcodeLabelArt} label="PIN code" />
+      <IdentityField icon={BirthdayLabelArt} label="Date of birth" />
+      <IdentityField icon={GenderLabelArt} label="Gender" />
     </View>
   );
 }
@@ -56,23 +57,20 @@ function IdentityField({
   );
 }
 
-/** The device-alert preference while the registered-device API resolves. */
+/** The device-alert preference while the registered-device API resolves: the real row's art and one line. */
 export function AccountDeviceAlertSkeleton() {
   const { colors, fonts } = useTheme();
 
   return (
-    <View style={{ gap: spacing.sm }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-        <BellRing color={colors.ink} size={20} strokeWidth={2.2} />
-        <View style={{ flex: 1, gap: 6 }}>
-          <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
-            Push notifications
-          </Text>
-          <Skeleton height={10} width="72%" />
-        </View>
-        <Skeleton height={28} radius={999} width={48} />
+    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
+      <BellArt size={36} />
+      <View style={{ flex: 1, gap: 6 }}>
+        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
+          Push notifications
+        </Text>
+        <Skeleton height={10} width="72%" />
       </View>
-      <Skeleton height={10} width="56%" />
+      <Skeleton height={28} radius={999} width={48} />
     </View>
   );
 }

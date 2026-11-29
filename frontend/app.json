@@ -4,23 +4,25 @@
     "slug": "khatiyan",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icons/brand/logo-light.png",
+    "icon": "./assets/icons/brand/app-icon.png",
     "scheme": "khatiyan",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "icon": {
-        "light": "./assets/icons/brand/logo-light.png",
-        "dark": "./assets/icons/brand/logo-dark.png"
-      }
+      "icon": "./assets/icons/brand/app-icon.png"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#FEFEFE",
-        "foregroundImage": "./assets/icons/brand/adaptive-icon-foreground.png"
+        "backgroundColor": "#14315F",
+        "foregroundImage": "./assets/icons/brand/app-icon-adaptive-foreground.png",
+        "monochromeImage": "./assets/icons/brand/app-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.khatiyan.app"
+      "package": "com.khatiyan.app",
+      "googleServicesFile": "./google-services.json",
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS"
+      ]
     },
     "web": {
       "favicon": "./assets/icons/favicon.png"
@@ -31,6 +33,9 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/icons/brand/notification-icon.png",
+          "color": "#3F6ED8",
+          "defaultChannel": "khatiyan-alerts",
           "sounds": []
         }
       ],
@@ -51,12 +56,12 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#FEFEFE",
-          "image": "./assets/icons/brand/logo-light.png",
+          "image": "./assets/icons/brand/splash-mark-light.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "dark": {
             "backgroundColor": "#0A0E14",
-            "image": "./assets/icons/brand/logo-dark.png"
+            "image": "./assets/icons/brand/splash-mark-dark.png"
           }
         }
       ],
@@ -67,6 +72,12 @@
         {
           "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan a visitor's pass.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Khatiyan to read your contacts so you can pick a tenant or manager’s number."
         }
       ]
     ]

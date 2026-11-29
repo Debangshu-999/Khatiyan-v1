@@ -27,7 +27,7 @@ test("nothing a person reads mentions Expo Go or the backend", () => {
     for (const [index, line] of read(file).split(/\r?\n/).entries()) {
       if (/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line) || /new Error\(|throw /.test(line)) continue;
       assert.doesNotMatch(line, /"[^"]*\bbackend\b[^"]*"/i, `${file}:${index + 1}`);
-      if (file !== "app/tenancy-nearby-map.tsx" && file !== "src/features/geo/map-location-picker.tsx") {
+      if (file !== "src/features/geo/map-location-picker.tsx") {
         assert.doesNotMatch(line, /"[^"]*Expo Go[^"]*"/, `${file}:${index + 1}`);
       }
     }

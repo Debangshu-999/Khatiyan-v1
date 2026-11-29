@@ -21,6 +21,9 @@ public record ConcernEscalatedEvent(
     UUID propertyId,
     UUID raisedByUserId,
     ConcernEscalationLevel level,
-    String title
+    String title,
+    // Taken up and in progress for days, not waiting to be picked up
+    // (2026-11-27). Boxed: events published before it have no such field.
+    Boolean stalled
 ) {
 }

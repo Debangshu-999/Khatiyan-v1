@@ -63,6 +63,34 @@ public interface ConcernRepository extends JpaRepository<Concern, UUID> {
     """)
     List<Concern> findHistoryByPropertyId(UUID propertyId);
 
+    /**
+     * One page of the property's resolved and closed concerns, newest first, with
+     * an optional search by concern ID in the same query (user, 2026-11-27).
+     * Pass "" for no search.
+     */
+    @Query(value = """
+        SELECT c
+        FROM Concern c
+        WHERE c.propertyId = :propertyId
+          AND c.status IN (
+              com.khatiyan.d_modules.concerns.model.ConcernStatus.RESOLVED,
+              com.khatiyan.d_modules.concerns.model.ConcernStatus.CLOSED
+          )
+          AND UPPER(c.referenceCode) LIKE CONCAT('%', :code, '%')
+        ORDER BY c.updatedAt DESC
+    """, countQuery = """
+        SELECT COUNT(c)
+        FROM Concern c
+        WHERE c.propertyId = :propertyId
+          AND c.status IN (
+              com.khatiyan.d_modules.concerns.model.ConcernStatus.RESOLVED,
+              com.khatiyan.d_modules.concerns.model.ConcernStatus.CLOSED
+          )
+          AND UPPER(c.referenceCode) LIKE CONCAT('%', :code, '%')
+    """)
+    org.springframework.data.domain.Page<Concern> findHistoryPage(
+            UUID propertyId, String code, org.springframework.data.domain.Pageable pageable);
+
     @Query("""
         SELECT c
         FROM Concern c
@@ -137,11 +165,14 @@ public interface ConcernRepository extends JpaRepository<Concern, UUID> {
         FROM Concern c
         WHERE c.status IN (
               com.khatiyan.d_modules.concerns.model.ConcernStatus.OPEN,
-              com.khatiyan.d_modules.concerns.model.ConcernStatus.UNDER_REVIEW
+              com.khatiyan.d_modules.concerns.model.ConcernStatus.UNDER_REVIEW,
+              com.khatiyan.d_modules.concerns.model.ConcernStatus.IN_PROGRESS
           )
           AND c.createdAt <= :createdBefore
         ORDER BY c.createdAt ASC
     """)
+    // IN_PROGRESS too since 2026-11-27: a taken-up concern escalates when it
+    // stalls. Anything stalled 5 days was raised more than 24 hours ago.
     List<Concern> findEscalationCandidates(Instant createdBefore);
 
     @Query("""
@@ -304,4 +335,27 @@ public interface ConcernRepository extends JpaRepository<Concern, UUID> {
           AND c.assignedToUserId IS NULL
     """)
     long countActionableEscalatedByPropertyId(UUID propertyId);
+
+    /**
+     * Escalated concerns someone has taken up (user, 2026-11-27): the owner's
+     * action center item. In progress with any level.
+     */
+    @Query("""
+        SELECT COUNT(c)
+        FROM Concern c
+        WHERE c.propertyId = :propertyId
+          AND c.status = com.khatiyan.d_modules.concerns.model.ConcernStatus.IN_PROGRESS
+          AND c.escalationLevel <> com.khatiyan.d_modules.concerns.model.ConcernEscalationLevel.NONE
+    """)
+    long countStalledEscalatedByPropertyId(UUID propertyId);
+
+    /** The same concerns across every property, for the reminders three times a day. */
+    @Query("""
+        SELECT c
+        FROM Concern c
+        WHERE c.status = com.khatiyan.d_modules.concerns.model.ConcernStatus.IN_PROGRESS
+          AND c.escalationLevel <> com.khatiyan.d_modules.concerns.model.ConcernEscalationLevel.NONE
+        ORDER BY c.escalationLevel DESC, c.createdAt ASC
+    """)
+    List<Concern> findStalledEscalated();
 }

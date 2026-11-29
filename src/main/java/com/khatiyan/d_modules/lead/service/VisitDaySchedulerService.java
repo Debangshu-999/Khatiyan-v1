@@ -80,7 +80,7 @@ public class VisitDaySchedulerService {
 
     /** No visits whose visitor said nothing for a week: the enquiry expires and the record ends. */
     public int expireUnansweredNoVisits() {
-        List<UUID> due = visitRepository.findIdsNoVisitSince(Instant.now().minus(Visit.STILL_INTERESTED_FOR));
+        List<UUID> due = visitRepository.findIdsNoVisitSince(Instant.now(clock).minus(Visit.STILL_INTERESTED_FOR));
         return recordByRecord.run("visit-no-visit-expire", due, id -> id, visitDayService::expireUnanswered);
     }
 }

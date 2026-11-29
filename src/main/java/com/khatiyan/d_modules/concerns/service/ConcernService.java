@@ -358,6 +358,7 @@ public class ConcernService {
         long resolvedThisWeek = concernRepository.countResolvedByPropertyIdAfter(propertyId, weekStart);
         long raisedToday = concernRepository.countByPropertyIdAndCreatedAtAfter(propertyId, todayStart);
         long unattended24h = concernRepository.countUnattendedOpenByPropertyId(propertyId, unattendedCutoff);
+        long stalledEscalated = concernRepository.countStalledEscalatedByPropertyId(propertyId);
 
         return new ConcernDashboardSummary(
                 open,
@@ -368,7 +369,8 @@ public class ConcernService {
                 reopened,
                 resolvedThisWeek,
                 raisedToday,
-                unattended24h);
+                unattended24h,
+                stalledEscalated);
     }
 
     /**
@@ -392,7 +394,31 @@ public class ConcernService {
 
     @Transactional(readOnly = true)
     public PageResponse<ConcernResponse> listPropertyConcernHistory(UUID actorUserId, UUID propertyId, int page, int size) {
-        return PageResponse.of(listPropertyConcernHistory(actorUserId, propertyId), page, size);
+        return listPropertyConcernHistory(actorUserId, propertyId, page, size, null);
+    }
+
+    /**
+     * A page of the history, paged and searched in the database (user,
+     * 2026-11-27). It used to load and build every resolved concern, then cut
+     * one page from them, which is why the screen was slow to open.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<ConcernResponse> listPropertyConcernHistory(UUID actorUserId, UUID propertyId, int page, int size, String search) {
+        concernAccessPolicy.ensureCanView(actorUserId, propertyId);
+        int safePage = Math.max(page, 0);
+        // Up to 500: the queue and detail screens still read one large page.
+        int safeSize = Math.min(Math.max(size, 1), 500);
+        String code = search == null ? "" : search.strip().toUpperCase(java.util.Locale.ROOT);
+        org.springframework.data.domain.Page<Concern> found = concernRepository.findHistoryPage(
+                propertyId, code, org.springframework.data.domain.PageRequest.of(safePage, safeSize));
+        return new PageResponse<>(
+                toResponses(found.getContent()),
+                safePage,
+                safeSize,
+                found.getTotalElements(),
+                found.getTotalPages(),
+                found.hasNext(),
+                found.hasPrevious());
     }
 
     /**
@@ -465,11 +491,16 @@ public class ConcernService {
         VersionGuard.claim(concern);
 
         try {
-            switch (request.status()) {
-                case OPEN -> concern.markOpen();
-                case UNDER_REVIEW -> concern.markUnderReview(actorUserId, Instant.now());
-                case IN_PROGRESS -> concern.markInProgress(actorUserId, Instant.now());
-                default -> throw new ValidationException("Use resolve or close-expired flow for this concern status");
+            // Saving a note re-sends the current status. That is not a move:
+            // re-running it reset the In progress date and the stalled clock
+            // (2026-11-27). A note never restarts the clock (user, 2026-11-27).
+            if (request.status() != concern.getStatus()) {
+                switch (request.status()) {
+                    case OPEN -> concern.markOpen();
+                    case UNDER_REVIEW -> concern.markUnderReview(actorUserId, Instant.now());
+                    case IN_PROGRESS -> concern.markInProgress(actorUserId, Instant.now());
+                    default -> throw new ValidationException("Use resolve or close-expired flow for this concern status");
+                }
             }
             concern.updateStatusNote(normalizeStatusNote(request.statusNote()));
         } catch (IllegalStateException e) {
@@ -622,6 +653,24 @@ public class ConcernService {
      * mistake, so this ran with no transaction and a changed level was never
      * saved. Each concern now gets its own transaction (2026-09-28).
      */
+    /**
+     * One reminder per escalated concern still in progress (user, 2026-11-27),
+     * run three times a day. Nothing changes on the concern itself.
+     */
+    @Transactional
+    public int remindStalledEscalations() {
+        List<Concern> stalled = concernRepository.findStalledEscalated();
+        for (Concern concern : stalled) {
+            eventPublisher.publishEvent(new com.khatiyan.d_modules.concerns.event.ConcernEscalationReminderEvent(
+                    concern.getId(),
+                    concern.getPropertyId(),
+                    concern.getAssignedToUserId(),
+                    concern.getEscalationLevel(),
+                    concern.getTitle()));
+        }
+        return stalled.size();
+    }
+
     public int updateConcernEscalationLevels() {
         Instant now = Instant.now();
         Instant attentionThreshold = now.minus(ConcernEscalationLevel.ATTENTION_THRESHOLD);
@@ -650,7 +699,8 @@ public class ConcernService {
                         concern.getPropertyId(),
                         concern.getRaisedByUserId(),
                         concern.getEscalationLevel(),
-                        concern.getTitle()));
+                        concern.getTitle(),
+                        concern.getStatus() == ConcernStatus.IN_PROGRESS));
             }
             return true;
         });

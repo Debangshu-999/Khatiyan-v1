@@ -1,7 +1,9 @@
 import { Text, View } from "react-native";
 
+import { Divider } from "@/components/divider";
 import { Card } from "@/components/card";
 import { Skeleton } from "@/components/skeletons/primitives";
+import { ShareDetailsHeading } from "@/features/account/share-details-heading";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -43,7 +45,9 @@ export function AccountEnquiryRepliesSkeleton() {
   const { colors, type } = useTheme();
 
   return (
-    <Card>
+    <Card style={{ gap: spacing.sm, padding: spacing.md }}>
+      <ShareDetailsHeading />
+
       <View
         style={{
           borderColor: colors.border,
@@ -62,8 +66,9 @@ export function AccountEnquiryRepliesSkeleton() {
               borderTopWidth: index === 0 ? 0 : 1,
               flexDirection: "row",
               gap: spacing.md,
-              minHeight: 70,
-              padding: spacing.md,
+              minHeight: 58,
+              paddingHorizontal: spacing.md,
+              paddingVertical: spacing.sm,
             }}
           >
             <Skeleton height={20} radius={7} width={20} />
@@ -71,7 +76,6 @@ export function AccountEnquiryRepliesSkeleton() {
               <Skeleton height={14} width={index === 1 ? "38%" : "30%"} />
               <Skeleton height={10} width={index === 2 ? "68%" : "78%"} />
             </View>
-            <Skeleton height={28} radius={999} width={48} />
           </View>
         ))}
       </View>
@@ -88,20 +92,23 @@ export function AccountEnquiryRepliesSkeleton() {
 
 /** Session cards shaped like the device rows that replace them. */
 export function AccountSessionListSkeleton({ rows = 2 }: { rows?: number }) {
+  // One card, rows split by an inset hairline, 36pt art: the shape of SignedInDevices.
   return (
-    <View style={{ gap: spacing.sm }}>
+    <Card>
       {Array.from({ length: rows }).map((_, index) => (
-        <Card key={index}>
+        <View key={index} style={{ gap: spacing.md }}>
+          {index > 0 ? <Divider style={{ marginLeft: 36 + spacing.md }} /> : null}
           <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-            <Skeleton height={20} radius={7} width={20} />
+            <Skeleton height={36} radius={10} width={36} />
             <View style={{ flex: 1, gap: 6 }}>
               <Skeleton height={15} width={index ? "48%" : "58%"} />
               <Skeleton height={10} width={index ? "62%" : "38%"} />
             </View>
-            <Skeleton height={32} radius={999} width={76} />
+            {/* This device's row has nothing on the right, the others a Sign Out. */}
+            {index ? <Skeleton height={32} radius={999} width={76} /> : null}
           </View>
-        </Card>
+        </View>
       ))}
-    </View>
+    </Card>
   );
 }

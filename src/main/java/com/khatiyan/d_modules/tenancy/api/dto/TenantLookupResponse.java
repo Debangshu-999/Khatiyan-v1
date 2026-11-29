@@ -25,7 +25,15 @@ public record TenantLookupResponse(
     boolean activeTenant,
     boolean canOnboard,
     String message,
-    TenantPrefill prefill
+    TenantPrefill prefill,
+    /** The tenant's Verified tenant badge, when they hold one and can be onboarded (2026-11-28). */
+    com.khatiyan.a_auth.api.dto.VerifiedTenantBadge verifiedTenant,
+    /**
+     * The account holds the Verified tenant badge, whatever the lookup decided
+     * (user, 2026-11-29): the green badge before the name. A flag only, so a
+     * refused lookup hands over no Aadhaar details.
+     */
+    boolean badgeHolder
 ) {
 
     /** What the account already holds. A non-null field is not editable. */
@@ -38,12 +46,24 @@ public record TenantLookupResponse(
 
     /** A phone with no account behind it. */
     public static TenantLookupResponse newUser(String message) {
-        return new TenantLookupResponse(false, null, false, true, message, null);
+        return new TenantLookupResponse(false, null, false, true, message, null, null, false);
     }
 
     /** An account that exists, whether or not it can be onboarded. */
     public static TenantLookupResponse existing(
             String fullName, boolean activeTenant, boolean canOnboard, String message, TenantPrefill prefill) {
-        return new TenantLookupResponse(true, fullName, activeTenant, canOnboard, message, prefill);
+        return new TenantLookupResponse(true, fullName, activeTenant, canOnboard, message, prefill, null, false);
+    }
+
+    /** The same answer, with the tenant's badge for the owner to use. */
+    public TenantLookupResponse withVerifiedTenant(com.khatiyan.a_auth.api.dto.VerifiedTenantBadge badge) {
+        return new TenantLookupResponse(exists, fullName, activeTenant, canOnboard, message, prefill, badge,
+                badgeHolder || badge != null);
+    }
+
+    /** The same answer, saying whether the account holds the badge. */
+    public TenantLookupResponse withBadgeHolder(boolean holder) {
+        return new TenantLookupResponse(exists, fullName, activeTenant, canOnboard, message, prefill, verifiedTenant,
+                holder);
     }
 }

@@ -1,4 +1,7 @@
 package com.khatiyan.d_modules.property.service;
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
@@ -46,6 +49,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class PropertyManagerService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     /** Day boundaries are Indian, like every other date rule in the app. */
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
@@ -230,7 +242,7 @@ public class PropertyManagerService {
         // employment record without ever loading the current one to compare
         // against — the check belongs where the stored values are.
         LocalDate startedOn = manager.getEmploymentStartDate();
-        boolean hasStarted = startedOn != null && !startedOn.isAfter(LocalDate.now(IST));
+        boolean hasStarted = startedOn != null && !startedOn.isAfter(LocalDate.now(clock.withZone(IST)));
 
         if (hasStarted && !startedOn.equals(employment.employmentStartDate())) {
             throw new ValidationException(
@@ -256,7 +268,7 @@ public class PropertyManagerService {
                 .findByPropertyIdAndManagerUserIdAndActiveTrue(propertyId, managerUserId)
                 .orElseThrow(() -> new NotFoundException("PropertyManager", managerUserId));
                 VersionGuard.claim(manager);
-        manager.endEmployment(LocalDate.now(), reason, review);
+        manager.endEmployment(LocalDate.now(clock), reason, review);
         log.info("Property manager employment ended propertyId={} managerUserId={} ownerId={}", propertyId, managerUserId, ownerId);
         eventPublisher.publishEvent(new ManagerRemovedEvent(propertyId, managerUserId, ownerId));
     }
@@ -326,11 +338,11 @@ public class PropertyManagerService {
         return ManagerEmploymentResponse.from(manager, user.fullName(), user.phone(), age(manager.getDateOfBirth()));
     }
 
-    private static Integer age(LocalDate dateOfBirth) {
-        if (dateOfBirth == null || dateOfBirth.isAfter(LocalDate.now())) {
+    private Integer age(LocalDate dateOfBirth) {
+        if (dateOfBirth == null || dateOfBirth.isAfter(LocalDate.now(clock))) {
             return null;
         }
-        return Period.between(dateOfBirth, LocalDate.now()).getYears();
+        return Period.between(dateOfBirth, LocalDate.now(clock)).getYears();
     }
 
     /**

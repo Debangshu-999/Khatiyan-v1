@@ -27,6 +27,7 @@ import { ModalTitleRule } from "@/components/modal-title-rule";
 import { EmptyState } from "@/components/empty-state";
 import { MetricTile } from "@/components/metric-tile";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
+import { FacilitiesArt } from "@/components/control-art";
 import { ScreenHeader } from "@/components/screen-header";
 import { Section } from "@/components/section";
 import { SheetShell } from "@/components/sheet-shell";
@@ -41,7 +42,6 @@ import { PropertyContactsSection } from "@/features/property/property-contacts-s
 import {
   BookingsIcon,
   EnquiriesIcon,
-  FacilitiesIcon,
   ItemCatalogueIcon,
   DamagesIcon,
   ManageListingIcon,
@@ -231,7 +231,8 @@ export default function OwnerPropertyScreen() {
             <AnimatedPressable accessibilityRole="button" accessibilityLabel="View facilities" onPress={() => setFacilitiesOpen(true)}>
               <Card>
                 <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-                  <FacilitiesIcon size={36} />
+                  {/* Its own coloured drawing (user, 2026-11-21), not the black glyph grid. */}
+                  <FacilitiesArt size={40} />
                   <Text style={[type.display, { color: colors.ink, flex: 1, fontSize: 17, lineHeight: 23 }]}>View facilities</Text>
                   <View
                     style={{

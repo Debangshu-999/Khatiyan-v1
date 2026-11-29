@@ -1,15 +1,19 @@
 import { Text, View } from "react-native";
 
+
+import { EmptyNudges } from "@/components/empty-art";
+import { GhostText } from "@/components/skeletons/boundary";
+import { ListLoading } from "@/components/ring-spinner";
+import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import { LoadFailed } from "@/components/load-failed";
 import { EmptyState } from "@/components/empty-state";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { SkeletonCard } from "@/components/skeleton";
 import { NUDGE_REFETCH_OPTIONS, useListReceivedNudgesQuery, type Nudge } from "@/store/services/nudge-api";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
-const CONCERN_EMPTY_ILLUSTRATION = require("../assets/empty-states/concern-empty_state.png");
+
 
 /**
  * The tenant's nudges.
@@ -21,13 +25,16 @@ const CONCERN_EMPTY_ILLUSTRATION = require("../assets/empty-states/concern-empty
  */
 export default function NudgesScreen({ embedded = false }: { embedded?: boolean }) {
   const { colors, type } = useTheme();
+  const router = useGuardedRouter();
   const nudgesQuery = useListReceivedNudgesQuery(undefined, NUDGE_REFETCH_OPTIONS);
 
   const nudges = nudgesQuery.data ?? [];
 
   const content = (
     <>
-      {nudgesQuery.isLoading ? <SkeletonCard /> : null}
+      {nudgesQuery.isLoading ? (
+        <ListLoading />
+      ) : null}
 
       {nudgesQuery.isError ? (
         <LoadFailed error={nudgesQuery.error} onReload={() => void nudgesQuery.refetch()} />
@@ -36,7 +43,7 @@ export default function NudgesScreen({ embedded = false }: { embedded?: boolean 
       {!nudgesQuery.isLoading && !nudgesQuery.isError && nudges.length === 0 ? (
         <EmptyState
           description="When your owner or manager sends you one, it shows up here."
-          artwork={CONCERN_EMPTY_ILLUSTRATION}
+          artworkNode={<EmptyNudges size={120} />}
           title="No nudges"
         />
       ) : null}
@@ -58,10 +65,15 @@ export default function NudgesScreen({ embedded = false }: { embedded?: boolean 
 
   return (
     <ScreenScrollView safeAreaEdges={["top", "bottom"]}>
+      {/* Opened from "Chats | Nudges" on the Chats tab, and named the same way (user, 2026-11-21). */}
       <ScreenHeader
-        italicTail="for you."
-        subtitle="Short messages from your property. These are one-way — reply through a concern if you need to."
+        alignLeft
+        hideBack
         title="Nudges"
+        titleSwitch={[
+          { label: "Chats", onPress: () => (router.canGoBack() ? router.back() : router.replace("/chat")), selected: false },
+          { label: "Nudges", selected: true },
+        ]}
       />
       {content}
     </ScreenScrollView>
@@ -89,12 +101,13 @@ function NudgeRow({ nudge }: { nudge: Nudge }) {
         padding: spacing.md,
       }}
     >
-      <Text style={[type.eyebrow, { color: colors.kicker }]}>
+      {/* Ghost text, so the loading rows are bars like the chat list's (user, 2026-11-21). */}
+      <GhostText ghostWidth="48%" style={[type.eyebrow, { color: colors.kicker }]}>
         {nudge.senderName ?? "Your property"} · {formatWhen(nudge.sentAt)}
-      </Text>
-      <Text style={[type.quote, { color: colors.ink }]}>
+      </GhostText>
+      <GhostText ghostWidth="86%" style={[type.quote, { color: colors.ink }]}>
         {nudge.message}
-      </Text>
+      </GhostText>
     </View>
   );
 }

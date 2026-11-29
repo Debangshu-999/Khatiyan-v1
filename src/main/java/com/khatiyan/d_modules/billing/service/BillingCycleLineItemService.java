@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -45,6 +48,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class BillingCycleLineItemService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     /** The part of a line that a Damage bill took from the deposit, kept as its own line. */
     private static final String FROM_DEPOSIT = " (from deposit)";
@@ -387,7 +399,7 @@ public class BillingCycleLineItemService {
         lineItemRepository.flush();
         calculateCycle(cycle);
         if (cycle.getTotalAmountPaise() == 0) {
-            cycle.settleFromDeposit(Instant.now());
+            cycle.settleFromDeposit(Instant.now(clock));
         }
         log.info("Bill moved to deposit billingCycleId={} actorUserId={} totalLeftPaise={}",
                 billingCycleId, actorUserId, cycle.getTotalAmountPaise());
@@ -765,7 +777,7 @@ public class BillingCycleLineItemService {
         ensureCycleStillEditable(cycle);
 
         if (lineItem.getType() == BillingCycleLineItemType.LATE_FEE
-                && !cycle.isEditableForLateFee(LocalDate.now())) {
+                && !cycle.isEditableForLateFee(LocalDate.now(clock))) {
             throw new ValidationException("Late fee can be edited only after due date");
         }
     }

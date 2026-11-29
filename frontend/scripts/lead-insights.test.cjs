@@ -10,7 +10,9 @@ const home = read("app/(tabs)/index.tsx");
 const api = read("src/store/services/lead-api.ts");
 
 test("the biggest drop names the step people did not reach, as people", () => {
-  assert.match(screen, /`Biggest drop: \$\{STEP_PEOPLE\[drop\.toStep\]\.toLowerCase\(\)\}`/);
+  // A full stop ends the bold lead, and the detail runs straight on after it (user, 2026-11-22).
+  assert.match(screen, /`Biggest drop: \$\{STEP_PEOPLE\[drop\.toStep\]\.toLowerCase\(\)\}\.`/);
+  assert.match(screen, /<Text style=\{\{ color: colors\.ink, fontFamily: fonts\.sansBold \}\}>\{lead\}<\/Text>\s*\{` \$\{detail\}`\}/);
   assert.match(screen, /GOT_IN_TOUCH: "People who got in touch"/);
   assert.match(screen, /OPENED: "People who opened your listing"/);
   assert.match(screen, /GOT_IN_TOUCH: "did not get in touch"/);
@@ -63,9 +65,10 @@ test("the period is the pill and picker every Insights screen uses", () => {
   assert.match(api, /export type LeadInsightsPeriod = PeriodPreset;/);
 });
 
-test("the Dashboard tab opens it from a Leads row with moved in of opened", () => {
-  assert.match(home, /label="Leads"\n\s+onPress=\{\(\) => router\.push\("\/owner-leads-insights"\)\}/);
-  assert.match(home, /leadInsights\.steps\[5\]\?\.people \?\? 0\} \/ \$\{leadInsights\.steps\[0\]\?\.people \?\? 0\}/);
+test("the Dashboard tab opens it from a Leads row, with no figure on the row", () => {
+  assert.match(home, /label="Leads"\r?\n\s+onPress=\{\(\) => router\.push\("\/owner-leads-insights"\)\}/);
+  // The Dashboard rows carry no numbers (user, 2026-11-22).
+  assert.doesNotMatch(home, /leadInsights\.steps\[5\]/);
   assert.match(api, /url: `\/api\/v1\/properties\/\$\{propertyId\}\/leads\/insights`/);
 });
 

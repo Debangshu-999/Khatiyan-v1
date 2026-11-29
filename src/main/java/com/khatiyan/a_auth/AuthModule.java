@@ -111,6 +111,37 @@ public class AuthModule {
         authService.applyVerifiedIdentity(userId, fullName, dateOfBirth, gender, source, verifiedAt);
     }
 
+    /** Fills the address from the Aadhaar (2026-11-28). It stays editable. */
+    public void prefillAddressFromId(UUID userId, String address, String pincode) {
+        authService.prefillAddressFromId(userId, address, pincode);
+    }
+
+    /** Locks name, date of birth and gender, once the agreement is signed (2026-11-28). */
+    public void lockVerifiedDetails(UUID userId, java.time.Instant at) {
+        authService.lockVerifiedDetails(userId, at);
+    }
+
+    /** Reopens them when the last signed tenancy has ended (2026-11-28). */
+    public void unlockVerifiedDetails(UUID userId) {
+        authService.unlockVerifiedDetails(userId);
+    }
+
+    /**
+     * Awards the Verified tenant badge (2026-11-28).
+     *
+     * @return the refusal in words (a different Aadhaar, or details that differ
+     *         from a signed agreement), or empty when earned
+     */
+    public Optional<String> earnVerifiedTenantBadge(UUID userId, String fullName, LocalDate dateOfBirth,
+            com.khatiyan.a_auth.model.Gender gender, String aadhaarLastFour, String source, java.time.Instant at) {
+        return authService.earnVerifiedTenantBadge(userId, fullName, dateOfBirth, gender, aadhaarLastFour, source, at);
+    }
+
+    /** The badge, or empty when the account holds none. */
+    public Optional<com.khatiyan.a_auth.api.dto.VerifiedTenantBadge> findVerifiedTenant(UUID userId) {
+        return authService.findVerifiedTenant(userId);
+    }
+
     public UUID provisionManagerUser(String phone, String fullName, UUID provisionedBy) {
         return authService.provisionManagerUser(phone, fullName, provisionedBy);
     }

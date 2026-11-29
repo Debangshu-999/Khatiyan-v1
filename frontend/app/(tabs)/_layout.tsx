@@ -411,7 +411,8 @@ export default function TabLayout() {
           tabBarLabel: "TENANCY",
           href: showTenancyTab ? undefined : null,
           tabBarIcon: ({ color, focused }) => (
-            <TabIcon color={color} focused={focused} glyph={{ outline: "key-outline", solid: "key" }} />
+            // A bed, the tenant's stay (user, 2026-11-21): not the key, and not a person like Account.
+            <TabIcon color={color} focused={focused} glyph={{ outline: "bed-outline", solid: "bed" }} />
           ),
         }}
       />

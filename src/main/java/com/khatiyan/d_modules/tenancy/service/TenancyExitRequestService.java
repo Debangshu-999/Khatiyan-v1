@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.tenancy.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import com.khatiyan.d_modules.property.api.dto.RoomResponse;
 import java.util.HashMap;
 import java.time.Duration;
@@ -61,6 +64,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class TenancyExitRequestService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     /**
      * States that block a second exit request on the same tenancy.
@@ -130,7 +142,7 @@ public class TenancyExitRequestService {
     @Transactional(readOnly = true)
     public ExitCheckoutWindowResponse getExitCheckoutWindow(UUID tenantUserId) {
         Tenancy tenancy = getTenantActiveTenancy(tenantUserId);
-        LocalDate today = LocalDate.now(EXIT_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(EXIT_ZONE));
         BillingCycleResponse cycle = billingModule.getCurrentMyRentCycle(tenantUserId, today);
 
         TenancyExitRequest reRaised = findReRaisableRequest(tenancy.getId(), today, cycle);
@@ -180,7 +192,7 @@ public class TenancyExitRequestService {
         ensureNoOpenRequest(tenancy.getId());
         ensureNoBlockingRoomChangeRequest(tenancy.getId());
 
-        LocalDate today = LocalDate.now(EXIT_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(EXIT_ZONE));
         BillingCycleResponse cycle = billingModule.getCurrentMyRentCycle(tenantUserId, today);
 
         TenancyExitRequest reRaised = findReRaisableRequest(tenancy.getId(), today, cycle);
@@ -263,7 +275,7 @@ public class TenancyExitRequestService {
             LocalDate requestedCheckoutDate,
             String reason) {
         Tenancy tenancy = getTenantActiveTenancyForUpdate(tenantUserId);
-        LocalDate today = LocalDate.now(EXIT_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(EXIT_ZONE));
         BillingCycleResponse currentCycle = billingModule.getCurrentMyRentCycle(tenantUserId, today);
         LocalDate minimumCheckoutDate = minimumCheckoutDate(today);
         if (requestedCheckoutDate == null || requestedCheckoutDate.isBefore(minimumCheckoutDate)) {
@@ -383,7 +395,7 @@ public class TenancyExitRequestService {
         TenancyExitRequest request = getRequest(requestId);
         // After the ownership check inside requestWithdrawal. Nothing is saved
         // until the transaction ends, so a stale version still changes nothing.
-        request.requestWithdrawal(tenantUserId, reason, LocalDate.now(EXIT_ZONE));
+        request.requestWithdrawal(tenantUserId, reason, LocalDate.now(clock.withZone(EXIT_ZONE)));
         VersionGuard.claim(request);
 
         log.info("Tenancy exit withdrawal requested requestId={} tenantUserId={}", requestId, tenantUserId);
@@ -571,7 +583,7 @@ public class TenancyExitRequestService {
         if (endDate == null) {
             throw new ValidationException("This tenancy must exit through the exit request workflow");
         }
-        if (endDate.isAfter(LocalDate.now(EXIT_ZONE))) {
+        if (endDate.isAfter(LocalDate.now(clock.withZone(EXIT_ZONE)))) {
             throw new ValidationException("This tenancy cannot be ended before its end date");
         }
 
@@ -638,7 +650,7 @@ public class TenancyExitRequestService {
         // the JVM default, so on a UTC server every exit between 00:00 and
         // 05:30 IST would be refused as "not due" on the day it is due.
         if (request.getApprovedCheckoutDate() == null
-                || request.getApprovedCheckoutDate().isAfter(LocalDate.now(EXIT_ZONE))) {
+                || request.getApprovedCheckoutDate().isAfter(LocalDate.now(clock.withZone(EXIT_ZONE)))) {
             throw new ValidationException("Exit request is not due for execution");
         }
 
@@ -766,7 +778,7 @@ public class TenancyExitRequestService {
             int cycleOffset) {
         // cycleOffset 1 reads the window as if raised when the next rent window
         // opens: everything a cycle later, counted from that day.
-        LocalDate raisedOn = cycleOffset > 0 ? anchor : LocalDate.now(EXIT_ZONE);
+        LocalDate raisedOn = cycleOffset > 0 ? anchor : LocalDate.now(clock.withZone(EXIT_ZONE));
         Integer cycleNumber = cycle.cycleNumber() == null ? null : cycle.cycleNumber() + cycleOffset;
         LocalDate earliestPossible = minimumCheckoutDate(raisedOn);
         boolean prematureAllowed = earlyExitAllowed(tenancy.getAgreementValidityMonths(), tenancy.tenureStart(), cycleNumber, raisedOn);
@@ -901,7 +913,7 @@ public class TenancyExitRequestService {
      */
     private LocalDate resolveApprovedCheckoutDate(TenancyExitRequest request, LocalDate ownerChoice) {
         return resolveApprovedCheckoutDate(
-                request.getRequestedCheckoutDate(), ownerChoice, LocalDate.now(EXIT_ZONE));
+                request.getRequestedCheckoutDate(), ownerChoice, LocalDate.now(clock.withZone(EXIT_ZONE)));
     }
 
     /**
@@ -975,7 +987,7 @@ public class TenancyExitRequestService {
             LocalDate today,
             BillingCycleResponse cycle) {
         return exitRequestRepository.findLatestByTenancyId(tenancyId)
-                .filter(previous -> previous.allowsReRaiseAt(Instant.now()))
+                .filter(previous -> previous.allowsReRaiseAt(Instant.now(clock)))
                 .filter(previous -> isInsideCycle(previous.getNoticeAnchorDate(), cycle))
                 .orElse(null);
     }
@@ -1073,7 +1085,7 @@ public class TenancyExitRequestService {
                 .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().role().name()));
         Map<UUID, String> names = users.entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().fullName()));
-        LocalDate today = LocalDate.now(EXIT_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(EXIT_ZONE));
 
         // Every request a newer one already replaces. A chain is loaded whole,
         // so the successor is in this same list.

@@ -3,6 +3,7 @@ package com.khatiyan.d_modules.compliance.model;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -29,6 +30,11 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
+// Value equality (2026-11-28). Hibernate compares a loaded JSON column with its
+// copy to decide whether it changed. Without this every load looked changed, so
+// asking for the signing code bumped the agreement's version and Accept then
+// failed as "The data has changed since you opened it".
+@EqualsAndHashCode
 public class AgreementClause {
 
     private ClauseKind kind;

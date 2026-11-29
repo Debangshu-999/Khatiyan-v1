@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.compliance.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -33,7 +34,7 @@ public record OnboardTenancyWithAgreementRequest(
     String tenantPhone,
 
     @Size(max = 120)
-    String tenantName,
+    @EnglishName String tenantName,
 
     @NotNull
     UUID propertyId,
@@ -125,8 +126,29 @@ public record OnboardTenancyWithAgreementRequest(
      * (user, 2026-10-29). Null keeps the property's.
      */
     @jakarta.validation.constraints.Size(max = 30, message = "A move-out checklist can have at most 30 items")
-    java.util.List<@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 120) String> moveOutChecklist
+    java.util.List<@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 120) String> moveOutChecklist,
+
+    /** Use the tenant's Verified tenant badge as the check (user, 2026-11-28). */
+    Boolean useVerifiedTenantBadge
 ) {
+
+    /** Without the badge route: every caller from before it existed. */
+    public OnboardTenancyWithAgreementRequest(
+            String tenantPhone, String tenantName, UUID propertyId, UUID roomId,
+            Long rentAmountPaise, Long depositAmountPaise, LocalDate startDate,
+            IdCheckDeclarationInput idCheck, String idCheckStatementText,
+            List<VerificationOrderInput> verification, DeviceFingerprintInput device,
+            TenantDetailsInput tenant, AgreementTemplate template, AgreementTermInput term,
+            com.khatiyan.d_modules.tenancy.api.dto.MoveInChecklistInput moveInChecklist,
+            java.util.List<String> moveOutChecklist) {
+        this(tenantPhone, tenantName, propertyId, roomId, rentAmountPaise, depositAmountPaise, startDate,
+                idCheck, idCheckStatementText, verification, device, tenant, template, term, moveInChecklist,
+                moveOutChecklist, null);
+    }
+
+    public boolean usesVerifiedTenantBadge() {
+        return Boolean.TRUE.equals(useVerifiedTenantBadge);
+    }
 
     /** Without a move-out checklist. */
     public OnboardTenancyWithAgreementRequest(
@@ -137,7 +159,7 @@ public record OnboardTenancyWithAgreementRequest(
             TenantDetailsInput tenant, AgreementTemplate template, AgreementTermInput term,
             com.khatiyan.d_modules.tenancy.api.dto.MoveInChecklistInput moveInChecklist) {
         this(tenantPhone, tenantName, propertyId, roomId, rentAmountPaise, depositAmountPaise, startDate,
-                idCheck, idCheckStatementText, verification, device, tenant, template, term, moveInChecklist, null);
+                idCheck, idCheckStatementText, verification, device, tenant, template, term, moveInChecklist, null, null);
     }
 
     /** Without a move-in checklist: every caller from before it existed. */
@@ -148,7 +170,7 @@ public record OnboardTenancyWithAgreementRequest(
             List<VerificationOrderInput> verification, DeviceFingerprintInput device,
             TenantDetailsInput tenant, AgreementTemplate template, AgreementTermInput term) {
         this(tenantPhone, tenantName, propertyId, roomId, rentAmountPaise, depositAmountPaise, startDate,
-                idCheck, idCheckStatementText, verification, device, tenant, template, term, null, null);
+                idCheck, idCheckStatementText, verification, device, tenant, template, term, null, null, null);
     }
 
     /**
@@ -160,11 +182,13 @@ public record OnboardTenancyWithAgreementRequest(
      * with nothing established about who the tenant is — which is the one
      * outcome onboarding exists to prevent.
      */
-    @AssertTrue(message = "Choose how this tenant's identity is established: check their ID yourself, or order a verification")
+    @AssertTrue(message = "Choose how this tenant's identity is established: check their ID yourself, order a verification, or use their Verified tenant badge")
     public boolean isIdentityRouteChosen() {
-        boolean declared = idCheck != null;
-        boolean ordered = verification != null && !verification.isEmpty();
-        return declared ^ ordered;
+        int routes = (idCheck != null ? 1 : 0)
+                + (verification != null && !verification.isEmpty() ? 1 : 0)
+                // The tenant's badge (user, 2026-11-28): a route of its own.
+                + (usesVerifiedTenantBadge() ? 1 : 0);
+        return routes == 1;
     }
 
     /**
@@ -184,13 +208,14 @@ public record OnboardTenancyWithAgreementRequest(
      *
      * <p>The attempts are the owner's decision and their cost. The bounds match
      * the picker the app shows, and are repeated here because a client is not a
-     * place to enforce a limit that spends money.
+     * place to enforce a limit that spends money. Left out for Aadhaar, which
+     * has no limit on tries (2026-11-28); a paid check without them is refused
+     * when the grant is made.
      */
     public record VerificationOrderInput(
             @NotNull(message = "Choose which check to order")
             ServiceCode serviceCode,
 
-            @NotNull(message = "Choose how many attempts to give")
             @Min(value = 1, message = "At least one attempt")
             @Max(value = 5, message = "At most five attempts")
             Integer attempts) {

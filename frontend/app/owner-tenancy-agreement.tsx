@@ -9,11 +9,13 @@ import { Eye, FileSignature, Info, Plus, X } from "lucide-react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { AgreementMonthDropdown } from "@/components/agreement-month-dropdown";
+import { SingleOptionPicker } from "@/components/option-picker";
 import { EmptyState } from "@/components/empty-state";
 import { PINNED_FOOTER_CLEARANCE, PinnedFooter } from "@/components/pinned-footer";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { Section } from "@/components/section";
+import { CollapsibleSection } from "@/components/collapsible-section";
+import { AgreementArt, AgreementTermArt } from "@/components/control-art";
 import { SegmentedChoice } from "@/components/segmented-choice";
 import { OwnerRulesEditorSkeleton } from "@/components/skeletons/owner";
 import { AlertModal } from "@/components/alert-modal";
@@ -124,7 +126,10 @@ export default function OwnerTenancyAgreementScreen() {
   // Two measurements because layout is nested: the editor's offset within the
   // scrolling content, and the misc section's offset within the editor.
   const [scrollY, setScrollY] = useState(0);
-  const [editorY, setEditorY] = useState(0);
+  const [cardY, setCardY] = useState(0);
+  const [contentY, setContentY] = useState(0);
+  const [editorInnerY, setEditorInnerY] = useState(0);
+  const editorY = cardY + contentY + editorInnerY;
   const [miscY, setMiscY] = useState(0);
 
   // The threshold is the top of the viewport plus a margin, so the button turns
@@ -200,11 +205,19 @@ export default function OwnerTenancyAgreementScreen() {
           <OwnerRulesEditorSkeleton />
         ) : (
           <>
-            <Section title="Agreement Term">
+            {/* The onboarding wizard's cards, drawing, two-tone title and all (user, 2026-11-29). */}
+            <CollapsibleSection
+              accentTail="duration"
+              art={<AgreementTermArt size={36} />}
+              collapsible={false}
+              // The description close under the title (user, 2026-11-29).
+              contentGap={spacing.xs}
+              title="Agreement"
+            >
               <View style={{ gap: spacing.md }}>
                 <Text style={[type.description, { color: colors.muted }]}>
-                  How long a new tenancy's agreement runs, and what ending it early costs. Onboarding can vary
-                  this for one stay.
+                  How long a new tenancy's agreement runs, and what ending it early costs. They can be configured
+                  during onboarding of a tenant.
                 </Text>
 
                 <SegmentedChoice
@@ -220,6 +233,7 @@ export default function OwnerTenancyAgreementScreen() {
                     { label: "Fixed term", value: "FIXED" },
                   ]}
                   value={fixedTerm ? "FIXED" : "INDEFINITE"}
+                  variant="track"
                 />
 
                 {/* Keep the expanded form on the same horizontal grid as the
@@ -227,9 +241,11 @@ export default function OwnerTenancyAgreementScreen() {
                 <View
                   style={{
                     backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    borderRadius: 4,
-                    borderWidth: 1,
+                    // A little bolder (user, 2026-11-29).
+                    borderColor: colors.borderStrong,
+                    borderCurve: "continuous",
+                    borderRadius: 12,
+                    borderWidth: 1.5,
                     gap: spacing.md,
                     marginHorizontal: 0,
                     paddingHorizontal: spacing.md,
@@ -238,17 +254,26 @@ export default function OwnerTenancyAgreementScreen() {
                 >
                   {fixedTerm ? (
                     <>
-                      <AgreementMonthDropdown
-                        disabled={readOnly}
-                        onChange={(months) => {
-                          setMonthsText(String(months));
-                          setDraft({ ...draft, defaultValidityMonths: months });
-                        }}
-                        value={draft.defaultValidityMonths ?? 11}
-                      />
+                      {readOnly ? (
+                        <AgreementMonthDropdown disabled onChange={() => {}} value={draft.defaultValidityMonths ?? 11} />
+                      ) : (
+                        // A bottom-up picker, as onboarding's (user, 2026-11-29).
+                        <SingleOptionPicker<string>
+                          label="Months"
+                          onChange={(picked) => {
+                            setMonthsText(picked);
+                            setDraft({ ...draft, defaultValidityMonths: Number(picked) });
+                          }}
+                          options={Array.from({ length: 11 }, (_, at) => ({ label: `${at + 1} ${at === 0 ? "month" : "months"}`, value: String(at + 1) }))}
+                          sheetSize="half"
+                          showIcon={false}
+                          title="Agreement months"
+                          value={String(draft.defaultValidityMonths ?? 11)}
+                        />
+                      )}
                       <FormInput
                         disabled={readOnly}
-                        label="If the tenant leaves before the term ends"
+                        label="If tenant leaves before the term ends"
                         multiline
                         onChangeText={(text) => setDraft({ ...draft, defaultEarlyExitRule: text })}
                         placeholder="One month's rent, deducted from the deposit"
@@ -261,7 +286,7 @@ export default function OwnerTenancyAgreementScreen() {
                     // one place and "what if they just go" in another.
                     <FormInput
                       disabled={readOnly}
-                      label="If the tenant leaves without serving notice"
+                      label="If tenant leaves without serving notice"
                       multiline
                       onChangeText={setPrematureExit}
                       placeholder="One month's rent, deducted from the deposit"
@@ -276,23 +301,38 @@ export default function OwnerTenancyAgreementScreen() {
                   </View>
                 </View>
               </View>
-            </Section>
+            </CollapsibleSection>
 
             {/* Headed, but the heading is NOT a Section wrapper — the editor's
                 own children are measured (setEditorY, setMiscY) and nesting them
                 one level deeper would offset every reading. So the title sits
                 above as its own block and the editor stays where the layout
                 chain can find it. */}
-            <Section title="Clauses" />
-
-            <View onLayout={(event) => setEditorY(event.nativeEvent.layout.y)}>
-              <AgreementTemplateEditor
-                clauses={mainRun}
-                miscOptions={miscQuery.data ?? []}
-                onChange={setDraft}
-                onMiscLayout={setMiscY}
-                template={draft}
-              />
+            {/* The editor's place in the scroll is the card's top, plus where its
+                content starts inside the card (2026-11-29). */}
+            <View onLayout={(event) => setCardY(event.nativeEvent.layout.y)}>
+              <CollapsibleSection
+                accentTail="clauses"
+                art={<AgreementArt size={36} />}
+                collapsible={false}
+                contentGap={spacing.xs}
+                onContentLayout={(event) => setContentY(event.nativeEvent.layout.y)}
+                title="Agreement"
+              >
+                {/* A line under the title, as the duration card has (user, 2026-11-29). */}
+                <Text style={[type.description, { color: colors.muted }]}>
+                  The terms every new tenancy's agreement is written with. They can be configured during onboarding of a tenant.
+                </Text>
+                <View onLayout={(event) => setEditorInnerY(event.nativeEvent.layout.y)}>
+                  <AgreementTemplateEditor
+                    clauses={mainRun}
+                    miscOptions={miscQuery.data ?? []}
+                    onChange={setDraft}
+                    onMiscLayout={setMiscY}
+                    template={draft}
+                  />
+                </View>
+              </CollapsibleSection>
             </View>
           </>
         )}

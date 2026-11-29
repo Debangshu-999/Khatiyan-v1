@@ -78,7 +78,9 @@ export function ListingSortButton({ onPress, sort }: { onPress: () => void; sort
       style={{
         alignItems: "center",
         backgroundColor: active ? colors.primary : colors.surface,
-        borderColor: colors.primary,
+        // Grey all round, as cards are: the shadow draws the other three edges, and a blue
+        // border was left showing along the top alone (user, 2026-11-21).
+        borderColor: colors.borderStrong,
         borderCurve: "continuous",
         borderRadius: FILTER_CHIP_RADIUS,
         borderWidth: 1,

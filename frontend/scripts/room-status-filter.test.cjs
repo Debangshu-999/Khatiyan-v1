@@ -67,7 +67,7 @@ for (const occupiedCount of [0, 1, 2]) {
   }
 }
 
-test("Add room matches Bulk add's outlined secondary button", () => {
+test("Add room and Bulk add share the gradient fill", () => {
   const buttons = [];
   function visit(node) {
     if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(parsed) === "ActionButton"
@@ -77,7 +77,7 @@ test("Add room matches Bulk add's outlined secondary button", () => {
   }
   visit(parsed);
   assert.equal(buttons.length, 2);
-  for (const button of buttons) assert.match(button, /variant="secondary"/);
+  for (const button of buttons) assert.match(button, /variant="gradient"/);
 });
 
 test("Edit and Status keep blue content but match the Delete button's neutral border", () => {

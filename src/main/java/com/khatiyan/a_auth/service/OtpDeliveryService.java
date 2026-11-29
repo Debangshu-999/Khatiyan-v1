@@ -69,8 +69,13 @@ public class OtpDeliveryService {
         }
     }
 
-    private void deliverSms(String phone, String otp, OtpPurpose purpose, String detail) {
+    private void deliverSms(String phone, String otp, OtpPurpose purpose, String rawDetail) {
         OtpDeliveryProvider smsProvider = requiredProvider(OtpDeliveryProviderType.SMS);
+        // GSM-7 only, so no SMS goes as costlier Unicode (user, 2026-11-25).
+        String detail = SmsText.plain(rawDetail);
+        if (rawDetail != null && detail == null) {
+            log.warn("SMS detail dropped, not GSM-7 purpose={}", purpose);
+        }
         if (detail == null) {
             smsProvider.sendOtp(phone, otp, purpose);
             return;

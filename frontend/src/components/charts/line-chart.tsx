@@ -48,13 +48,16 @@ export function LineChart({
   const palette = useChartPalette();
   const [selected, setSelected] = useState<string | null>(null);
   const height = 160;
-  const left = axisWidth;
   const top = 22;
   const bottom = 26;
   const baseline = height - bottom;
   const plot = baseline - top;
   const values = buckets.map((bucket) => bucket.value);
   const { max, min, ticks } = scale ?? signedScale([...values.filter((value): value is number => value !== null), ...(reference ? [reference.value] : [])]);
+  // The axis column as wide as its longest label and no wider (user, 2026-11-22): a
+  // fixed width left short labels like "0" floating with a gap at the card's edge.
+  const longestTick = Math.max(1, ...ticks.map((tick) => formatTick(tick).length));
+  const left = Math.min(axisWidth, Math.ceil(longestTick * 6.6) + 8);
   const span = max - min || 1;
   const y = (value: number) => baseline - ((value - min) / span) * plot;
   const lastIndex = values.reduce<number>((last, value, index) => (value !== null ? index : last), -1);

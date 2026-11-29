@@ -13,12 +13,12 @@ import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { compareFloors, formatFloor } from "@/features/property/floor";
 import { RoomAmenityStrip } from "@/features/property/room-amenity-strip";
 import { InServiceIcon, RoomsSummaryIcon } from "@/features/property/room-summary-icons";
+import { BedsArt, InServiceRoomArt, OccupiedBedArt, RoomsArt } from "@/components/control-art";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
 // Lucide has no staircase; MaterialCommunityIcons does, and is already in use.
 import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
 import type { LucideProps } from "lucide-react-native";
 import {
-  AirVent,
   Bed,
   BedDouble,
   CalendarDays,
@@ -27,7 +27,6 @@ import {
   Clock,
   DoorClosed,
   DoorOpen,
-  Fan,
   Info,
   Layers,
   Pencil,
@@ -35,7 +34,9 @@ import {
   RotateCcw,
   Settings2,
   Wrench,
-  X } from "lucide-react-native";
+  X,
+} from "lucide-react-native";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 
 import { PropertyArtwork } from "@/components/artwork-icon";
@@ -256,13 +257,13 @@ export default function OwnerRoomsScreen() {
       {selectedProperty ? (
         <>
           {roomsLoading ? <OwnerRoomMetricsSkeleton /> : <><View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <MetricTile icon={RoomsSummaryIcon} iconPlacement="side" iconTone="primary" label="Rooms" value={String(rooms.length)} hint={`${floors.length} floor${floors.length === 1 ? "" : "s"}`} />
-            <MetricTile icon={BedsSummaryIcon} iconPlacement="side" iconTone="primary" label="Beds" value={String(totalBeds)} hint={`${occupiedBeds} occupied`} />
+            <MetricTile icon={RoomsArt} iconPlacement="side" iconTone="ink" label="Rooms" value={String(rooms.length)} hint={`${floors.length} floor${floors.length === 1 ? "" : "s"}`} />
+            <MetricTile icon={BedsArt} iconPlacement="side" iconTone="ink" label="Beds" value={String(totalBeds)} hint={`${occupiedBeds} occupied`} />
           </View>
 
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <MetricTile icon={InServiceIcon} iconPlacement="side" iconTone="primary" label="In service" value={String(rooms.length - maintenanceCount)} hint={`${maintenanceCount} unavailable`} />
-            <MetricTile icon={OccupiedSummaryIcon} iconPlacement="side" iconTone="primary" label="Occupied" value={String(occupiedRoomsCount)} hint={`${rooms.length - occupiedRoomsCount} fully vacant`} />
+            <MetricTile icon={InServiceRoomArt} iconPlacement="side" iconTone="ink" label="In service" value={String(rooms.length - maintenanceCount)} hint={`${maintenanceCount} unavailable`} />
+            <MetricTile icon={OccupiedBedArt} iconPlacement="side" iconTone="ink" label="Occupied" value={String(occupiedRoomsCount)} hint={`${rooms.length - occupiedRoomsCount} fully vacant`} />
           </View></>}
 
           {/* Both paths kept. One room is the common act and wants one field;
@@ -274,7 +275,7 @@ export default function OwnerRoomsScreen() {
               disabled={!canManageRooms}
               icon={Plus}
               label="Add room"
-              variant="secondary"
+              variant="gradient"
               onPress={() =>
                 router.push({ params: { propertyId: selectedProperty.id }, pathname: "/owner-add-rooms" })
               }
@@ -289,7 +290,7 @@ export default function OwnerRoomsScreen() {
                   pathname: "/owner-add-rooms",
                 })
               }
-              variant="secondary"
+              variant="gradient"
             />
           </View>
 
@@ -318,8 +319,8 @@ export default function OwnerRoomsScreen() {
                   value={roomFilter}
                 >
                   <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                    <MetricTile icon={InServiceIcon} iconPlacement="side" iconTone="primary" label="In service" value={String(floorActiveRooms.length)} hint={`${floorBeds} bed${floorBeds === 1 ? "" : "s"}`} />
-                    <MetricTile icon={OccupiedSummaryIcon} iconPlacement="side" iconTone="primary" label="Occupied" value={String(floorOccupiedBeds)} hint={`${floorBeds - floorOccupiedBeds} vacant`} />
+                    <MetricTile icon={InServiceRoomArt} iconPlacement="side" iconTone="ink" label="In service" value={String(floorActiveRooms.length)} hint={`${floorBeds} bed${floorBeds === 1 ? "" : "s"}`} />
+                    <MetricTile icon={OccupiedBedArt} iconPlacement="side" iconTone="ink" label="Occupied" value={String(floorOccupiedBeds)} hint={`${floorBeds - floorOccupiedBeds} vacant`} />
                   </View>
                   {visibleFloorRooms.length === 0 ? (
                     <EmptyState
@@ -483,6 +484,9 @@ function shortDate(iso: string) {
 // clock chip and the checkout date so short stays read differently at a glance.
 function BedTile({ index, occupant }: { index: number; occupant: TenancySummary | null }) {
   const { colors, fonts, type } = useTheme();
+  // An unsigned agreement holds the bed but is not a tenant yet: the bed reads Reserved,
+  // with no name (user, 2026-11-21).
+  const reserved = occupant?.status === "PENDING_ACCEPTANCE";
   const daily = occupant?.billingType === "DAILY";
   const firstName = occupant?.tenantName?.trim().split(/\s+/)[0];
 
@@ -523,7 +527,11 @@ function BedTile({ index, occupant }: { index: number; occupant: TenancySummary 
         </FitText>
         {daily ? <Clock color={colors.accent} size={11} strokeWidth={2.4} /> : null}
       </View>
-      {occupant ? (
+      {reserved ? (
+        <Text style={{ color: colors.warningText, fontFamily: fonts.sansBold, fontSize: 14 }}>
+          Reserved
+        </Text>
+      ) : occupant ? (
         <>
           <FitText
             numberOfLines={1}
@@ -648,9 +656,9 @@ function RoomCard({
                   {/* The same two glyphs the room types use, so a vent and a fan
                       mean the same thing wherever they appear. */}
                   {isAc ? (
-                    <AirVent color={colors.inkSoft} size={13} strokeWidth={2.2} />
+                    <AcIcon color={colors.inkSoft} size={13} strokeWidth={2.2} />
                   ) : (
-                    <Fan color={colors.inkSoft} size={13} strokeWidth={2.2} />
+                    <FanIcon color={colors.inkSoft} size={13} strokeWidth={2.2} />
                   )}
                   <Text style={[type.caption, { color: colors.inkSoft, fontWeight: "800" }]}>
                     {isAc ? "AC" : "Non-AC"}

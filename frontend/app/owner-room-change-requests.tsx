@@ -19,9 +19,18 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
 import { PaginationBar } from "@/components/pagination-bar";
-import { InfoGrid, InfoPopover } from "@/components/info-grid";
 import { ListEnd } from "@/components/list-end";
 import { RequestTimelineSheet } from "@/features/tenancy/request-timeline-sheet";
+import { RequestReasonInfo } from "@/features/tenancy/request-reason-info";
+import { FactColumn } from "@/features/tenancy/request-form-cards";
+import {
+  DecisionLine,
+  PlaceLine,
+  RequestCardHeader,
+  RequestFacts,
+  RequestHistoryLinkCard,
+  propertyNoteLabel,
+} from "@/features/tenancy/request-card-parts";
 import {
   buildRoomChangeRequestChains,
   roomChangeTimelineEntries,
@@ -54,8 +63,6 @@ import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { SearchField } from "@/components/search-field";
 import { useKeyboardRoom, useRevealInputScroll } from "@/components/use-keyboard-inset";
-
-const ROOM_CHANGE_ARTWORK = require("../assets/images/workspace/room-change.png");
 
 const REQUEST_EMPTY_ILLUSTRATION = require("../assets/empty-states/concern-empty_state.png");
 
@@ -177,41 +184,13 @@ export default function OwnerRoomChangeRequestsScreen() {
 
       {selectedProperty ? (
         <>
-          {/* The counts stand on their own and the history has its own card,
-              not one box around both (user, 2026-10-28). */}
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <SummaryTile icon={LockOpen} label="Active" value={String(activeRequests.length)} hint="Still open" tone={activeRequests.length > 0 ? "primary" : "default"} />
-            <SummaryTile icon={FileClock} label="Total" value={String(requests.length)} hint={`${expiredRequests.length} expired`} />
-          </View>
-
-          <Card>
-            <View style={{ gap: spacing.md }}>
-              {/* Text and artwork share a row: the illustration is the
-                  block's mark, and stacked above the heading it pushed the
-                  button off a phone screen entirely. */}
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-                <View style={{ flex: 1, gap: spacing.xs, minWidth: 0 }}>
-                  <Text style={[type.display, { color: colors.ink, fontSize: 22, lineHeight: 27 }]}>Room change request history</Text>
-                  <Text style={[type.description, { color: colors.muted }]}>
-                    Requests that have expired and can no longer be acted on.
-                  </Text>
-                </View>
-                <Image
-                  accessibilityIgnoresInvertColors
-                  accessible={false}
-                  resizeMode="contain"
-                  source={ROOM_CHANGE_ARTWORK}
-                  style={{ height: 96, width: 96 }}
-                />
-              </View>
-              <ActionButton
-                icon={FileClock}
-                label={`${expiredRequests.length} past request${expiredRequests.length === 1 ? "" : "s"}`}
-                onPress={() => router.push("/owner-room-change-history")}
-                variant="outline"
-              />
-            </View>
-          </Card>
+          {/* No count tiles, and the history is one compact card, the whole of it a
+              button (user, 2026-11-21). */}
+          <RequestHistoryLinkCard
+            count={expiredRequests.length}
+            onPress={() => router.push("/owner-room-change-history")}
+            title="Room change history"
+          />
 
           <View style={{ gap: spacing.md }}>
             {/* The shared search box, so this screen has the magnifier, the
@@ -392,6 +371,11 @@ export function RoomChangeHistoryScreen() {
   );
 }
 
+/**
+ * A room change as the tenant's own card draws it (user, 2026-11-21): their name,
+ * the code and the state, the figures on one ruled row, the move, who decided,
+ * the reasons as pills that open a sheet. The owner's decisions sit under it.
+ */
 function RoomChangeCard({
   canManage = true,
   chain,
@@ -411,135 +395,63 @@ function RoomChangeCard({
   request: TenancyRoomChangeRequest;
   targetRoomLabel?: string;
 }) {
-  const { colors, fonts, type } = useTheme();
+  const { colors } = useTheme();
   const pending = request.status === "REQUESTED";
-  const [info, setInfo] = useState<{ label: string; value: string } | null>(null);
   const [showTimeline, setShowTimeline] = useState(false);
   const attempts = chain?.links.length ?? 1;
 
   return (
-    <>
-      <Card>
-        <View style={{ gap: spacing.md }}>
-          <CardNameRow rowStyle={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: colors.neutralSoft,
-                borderRadius: 999,
-                height: 40,
-                justifyContent: "center",
-                width: 40,
-              }}
-            >
-              <Repeat2 color={colors.ink} size={20} strokeWidth={2.2} />
-            </View>
-            <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-              <FitText
-                numberOfLines={1}
-                style={{ color: colors.ink, fontFamily: fonts.display, fontSize: cardText(20), lineHeight: 25 }}
-              >
-                {cardName(request.tenantName ?? "Tenant")}
-              </FitText>
-              <Text style={[smallerCardText(type.caption), { color: colors.kicker, fontWeight: "800" }]}>
-                {request.referenceCode}
-              </Text>
-            </View>
-            <CardStatus><StatusBadge status={request.status} /></CardStatus>
-          </CardNameRow>
+    <Card>
+      <View style={{ gap: spacing.sm }}>
+        <RequestCardHeader
+          kind="ROOM_CHANGE"
+          referenceCode={request.referenceCode}
+          status={request.status}
+          title={cardName(request.tenantName ?? "Tenant")}
+        />
 
-          <View
-            style={{
-              backgroundColor: colors.surfaceSunken,
-              borderRadius: 14,
-              gap: spacing.sm,
-              padding: spacing.md,
-            }}
-          >
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-              <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                <Text style={[smallerCardText(type.eyebrow), { color: colors.kicker }]}>From</Text>
-                <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: cardText(15) }}>
-                  {currentRoomLabel ?? "Current room"}
-                </FitText>
-              </View>
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: colors.surface,
-                  borderRadius: 999,
-                  height: 30,
-                  justifyContent: "center",
-                  width: 30,
-                }}
-              >
-                <ArrowRight color={colors.ink} size={16} strokeWidth={2.2} />
-              </View>
-              <View style={{ alignItems: "flex-end", flex: 1, gap: 2, minWidth: 0 }}>
-                <Text style={[smallerCardText(type.eyebrow), { color: colors.kicker }]}>To</Text>
-                <FitText
-                  numberOfLines={1}
-                  style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: cardText(15), textAlign: "right" }}
-                >
-                  {targetRoomLabel ?? "New room"}
-                </FitText>
-              </View>
-            </View>
-
-            <View style={{ backgroundColor: colors.border, height: 1 }} />
-
-            {/* A table of two columns ruled by lines, the free-text fields
-                side by side in its last row (user, 2026-10-28). */}
-            <InfoGrid
-              cells={[
-                { icon: CalendarDays, label: "Transfer date", value: formatDate(request.effectiveTransferDate) },
-                ...(request.decidedByName && request.decidedAt
-                  ? [
-                      { icon: UserRound, label: request.status === "REJECTED" ? "Rejected by" : "Approved by", value: request.decidedByName },
-                      { icon: Clock, label: request.status === "REJECTED" ? "Rejected at" : "Approved at", value: formatDateTime(request.decidedAt) },
-                    ]
-                  : []),
-                { icon: IndianRupee, label: "New rent", value: formatMoney(request.requestedRoomRentAmountPaise) },
-                ...(request.executedRentAmountPaise != null
-                  ? [{ icon: IndianRupee, label: "Executed rent", value: formatMoney(request.executedRentAmountPaise) }]
-                  : []),
-              ]}
-              notes={[
-                ...(request.tenantReason ? [{ label: "Reason", onPress: () => setInfo({ label: "Reason", value: request.tenantReason ?? "" }) }] : []),
-                ...(request.adminNotes ? [{ label: "Notes", onPress: () => setInfo({ label: "Notes", value: request.adminNotes ?? "" }) }] : []),
-              ]}
-            />
-          </View>
-
-          {pending ? (
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <ActionButton disabled={!canManage} label="Approve" onPress={onApprove} />
-              <ActionButton disabled={!canManage} label="Reject" onPress={onReject} variant="danger" />
-            </View>
+        <RequestFacts>
+          <FactColumn label="Move date" value={formatDate(request.effectiveTransferDate)} />
+          <FactColumn divided label="Rent asked" value={formatMoney(request.requestedRoomRentAmountPaise)} />
+          {request.executedRentAmountPaise != null ? (
+            <FactColumn divided label="New rent" tone={colors.jade} value={formatMoney(request.executedRentAmountPaise)} />
           ) : null}
+        </RequestFacts>
+        <PlaceLine
+          icon={Repeat2}
+          name={currentRoomLabel ?? "Current room"}
+          room={`to ${targetRoomLabel ?? "the new room"}`}
+        />
+        <DecisionLine at={request.decidedAt} by={request.decidedByName} rejected={request.status === "REJECTED"} />
 
-          {request.approvalRevertAllowed && onRevert ? (
-            <ActionButton
-              disabled={!canManage}
-              icon={RotateCcw}
-              label="Revert approval"
-              onPress={onRevert}
-              variant="secondary"
-            />
-          ) : null}
-
-          <View style={{ flexDirection: "row" }}>
-            <ActionButton
-              icon={History}
-              label={attempts > 1 ? `View timeline (${attempts})` : "View timeline"}
-              borderColor={colors.borderStrong}
-              onPress={() => setShowTimeline(true)}
-              variant="outline"
-            />
+        {request.tenantReason || request.adminNotes ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {request.tenantReason ? <RequestReasonInfo label="Tenant's reason" value={request.tenantReason} /> : null}
+            {request.adminNotes ? <RequestReasonInfo label={propertyNoteLabel(request.status)} value={request.adminNotes} /> : null}
           </View>
+        ) : null}
+
+        {pending ? (
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <ActionButton disabled={!canManage} label="Approve" onPress={onApprove} />
+            <ActionButton disabled={!canManage} label="Reject" onPress={onReject} variant="danger" />
+          </View>
+        ) : null}
+
+        {request.approvalRevertAllowed && onRevert ? (
+          <ActionButton disabled={!canManage} icon={RotateCcw} label="Revert approval" onPress={onRevert} variant="secondary" />
+        ) : null}
+
+        <View style={{ flexDirection: "row" }}>
+          <ActionButton
+            icon={History}
+            label={attempts > 1 ? `View timeline (${attempts})` : "View timeline"}
+            borderColor={colors.borderStrong}
+            onPress={() => setShowTimeline(true)}
+            variant="outline"
+          />
         </View>
-      </Card>
-      {info ? <InfoPopover onClose={() => setInfo(null)} title={info.label} value={info.value} /> : null}
+      </View>
       {showTimeline ? (
         <RequestTimelineSheet
           entries={roomChangeTimelineEntries(chain ?? request)}
@@ -550,7 +462,7 @@ function RoomChangeCard({
           viewer="MANAGEMENT"
         />
       ) : null}
-    </>
+    </Card>
   );
 }
 
@@ -698,76 +610,6 @@ function RoomChangeReviewModal({
   );
 }
 
-function SummaryTile({
-  hint,
-  icon: Icon,
-  label,
-  tone = "default",
-  value,
-}: {
-  hint: string;
-  icon: ComponentType<LucideProps>;
-  label: string;
-  tone?: "default" | "primary";
-  value: string;
-}) {
-  const { colors, fonts, type } = useTheme();
-  const accent = tone === "primary" ? colors.primary : colors.ink;
-
-  return (
-    <View
-      style={{
-        backgroundColor: colors.surface,
-        borderColor: colors.borderStrong,
-        borderCurve: "continuous",
-        borderRadius: radii.card,
-        borderWidth: 1,
-        flex: 1,
-        gap: spacing.xs,
-        // Centred, because tiles in a row stretch to the tallest of them.
-        justifyContent: "center",
-        padding: spacing.md,
-        ...cardShadow(colors.shadow),
-      }}
-    >
-      {/* The app's one metric card: a 38pt ink glyph in a 44-wide rail with the
-          label and number stacked beside it — the billing, concern and tenancy
-          tiles' exact layout. Above the label the glyph made these two the
-          tallest things on the screen and read as a different KIND of figure
-          from the same counts elsewhere. */}
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-        <View style={{ alignItems: "center", justifyContent: "center", width: 44 }}>
-          <Icon color={colors.ink} size={38} strokeWidth={1.75} />
-        </View>
-
-        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-          <FitText numberOfLines={2} style={[type.caption, { color: colors.muted, fontSize: 13, lineHeight: 17 }]}>
-            {label}
-          </FitText>
-          <FitText
-            numberOfLines={1}
-            style={{
-              color: accent,
-              fontFamily: fonts.display,
-              fontSize: metricFontSize(value, 23),
-              fontVariant: ["tabular-nums"],
-              lineHeight: metricFontSize(value, 23) + 5,
-            }}
-          >
-            {value}
-          </FitText>
-        </View>
-      </View>
-
-      {/* Under the row on the tile's full width — beside a 38pt glyph the hint
-          had half a tile and wrapped, leaving one tile taller than its pair. */}
-      <FitText numberOfLines={2} style={[type.caption, { color: colors.kicker, fontSize: 11, lineHeight: 15 }]}>
-        {hint}
-      </FitText>
-    </View>
-  );
-}
-
 // LOCAL VARIANT — deliberately NOT the shared FormInput in
 // `@/features/owner/owner-ui`. It differs (no prefix/error affordances), so editing the shared
 // one does NOT change this screen. Unify before adding behaviour to either.
@@ -862,31 +704,6 @@ function formatDateTime(value: string) {
     minute: "2-digit",
     month: "short",
   }).format(new Date(value));
-}
-
-/**
- * Status with the screen's own icon beside it.
- *
- * <p>The word used to appear twice on a card — once here and once as the label
- * of the checkout-date field. The icon carries the "which kind of request" job
- * the eyebrow used to do, so the header is one line shorter as well.
- */
-function StatusBadge({ status }: { status: string }) {
-  const { colors, type } = useTheme();
-  const tone =
-    status === "APPROVED" || status === "EXECUTED"
-      ? colors.successText
-      : status === "REJECTED" || status === "CANCELLED" || status === "EXPIRED"
-        ? colors.danger
-        : colors.primary;
-
-  return (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xxs }}>
-      <Text style={[smallerCardText(type.caption), { color: tone, fontWeight: "900" }]}>
-        {status.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
-      </Text>
-    </View>
-  );
 }
 import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,7 @@ import com.khatiyan.c_shared.exception.NotFoundException;
 import com.khatiyan.d_modules.notification.api.dto.NotificationDeviceTokenResponse;
 import com.khatiyan.d_modules.notification.api.dto.NotificationResponse;
 import com.khatiyan.d_modules.notification.api.dto.RegisterNotificationDeviceRequest;
+import com.khatiyan.d_modules.notification.api.dto.ReleaseNotificationDeviceRequest;
 import com.khatiyan.d_modules.notification.model.Notification;
 import com.khatiyan.d_modules.notification.model.NotificationAudience;
 import com.khatiyan.d_modules.notification.model.NotificationCategory;
@@ -32,6 +34,7 @@ import com.khatiyan.d_modules.notification.repository.NotificationDeviceTokenRep
 import com.khatiyan.d_modules.notification.repository.NotificationRecipientRepository;
 import com.khatiyan.d_modules.notification.repository.NotificationRepository;
 import com.khatiyan.d_modules.notification.repository.PushNotificationRepository;
+import com.khatiyan.d_modules.property.PropertyModule;
 import com.khatiyan.d_modules.tenancy.TenancyModule;
 import com.khatiyan.d_modules.tenancy.api.dto.TenancyResponse;
 
@@ -61,6 +64,7 @@ public class NotificationService {
     private final PushNotificationRepository pushNotificationRepository;
     private final NotificationDeviceTokenRepository notificationDeviceTokenRepository;
     private final TenancyModule tenancyModule;
+    private final PropertyModule propertyModule;
 
     /** Its scheduled jobs work one record at a time (2026-09-28). */
     private final RecordByRecord recordByRecord;
@@ -71,7 +75,9 @@ public class NotificationService {
             PushNotificationRepository pushNotificationRepository,
             NotificationDeviceTokenRepository notificationDeviceTokenRepository,
             TenancyModule tenancyModule,
+            PropertyModule propertyModule,
             RecordByRecord recordByRecord) {
+        this.propertyModule = propertyModule;
         this.recordByRecord = recordByRecord;
         this.notificationRepository = notificationRepository;
         this.notificationRecipientRepository = notificationRecipientRepository;
@@ -200,6 +206,32 @@ public class NotificationService {
         createNotification(userIds, title, body, category, priority, subtype, sourceId, data, deliveryMode, audience);
     }
 
+    /**
+     * Every notification that names a property carries the property's name too
+     * (user, 2026-11-27). Payment, billing and damage notifications wrote only
+     * the id, so their cards showed no property while the others did. A name the
+     * listener already gave is kept, and a property that is gone adds nothing.
+     */
+    private Map<String, String> withPropertyName(Map<String, String> data) {
+        if (data == null || data.containsKey("propertyName") || !data.containsKey("propertyId")) {
+            return data;
+        }
+        UUID propertyId;
+        try {
+            propertyId = UUID.fromString(data.get("propertyId"));
+        } catch (IllegalArgumentException malformed) {
+            return data;
+        }
+        return propertyModule.findActiveProperties(List.of(propertyId)).stream()
+                .findFirst()
+                .map(property -> {
+                    Map<String, String> named = new LinkedHashMap<>(data);
+                    named.put("propertyName", property.name());
+                    return named;
+                })
+                .orElse(data);
+    }
+
     private void createNotification(
             Collection<UUID> userIds,
             String title,
@@ -222,7 +254,7 @@ public class NotificationService {
                 audienceOverride != null ? audienceOverride : NotificationAudience.forSubtype(subtype);
 
         Instant now = Instant.now();
-        Notification notification = Notification.create(title, body, category, priority, subtype, sourceId, data);
+        Notification notification = Notification.create(title, body, category, priority, subtype, sourceId, withPropertyName(data));
         Notification savedNotification = notificationRepository.save(notification);
 
         List<NotificationRecipient> recipients = userIds.stream()
@@ -289,6 +321,15 @@ public class NotificationService {
      */
     @Transactional(readOnly = true)
     public List<NotificationResponse> listMyRecentNotifications(UUID userId, String account, String role) {
+        return listMyRecentNotifications(userId, account, role, null);
+    }
+
+    /**
+     * The recent feed for one property (P3.10, 2026-11-27): rows for another
+     * property are left out, account-level rows stay. Management only.
+     */
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> listMyRecentNotifications(UUID userId, String account, String role, UUID propertyId) {
         Optional<Instant> floor = resolveScopeFloor(userId, account, role);
         if (floor.isEmpty()) {
             return List.of();
@@ -301,7 +342,7 @@ public class NotificationService {
         List<NotificationRecipient> rows = audience == null
                 ? notificationRecipientRepository.findVisibleByUserIdSince(userId, since)
                 : notificationRecipientRepository.findVisibleByUserIdSinceAndAudience(userId, since, audience);
-        return rows.stream().map(NotificationResponse::from).toList();
+        return rows.stream().filter(row -> inPropertyScope(row, audience, propertyId)).map(NotificationResponse::from).toList();
     }
 
     /**
@@ -310,6 +351,12 @@ public class NotificationService {
      */
     @Transactional(readOnly = true)
     public List<NotificationResponse> listMyOlderNotifications(UUID userId, String account, String role) {
+        return listMyOlderNotifications(userId, account, role, null);
+    }
+
+    /** The older feed for one property (P3.10, 2026-11-27). */
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> listMyOlderNotifications(UUID userId, String account, String role, UUID propertyId) {
         Optional<Instant> floor = resolveScopeFloor(userId, account, role);
         if (floor.isEmpty()) {
             return List.of();
@@ -325,7 +372,7 @@ public class NotificationService {
         List<NotificationRecipient> rows = audience == null
                 ? notificationRecipientRepository.findVisibleByUserIdBetween(userId, floor.get(), recentBoundary)
                 : notificationRecipientRepository.findVisibleByUserIdBetweenAndAudience(userId, floor.get(), recentBoundary, audience);
-        return rows.stream().map(NotificationResponse::from).toList();
+        return rows.stream().filter(row -> inPropertyScope(row, audience, propertyId)).map(NotificationResponse::from).toList();
     }
 
     /**
@@ -334,11 +381,24 @@ public class NotificationService {
      */
     @Transactional(readOnly = true)
     public long countMyCurrentUnreadNotifications(UUID userId, String account, String role) {
+        return countMyCurrentUnreadNotifications(userId, account, role, null);
+    }
+
+    /**
+     * The bell's unread count for one property (P3.10, 2026-11-27), counted on the
+     * server so the app no longer downloads both feeds to count them.
+     */
+    @Transactional(readOnly = true)
+    public long countMyCurrentUnreadNotifications(UUID userId, String account, String role, UUID propertyId) {
         Optional<Instant> floor = resolveScopeFloor(userId, account, role);
         if (floor.isEmpty()) {
             return 0L;
         }
         NotificationAudience audience = audienceForAccount(account);
+        if (propertyId != null && audience == NotificationAudience.MANAGEMENT) {
+            return notificationRecipientRepository.countUnreadInPropertyScope(
+                    userId, floor.get(), audience.name(), propertyId.toString());
+        }
         return audience == null
                 ? notificationRecipientRepository.countUnreadByUserIdSince(userId, floor.get())
                 : notificationRecipientRepository.countUnreadByUserIdSinceAndAudience(userId, floor.get(), audience);
@@ -354,6 +414,19 @@ public class NotificationService {
      *   <li>USER without active tenancy -> empty (caller returns empty feed).</li>
      * </ul>
      */
+    /**
+     * Only a management feed is scoped by property; a row with no property
+     * (account-level) belongs to every property's feed.
+     */
+    private static boolean inPropertyScope(NotificationRecipient row, NotificationAudience audience, UUID propertyId) {
+        if (propertyId == null || audience != NotificationAudience.MANAGEMENT) {
+            return true;
+        }
+        Map<String, String> data = row.getNotification().getData();
+        String rowProperty = data == null ? null : data.get("propertyId");
+        return rowProperty == null || rowProperty.equals(propertyId.toString());
+    }
+
     private NotificationAudience audienceForAccount(String account) {
         if (account == null || account.isBlank()) {
             return null;
@@ -491,6 +564,23 @@ public class NotificationService {
         token.deactivate();
 
         log.info("Notification device deactivated tokenId={} userId={}", tokenId, userId);
+    }
+
+    /**
+     * Switches off this phone's token at sign-out, when it is the caller's.
+     *
+     * <p>Silent when the token is unknown or bound to someone else: the answer
+     * must not tell a caller whose phone a token is.
+     */
+    @Transactional
+    public void releaseDevice(UUID userId, ReleaseNotificationDeviceRequest request) {
+        notificationDeviceTokenRepository
+                .findByProviderAndProviderToken(request.provider(), request.providerToken())
+                .filter(token -> token.getUserId().equals(userId))
+                .ifPresent(token -> {
+                    token.deactivate();
+                    log.info("Notification device released at sign-out tokenId={} userId={}", token.getId(), userId);
+                });
     }
 
     /**

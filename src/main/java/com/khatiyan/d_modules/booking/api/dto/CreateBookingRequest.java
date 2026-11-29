@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.booking.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -45,7 +46,7 @@ public record CreateBookingRequest(
 
         @NotBlank(message = "Enter your name")
         @Size(max = 120, message = "Name is too long")
-        String name,
+        @EnglishName String name,
 
         @NotBlank(message = "Enter your phone number")
         String phone,

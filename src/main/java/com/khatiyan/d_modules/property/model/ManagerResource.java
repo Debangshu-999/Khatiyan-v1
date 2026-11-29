@@ -76,6 +76,17 @@ public enum ManagerResource {
      */
     BOOKINGS,
 
+    // --- Dashboard (user, 2026-11-27) ---
+    // One per analytics division, read-only (View or nothing). Separate from the
+    // modules the figures come from, so an owner can show concern analytics and
+    // hide billing analytics whatever the manager may do in Billing itself.
+    DASHBOARD_BILLING,
+    DASHBOARD_FINANCE,
+    DASHBOARD_TENANCY,
+    DASHBOARD_CONCERNS,
+    /** Leads insights: from listing views to move-ins (2026-11-27). */
+    DASHBOARD_LEADS,
+
     // --- Tools ---
     // VACANCY_FINDER controls whether the tool APPEARS, not what it can read.
     // It has no API of its own — it composes the rooms, tenancies and

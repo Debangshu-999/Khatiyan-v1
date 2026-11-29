@@ -12,10 +12,11 @@ import com.khatiyan.d_modules.property.model.ManagerResource;
  * hold (spec §6.7).
  */
 public enum AnalyticsDivision {
-    BILLING(ManagerResource.BILLING_CYCLES),
-    FINANCE(ManagerResource.PNL, ManagerResource.EXPENSES, ManagerResource.DEPOSITS),
-    TENANTS(ManagerResource.ROOMS, ManagerResource.TENANCIES, ManagerResource.EXIT_REQUESTS, ManagerResource.FOOD),
-    CONCERNS(ManagerResource.CONCERNS);
+    // Each division has its own Dashboard permission (user, 2026-11-27).
+    BILLING(ManagerResource.DASHBOARD_BILLING),
+    FINANCE(ManagerResource.DASHBOARD_FINANCE),
+    TENANTS(ManagerResource.DASHBOARD_TENANCY),
+    CONCERNS(ManagerResource.DASHBOARD_CONCERNS);
 
     private final Set<ManagerResource> resources;
 

@@ -101,8 +101,9 @@ public class ConcernController {
             @AuthenticationPrincipal UserPrincipal user,
             @PathVariable UUID propertyId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return concernModule.listPropertyConcernHistory(user.userId(), propertyId, page, size);
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search) {
+        return concernModule.listPropertyConcernHistory(user.userId(), propertyId, page, size, search);
     }
 
     @GetMapping("/properties/{propertyId}/concerns/escalated")

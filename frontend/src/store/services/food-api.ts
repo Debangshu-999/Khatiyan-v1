@@ -900,6 +900,8 @@ export const foodApi = api.injectEndpoints({
       query: () => ({ method: "DELETE", url: "/api/v1/food/me/subscription" }),
     }),
   }),
+  // Fast Refresh re-runs this module on every edit; see dashboard-api.ts.
+  overrideExisting: __DEV__ ? true : "throw",
 });
 
 export const {

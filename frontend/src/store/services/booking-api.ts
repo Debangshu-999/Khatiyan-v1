@@ -1,4 +1,5 @@
 import { api, ifMatch } from "@/store/api";
+import { idempotent } from "@/lib/press-key";
 import type { Page } from "@/store/pagination";
 import type { Gender } from "@/store/services/auth-api";
 import type { ManualPaymentMethod } from "@/store/services/billing-api";
@@ -780,7 +781,7 @@ export const bookingApi = api.injectEndpoints({
 
     sendBookingTokenCashCode: builder.mutation<BookingCashCode, PropertyStep>({
       query: ({ propertyId, requestId, version }) => ({
-        headers: ifMatch(version),
+        headers: { ...ifMatch(version), ...idempotent(`token-cash:${requestId}`) },
         method: "POST",
         url: `${atProperty(propertyId, requestId)}/token/cash-code`,
       }),

@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.lead.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -21,7 +22,7 @@ import jakarta.validation.constraints.Size;
  * @param tokenPaise       the token paid. Required where the property takes one
  */
 public record CreateExternalBookingRequest(
-        @NotBlank(message = "Enter their name.") @Size(max = 120) String name,
+        @NotBlank(message = "Enter their name.") @Size(max = 120) @EnglishName String name,
         @NotBlank(message = "Enter their phone number.") String phone,
         @NotNull(message = "Choose their gender.") Gender gender,
         @NotNull(message = "Enter their date of birth.") LocalDate dateOfBirth,

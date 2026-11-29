@@ -1,13 +1,19 @@
 import { useMemo, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
-import { ChevronDown, ChevronUp, UserRound } from "lucide-react-native";
+import { Image, ScrollView, Text, View } from "react-native";
+import { Check, ChevronDown, ChevronUp, UserRound, X } from "lucide-react-native";
 
 import { damageRecordName } from "./damage-record-card";
-import { LoadFailedCard, loadFailure } from "@/components/load-failed";
+import { LoadFailedCard, LoadFailedScreen, loadFailure } from "@/components/load-failed";
 import { AlertModal } from "@/components/alert-modal";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { NotchedInput } from "@/components/notched-input";
+import { PinnedFooter, PINNED_FOOTER_CLEARANCE } from "@/components/pinned-footer";
+import { ScreenHeader } from "@/components/screen-header";
+import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { SheetShell } from "@/components/sheet-shell";
+import { UploadRulesInfo } from "@/features/uploads/upload-rules-info";
+import { ActiveTenancyArt, RoomsArt } from "@/components/control-art";
+import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 import { useToast } from "@/components/toast";
 import { errorMessage } from "@/features/forms/server-error";
 import { ActionButton, NoticeBar, formatMoneyPaise } from "@/features/owner/owner-ui";
@@ -75,11 +81,18 @@ function livesHere(stay: TenancySummary, roomId: string | null) {
  * photos and notes. Save keeps it for exit, Charge now raises a one-off bill.
  */
 export function RecordDamageSheet({
+  asScreen = false,
   fixedStay,
   onClose,
   propertyId,
   record,
 }: {
+  /**
+   * Drawn as a screen of its own (user, 2026-11-22: the Record damage tool on
+   * Home) rather than a modal: the same form, a screen header, a pinned footer.
+   * Damages & Repairs and End tenancy keep the modal.
+   */
+  asScreen?: boolean;
   /**
    * From the End tenancy screen (2026-10-31): the room is this stay's, the
    * tenant is picked, and there is no Charge now, since that bill would only
@@ -192,6 +205,8 @@ export function RecordDamageSheet({
     cost: costPaise >= 100 ? undefined : "Enter the cost",
     responsible: responsible ? undefined : "Pick who is responsible",
     photos: photos.length > 0 ? undefined : "Add at least one photo",
+    // Required (user, 2026-11-22).
+    description: note.trim() ? undefined : "Enter a description",
   };
   const valid = Object.values(errors).every((error) => !error);
   const busy = createState.isLoading || updateState.isLoading;
@@ -226,6 +241,9 @@ export function RecordDamageSheet({
   }
 
   const loadFailed = loadFailure(roomsQuery, tenanciesQuery, policiesQuery);
+  if (loadFailed && asScreen) {
+    return <LoadFailedScreen failure={loadFailed} />;
+  }
   if (loadFailed) {
     return (
       <SheetShell onClose={onClose} title={record ? "Edit damage" : "Record damage"}>
@@ -234,36 +252,34 @@ export function RecordDamageSheet({
     );
   }
 
-  return (
-    <SheetShell
-      footer={
+  const footer = (
         <View style={{ gap: spacing.sm }}>
-          {record?.charged ? (
-            <NoticeBar
-              message="Changing the cost, level or who is responsible cancels its unpaid bill. Charge it again after."
-              selectable={false}
-              title="Changes affect the bill"
-              tone="info"
-            />
-          ) : null}
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            {/* Blocked while the item has an open damage (user, 2026-11-07). */}
-            <ActionButton disabled={busy || blockedByOpen} label={busy ? "Saving…" : "Save"} onPress={() => void submit(false)} variant="primary" />
-            {record?.charged || fixedStay ? null : <ActionButton disabled={busy || blockedByOpen} label="Charge now" onPress={() => void submit(true)} />}
-          </View>
-        </View>
-      }
-      fullBleed
-      onClose={onClose}
-      size="tall"
-      title={record ? "Edit damage" : "Record damage"}
-    >
-      {/* Out to the sheet's edges, the padding put back inside. */}
-      <ScrollView
-        contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.xs }}
-        keyboardShouldPersistTaps="handled"
-        style={{ marginHorizontal: -spacing.lg }}
-      >
+      {record?.charged ? (
+        <NoticeBar
+          message="Changing the cost, level or who is responsible cancels its unpaid bill. Charge it again after."
+          selectable={false}
+          title="Changes affect the bill"
+          tone="info"
+        />
+      ) : null}
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        {/* Blocked while the item has an open damage (user, 2026-11-07). */}
+        <ActionButton disabled={busy || blockedByOpen} label={busy ? "Saving…" : "Save"} onPress={() => void submit(false)} variant="primary" />
+        {record?.charged || fixedStay ? null : <ActionButton disabled={busy || blockedByOpen} label="Charge now" onPress={() => void submit(true)} />}
+      </View>
+    </View>
+  );
+  const dialogs = (
+    <>
+      {serverError ? <AlertModal message={serverError} onClose={() => setServerError(null)} /> : null}
+      {/* What each level means here, as points marked by their pill, no numbers (user, 2026-10-29). */}
+      {levelHelp ? (
+        <DamageLevelsSheet onClose={() => setLevelHelp(false)} />
+      ) : null}
+    </>
+  );
+  const body = (
+    <>
         {/* Each part titled, lines between them, no subheading bands or boxes (user, 2026-11-07). */}
         <FormCard first title="Room & item">
         {oneSplit && record ? (
@@ -319,7 +335,7 @@ export function RecordDamageSheet({
         ) : null}
         </FormCard>
 
-        <FormCard title="The damage">
+        <FormCard title="Damage details">
         {oneSplit || !asksLevel ? null : <View style={{ gap: spacing.xs }}>
           <DamageLevelDropdown
             label="New damage level"
@@ -357,15 +373,29 @@ export function RecordDamageSheet({
             </Text>
           ) : null}
         </View>
+        {/* Moved in from Photos & notes, labelled in its border like the cost (user, 2026-11-22). */}
+        <View style={{ gap: spacing.xs }}>
+          <NotchedInput
+            invalid={tried && Boolean(errors.description)}
+            label="Description"
+            maxLength={300}
+            multiline
+            onChangeText={setNote}
+            placeholder="What exactly is damaged"
+            required
+            value={note}
+          />
+          {tried && errors.description ? <FieldError message={errors.description} /> : null}
+        </View>
         </FormCard>
 
         <FormCard title="Who is responsible">
         {oneSplit && record ? (
           <Text style={[type.bodyStrong, { color: colors.ink }]}>{cardName(record.shares[0]?.tenantName ?? "Tenant")}</Text>
         ) : !roomId ? (
-          <Text style={[type.caption, { color: colors.muted }]}>Pick the room first.</Text>
+          <ResponsibleEmpty line="The tenants are shown here to choose from." title="Pick the room first" />
         ) : tenants.length === 0 ? (
-          <Text style={[type.caption, { color: colors.muted }]}>Nobody lives in this room now.</Text>
+          <ResponsibleEmpty line="Nobody lives in this room now, so there is nobody to charge." title="No tenants in this room" />
         ) : (
           <View style={{ gap: spacing.sm }}>
             {tenants.map((stay) => (
@@ -392,30 +422,62 @@ export function RecordDamageSheet({
         )}
         </FormCard>
 
-        <FormCard title="Photos & notes">
-        <View style={{ gap: spacing.xs }}>
+        {/* Add photos (user, 2026-11-22): the ⓘ beside the heading, the two buttons, then a grey card
+            with the photos and their count, or an empty state. */}
+        <FormCard title="Add photos" trailing={<UploadRulesInfo max={PHOTO_MAX} />}>
+        <View style={{ gap: spacing.sm }}>
           <MultiImageField
-            label={`All photos (${photos.length}/3)`}
-            max={3}
+            hideLabel
+            label="Damage photo"
+            max={PHOTO_MAX}
             onChange={setPhotos}
+            showList={false}
             target="MOVE_IN_PHOTO"
             urls={photos}
           />
+          <PhotoCard onRemove={(url) => setPhotos(photos.filter((kept) => kept !== url))} urls={photos} />
           {tried && errors.photos ? <FieldError message={errors.photos} /> : null}
-        </View>
-        {/* A label above, like the photos', not one in the border (user, 2026-10-29). */}
-        <View style={{ gap: spacing.xs }}>
-          <Text style={labelStyle}>Notes</Text>
-          <NotchedInput maxLength={300} multiline onChangeText={setNote} placeholder="What exactly is damaged" value={note} />
         </View>
         </FormCard>
 
+    </>
+  );
+
+  if (asScreen) {
+    return (
+      <View style={{ backgroundColor: colors.background, flex: 1 }}>
+        <ScreenScrollView
+          bottomPaddingCovered
+          contentContainerStyle={{ gap: spacing.lg, paddingBottom: PINNED_FOOTER_CLEARANCE, paddingTop: spacing.xxs }}
+          keyboardShouldPersistTaps="handled"
+          safeAreaEdges={["top", "bottom"]}
+        >
+          <ScreenHeader italicTail="damage." title={record ? "Edit" : "Record"} />
+          {body}
+        </ScreenScrollView>
+        <PinnedFooter>{footer}</PinnedFooter>
+        {dialogs}
+      </View>
+    );
+  }
+
+  return (
+    <SheetShell
+      footer={footer}
+      fullBleed
+      onClose={onClose}
+      size="tall"
+      title={record ? "Edit damage" : "Record damage"}
+    >
+      {/* Out to the sheet's edges, the padding put back inside. */}
+      <ScrollView
+        contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.xs }}
+        keyboardShouldPersistTaps="handled"
+        style={{ marginHorizontal: -spacing.lg }}
+      >
+        {body}
       </ScrollView>
-      {serverError ? <AlertModal message={serverError} onClose={() => setServerError(null)} /> : null}
-      {/* What each level means here, as points marked by their pill, no numbers (user, 2026-10-29). */}
-      {levelHelp ? (
-        <DamageLevelsSheet onClose={() => setLevelHelp(false)} />
-      ) : null}
+      {dialogs}
     </SheetShell>
   );
 }
@@ -424,19 +486,113 @@ export function RecordDamageSheet({
  * One part of the form: its title, then its fields, a line above every part but the
  * first (user, 2026-11-07: the same structure as the cards, without the boxes).
  */
-function FormCard({ children, first = false, title }: { children: React.ReactNode; first?: boolean; title: string }) {
+function FormCard({ children, first = false, title, trailing }: { children: React.ReactNode; first?: boolean; title: string; trailing?: React.ReactNode }) {
+  const { colors, fonts } = useTheme();
+  // Two-tone, as the app's sub headers: the last word in the accent (user, 2026-11-22).
+  const words = title.split(" ");
+  const tail = words.length > 1 ? words.pop() : null;
+  return (
+    <View style={{ gap: spacing.md }}>
+      {first ? null : <SectionDots />}
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
+        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 19, lineHeight: 24 }}>
+          {words.join(" ")}
+          {tail ? <Text style={{ color: colors.accent }}>{` ${tail}`}</Text> : null}
+        </Text>
+        {trailing}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+const PHOTO_MAX = 3;
+
+/**
+ * The damage photos in a grey card (user, 2026-11-22): an empty state until one is
+ * added, then the photos with a remove mark each. The count, n/3, under it in the centre.
+ * Also Report a problem's photo card (user, 2026-11-28).
+ */
+export function PhotoCard({ onRemove, urls }: { onRemove: (url: string) => void; urls: string[] }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ gap: spacing.sm }}>
+    <View style={{ backgroundColor: colors.surfaceSunken, borderCurve: "continuous", borderRadius: radii.card, justifyContent: "center", minHeight: 128, padding: spacing.md }}>
+      {urls.length === 0 ? (
+        <View style={{ alignItems: "center", gap: 6, justifyContent: "center" }}>
+          <EmptyPhotoArt size={52} />
+          <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 13.5 }}>No image added</Text>
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", gap: spacing.sm, paddingRight: 6, paddingTop: 6 }}>
+          {urls.map((url, index) => (
+            <View key={url} style={{ aspectRatio: 1, flex: 1, maxWidth: "31%" }}>
+              <Image resizeMode="cover" source={{ uri: url }} style={{ borderColor: colors.border, borderRadius: 12, borderWidth: 1, height: "100%", width: "100%" }} />
+              <AnimatedPressable
+                accessibilityLabel={`Remove photo ${index + 1}`}
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => onRemove(url)}
+                style={{ alignItems: "center", backgroundColor: colors.ink, borderColor: colors.surface, borderRadius: 999, borderWidth: 2, height: 24, justifyContent: "center", position: "absolute", right: -6, top: -6, width: 24 }}
+              >
+                <X color="#FFFFFF" size={13} strokeWidth={3} />
+              </AnimatedPressable>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+      {/* The count under the card, centred, clear of the remove marks (user, 2026-11-22). */}
+      <View style={{ alignItems: "center" }}>
+        <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 3 }}>
+          <Text style={{ color: urls.length > 0 ? colors.ink : colors.muted, fontFamily: fonts.sansBold, fontSize: 12 }}>{`${urls.length}/${PHOTO_MAX}`}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** A picture frame with hills and a sun, pale: no photo yet. */
+export function EmptyPhotoArt({ size }: { size: number }) {
+  return (
+    <Svg height={size} viewBox="0 0 48 48" width={size}>
+      <Rect fill="#FFFFFF" height={32} rx={5} stroke="#C9D8F2" strokeWidth={2} width={40} x={4} y={8} />
+      <Circle cx={15} cy={18} fill="#F5C64A" r={4} />
+      <Path d="M6 37l11-11 8 8 6-6 11 11v1a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3Z" fill="#9DB6E3" />
+    </Svg>
+  );
+}
+
+/** Who is responsible, before there is anyone to pick (user, 2026-11-22): an empty state card. */
+function ResponsibleEmpty({ line, title }: { line: string; title: string }) {
   const { colors, fonts } = useTheme();
   return (
     <View
       style={{
-        borderTopColor: colors.border,
-        borderTopWidth: first ? 0 : 1,
-        gap: spacing.md,
-        paddingTop: first ? 0 : spacing.lg,
+        alignItems: "center",
+        backgroundColor: colors.surfaceSunken,
+        borderCurve: "continuous",
+        borderRadius: radii.card,
+        gap: 6,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.lg,
       }}
     >
-      <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 17, lineHeight: 22 }}>{title}</Text>
-      {children}
+      <ActiveTenancyArt size={46} />
+      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, textAlign: "center" }}>{title}</Text>
+      <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 18, textAlign: "center" }}>{line}</Text>
+    </View>
+  );
+}
+
+/** A big, bold dotted line between the form's parts (user, 2026-11-22). */
+function SectionDots() {
+  const { colors } = useTheme();
+  return (
+    <View pointerEvents="none" style={{ height: 4, marginBottom: spacing.xs }}>
+      <Svg height={4} width="100%">
+        <Line stroke={colors.borderStrong} strokeDasharray="0.1 9" strokeLinecap="round" strokeWidth={4} x1={2} x2="100%" y1={2} y2={2} />
+      </Svg>
     </View>
   );
 }
@@ -498,20 +654,24 @@ function ChoiceRow({ icon, label, onPress, selected, trailing }: {
       onPress={onPress}
       style={{
         alignItems: "center",
-        backgroundColor: selected ? colors.primarySoft : colors.surface,
-        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        borderColor: selected ? colors.primary : colors.border,
         borderCurve: "continuous",
         borderRadius: radii.card,
-        borderWidth: 1,
+        borderWidth: selected ? 1.5 : 1,
         flexDirection: "row",
         gap: spacing.sm,
         paddingHorizontal: spacing.md,
-        paddingVertical: spacing.md,
+        paddingVertical: 14,
       }}
     >
       {icon(selected ? colors.primary : colors.inkSoft)}
-      <Text numberOfLines={1} style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>{label}</Text>
-      {trailing ? <Text style={[type.caption, { color: colors.muted }]}>{trailing}</Text> : null}
+      <Text numberOfLines={1} style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>{label}</Text>
+      {trailing ? <Text style={[type.caption, { color: colors.inkSoft, fontFamily: fonts.sansBold }]}>{trailing}</Text> : null}
+      {/* A filled tick on the chosen one, an empty ring on the rest (user, 2026-11-22). */}
+      <View style={{ alignItems: "center", backgroundColor: selected ? colors.primary : "transparent", borderColor: selected ? colors.primary : colors.borderStrong, borderRadius: 999, borderWidth: 2, height: 22, justifyContent: "center", width: 22 }}>
+        {selected ? <Check color="#FFFFFF" size={13} strokeWidth={3.2} /> : null}
+      </View>
     </AnimatedPressable>
   );
 }
@@ -532,7 +692,7 @@ function RoomByFloorField({
   value,
 }: {
   error?: string;
-  onChange: (roomId: string) => void;
+  onChange: (roomId: string | null) => void;
   rooms: OwnerRoom[];
   stays: TenancySummary[];
   value: string | null;
@@ -565,11 +725,11 @@ function RoomByFloorField({
     const at = rooms.find((room) => room.id === value);
     return at ? at.floor ?? "" : null;
   });
-  const shownFloor = openFloor ?? floors[0]?.floor ?? null;
+  const shownFloor = openFloor !== null && openFloor !== CLOSED_ALL ? openFloor : floors[0]?.floor ?? null;
+  const shownRooms = floors.find((entry) => entry.floor === shownFloor)?.rooms ?? [];
 
   return (
     <View style={{ gap: spacing.xs }}>
-      <Text style={[type.label, { color: colors.muted }]}>Room</Text>
       <AnimatedPressable
         accessibilityLabel={chosen ? `Room ${chosen.roomNumber}, ${formatFloor(chosen.floor)}` : "Pick the room"}
         accessibilityRole="button"
@@ -578,62 +738,82 @@ function RoomByFloorField({
         style={{
           alignItems: "center",
           backgroundColor: colors.surface,
-          borderColor: error ? colors.danger : colors.borderStrong,
+          borderColor: error ? colors.danger : colors.border,
           borderCurve: "continuous",
           borderRadius: radii.card,
           borderWidth: 1,
           flexDirection: "row",
           gap: spacing.sm,
-          minHeight: 50,
-          paddingLeft: spacing.md,
-          paddingRight: spacing.sm,
+          minHeight: 62,
+          paddingHorizontal: spacing.md,
+          paddingVertical: 10,
+          ...softShadow(colors.shadow, 2, 8),
         }}
       >
-        <View style={{ flex: 1 }}>
+        {/* The rooms drawing, the room in bold and its floor under it (user, 2026-11-22). */}
+        <RoomsArt size={36} />
+        <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
           {chosen ? (
-            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
-              Room {chosen.roomNumber}
-              <Text style={{ color: colors.muted, fontFamily: fonts.sans }}>  ·  {formatFloor(chosen.floor)}</Text>
-            </Text>
+            <>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>{`Room ${chosen.roomNumber}`}</Text>
+              <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>{formatFloor(chosen.floor)}</Text>
+            </>
           ) : (
-            <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 15 }}>Pick the room</Text>
+            <>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>Pick the room</Text>
+              <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>Floor by floor</Text>
+            </>
           )}
         </View>
-        <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderRadius: 12, height: 24, justifyContent: "center", width: 24 }}>
-          {open ? <ChevronUp color={colors.muted} size={16} /> : <ChevronDown color={colors.muted} size={16} />}
+        <View style={{ alignItems: "center", backgroundColor: colors.neutralSoft, borderRadius: 999, height: 30, justifyContent: "center", width: 30 }}>
+          {open ? <ChevronUp color={colors.ink} size={17} strokeWidth={2.3} /> : <ChevronDown color={colors.ink} size={17} strokeWidth={2.3} />}
         </View>
       </AnimatedPressable>
       {open ? (
-        // A card under the field, its floors folding open one at a time (user, 2026-11-07).
+        // One card (user, 2026-11-22): the floors as pills in a row that scrolls sideways,
+        // the chosen floor's rooms under them. It stays one height however many floors.
         <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden" }}>
-          {floors.map(({ floor, rooms: inFloor }, index) => {
-            const expanded = floor === shownFloor;
-            return (
-            <View key={floor || "none"} style={{ borderTopColor: colors.border, borderTopWidth: index === 0 ? 0 : 1 }}>
-              <AnimatedPressable
-                accessibilityLabel={`${formatFloor(floor)}, ${inFloor.length} ${inFloor.length === 1 ? "room" : "rooms"}`}
-                accessibilityRole="button"
-                accessibilityState={{ expanded }}
-                onPress={() => setOpenFloor(expanded ? CLOSED_ALL : floor)}
-                style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 }}
-              >
-                {/* The floor, and its room count in a grey pill (user, 2026-10-29). */}
-                <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 14 }}>{formatFloor(floor)}</Text>
-                <View style={{ backgroundColor: colors.surfaceSunken, borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 2 }}>
-                  <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 12 }}>
-                    {inFloor.length} {inFloor.length === 1 ? "room" : "rooms"}
-                  </Text>
-                </View>
-                <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderRadius: 12, height: 24, justifyContent: "center", width: 24 }}>
-                  {expanded ? <ChevronUp color={colors.muted} size={16} /> : <ChevronDown color={colors.muted} size={16} />}
-                </View>
-              </AnimatedPressable>
-              {expanded ? (
-              <View
-                onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
-                style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, paddingBottom: spacing.md, paddingHorizontal: spacing.md }}
-              >
-                {inFloor.map((room) => {
+          <ScrollView
+            contentContainerStyle={{ gap: spacing.xs, padding: spacing.sm }}
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+          >
+            {floors.map(({ floor, rooms: inFloor }) => {
+              const current = floor === shownFloor;
+              return (
+                <AnimatedPressable
+                  accessibilityLabel={`${formatFloor(floor)}, ${inFloor.length} ${inFloor.length === 1 ? "room" : "rooms"}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: current }}
+                  key={floor || "none"}
+                  onPress={() => setOpenFloor(floor)}
+                  style={{
+                    alignItems: "center",
+                    backgroundColor: current ? colors.ink : colors.surface,
+                    borderColor: current ? colors.ink : colors.border,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    flexDirection: "row",
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                  }}
+                >
+                  <Text style={{ color: current ? "#FFFFFF" : colors.ink, fontFamily: fonts.sansBold, fontSize: 13 }}>{formatFloor(floor)}</Text>
+                  <View style={{ backgroundColor: current ? "rgba(255,255,255,0.22)" : colors.neutralSoft, borderRadius: 999, minWidth: 20, paddingHorizontal: 6, paddingVertical: 1 }}>
+                    <Text style={{ color: current ? "#FFFFFF" : colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 11, textAlign: "center" }}>{inFloor.length}</Text>
+                  </View>
+                </AnimatedPressable>
+              );
+            })}
+          </ScrollView>
+          <View
+            onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}
+            // The rooms on a soft panel under the pills (user, 2026-11-22).
+            style={{ backgroundColor: colors.surfaceSunken, borderTopColor: colors.border, borderTopWidth: 1, flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, padding: spacing.md }}
+          >
+{shownRooms.map((room) => {
                   const selected = room.id === value;
                   const people = living(room.id);
                   return (
@@ -642,43 +822,44 @@ function RoomByFloorField({
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                       key={room.id}
-                      onPress={() => {
-                        onChange(room.id);
-                        setOpen(false);
-                      }}
+                      // The picker stays open, and tapping the chosen room again clears it (user, 2026-11-22).
+                      onPress={() => onChange(selected ? null : room.id)}
                       style={{
                         alignItems: "center",
-                        backgroundColor: selected ? colors.primarySoft : colors.surface,
+                        backgroundColor: colors.surface,
                         borderColor: selected ? colors.primary : colors.border,
                         borderCurve: "continuous",
-                        borderRadius: radii.card,
-                        borderWidth: 1,
-                        gap: 2,
+                        borderRadius: 12,
+                        ...softShadow(colors.shadow, 1, 4),
+                        borderWidth: selected ? 1.5 : 1,
+                        gap: 3,
                         paddingHorizontal: spacing.xs,
-                        paddingVertical: spacing.sm,
+                        paddingVertical: 12,
                         width: tileWidth ?? "31%",
-                        // Each room lifts like the app's cards (user, 2026-10-29).
-                        ...softShadow(colors.shadow, 2, 8),
                       }}
                     >
-                      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{room.roomNumber}</Text>
+                      {/* The chosen room ticked at its corner (user, 2026-11-22). */}
+                      {selected ? (
+                        <View style={{ alignItems: "center", backgroundColor: colors.primary, borderRadius: 999, height: 18, justifyContent: "center", position: "absolute", right: 6, top: 6, width: 18 }}>
+                          <Check color="#FFFFFF" size={11} strokeWidth={3.4} />
+                        </View>
+                      ) : null}
+                      <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 19 }}>{room.roomNumber}</Text>
                       {/* A person for each living there, as a count (user, 2026-10-29). */}
                       {people > 0 ? (
-                        <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
-                          <UserRound color={colors.jade} fill={colors.jade} size={13} strokeWidth={2.4} />
-                          <Text style={[type.caption, { color: colors.jade, fontFamily: fonts.sansBold }]}>{people}</Text>
+                        <View style={{ alignItems: "center", backgroundColor: colors.jadeSoft, borderRadius: 999, flexDirection: "row", gap: 3, paddingHorizontal: 7, paddingVertical: 2 }}>
+                          <UserRound color={colors.jade} fill={colors.jade} size={11} strokeWidth={2.4} />
+                          <Text style={{ color: colors.jade, fontFamily: fonts.sansBold, fontSize: 11.5 }}>{people}</Text>
                         </View>
                       ) : (
-                        <Text style={[type.caption, { color: colors.muted }]}>Empty</Text>
+                        <View style={{ backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 }}>
+                          <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 11.5 }}>Empty</Text>
+                        </View>
                       )}
                     </AnimatedPressable>
                   );
                 })}
-              </View>
-              ) : null}
-            </View>
-            );
-          })}
+          </View>
         </View>
       ) : null}
       {error ? <Text style={[type.caption, { color: colors.danger }]}>{error}</Text> : null}

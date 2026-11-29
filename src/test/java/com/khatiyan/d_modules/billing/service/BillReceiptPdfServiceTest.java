@@ -73,6 +73,31 @@ class BillReceiptPdfServiceTest {
         assertThat(receipt).contains("<td>Deposit</td><td class=\"amt\">₹10,000.00</td>");
     }
 
+    /** The letterhead carries the app's own icon (user, 2026-11-26), not a CSS-drawn house. */
+    @Test
+    void theLetterheadShowsTheAppIcon() {
+        String receipt = service.buildXhtml(firstBillWithDeposit(), LETTERHEAD);
+
+        assertThat(receipt).contains("<img class=\"brand-logo\" alt=\"Khatiyan\" src=\"data:image/png;base64,iVBOR");
+        assertThat(receipt).doesNotContain("class=\"roof\"");
+    }
+
+    /**
+     * Filled black icons on the letterhead (user, 2026-11-27): a building
+     * before the property's name, then a pin, a phone and an envelope before
+     * the owner's address, phone and email, on the tenant's copy as well.
+     */
+    @Test
+    void theLetterheadCarriesFilledIconsBeforeTheNameAndEachContactLine() {
+        String receipt = service.buildXhtml(firstBillWithDeposit(),
+                new ReceiptLetterhead("Sky Luxury PG", "Gachibowli, Hyderabad", "+919876543210", "owner@example.com"));
+
+        assertThat(receipt).containsPattern("<div class=\"property-name\"><img class=\"name-icon\" alt=\"\" src=\"data:image/png;base64,iVBOR");
+        assertThat(receipt.split("<img class=\"line-icon\"", -1)).hasSize(4);
+        assertThat(receipt).contains("+91 98765 43210");
+        assertThat(receipt).contains("owner@example.com");
+    }
+
     /** The whole point: the rows above the total have to add up to it. */
     @Test
     void theSubtotalAgreesWithTheTotal() {
@@ -181,5 +206,28 @@ class BillReceiptPdfServiceTest {
                     .contains("<td>Damage: Cupboard - D3" + suffix + "<div class=\"charge-reference\">(DMG-2026-000279)</div></td><td class=\"amt\">₹1,500.00</td>")
                     .contains("Damage bill");
         }
+    }
+
+    /** The PDF names an electricity bill and its charge the way the screen does (user, 2026-11-24). */
+    @Test
+    void anElectricityReceiptReadsAsThePeriodAndTheStaysNights() {
+        String room = service.buildXhtml(
+                oneOffBill("Electricity · Room 101 · 1 Nov to 23 Nov · 2 of 24 nights · 85 units"), LETTERHEAD);
+        assertThat(room).contains("<td class=\"label\">Bill name</td><td class=\"value\">Electricity bill (1 Nov – 23 Nov)</td>")
+                .contains("<td>Electricity charge (1 Nov – 23 Nov). 2 nights</td><td class=\"amt\">₹1,500.00</td>")
+                .doesNotContain("85 units");
+        assertThat(service.buildXhtml(oneOffBill("Electricity · Room 101 · 1 Nov to 23 Nov · 1 of 24 nights · 85 units"), LETTERHEAD))
+                .contains("<td>Electricity charge (1 Nov – 23 Nov). 1 night</td>");
+        assertThat(service.buildXhtml(oneOffBill("Electricity · fixed charge · 5 Oct to 5 Nov"), LETTERHEAD))
+                .contains("<td>Electricity charge (5 Oct – 5 Nov)</td>");
+    }
+
+    /** A property named in Bengali prints as an image in the letterhead, and the PDF still renders (2026-11-25). */
+    @Test
+    void aBengaliPropertyNamePrintsAsAnImage() {
+        ReceiptLetterhead bengali = new ReceiptLetterhead("স্কাই লাক্সারি পিজি", "গাছিবৌলি, হায়দরাবাদ", null, null);
+        assertThat(service.buildXhtml(oneOffBill("Cleaning fee"), bengali)).contains("<img class=\"indic\"")
+                .contains("alt=\"স্কাই\"");
+        assertThat(service.render(oneOffBill("Cleaning fee"), bengali)).isNotEmpty();
     }
 }

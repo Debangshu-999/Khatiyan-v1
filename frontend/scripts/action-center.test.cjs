@@ -22,6 +22,7 @@ function load(file, dependencies) {
 const icons = new Proxy({}, { get: (_, name) => name });
 const actions = load("src/features/owner/action-center.ts", {
   "@/components/artwork-icon": icons, "@/components/tenancy-line-icons": icons,
+  "@/components/checklist-art": icons, "@/components/control-art": icons,
   "@/features/property/property-control-icons": icons, "@/components/booking-vector-icons": icons,
   "lucide-react-native": icons, "@/features/owner/owner-ui": { formatMoneyPaise: (n) => `Rs ${n / 100}` },
   "@/features/owner/bill-views": { formatDate: (date) => date },
@@ -131,4 +132,32 @@ test("every card's dot counts the Action Center items handled in its module", ()
   for (const [source, module] of [["booking", "property"], ["deposit", "billing"], ["enquiry", "property"], ["tenancy", "tenancy"], ["visit", "property"]]) {
     assert.match(sort, new RegExp(`  ${source}: "${module}",`), source);
   }
+});
+
+// 2026-11-27: escalated concerns someone has taken up and not resolved get their
+// own Action Center item, apart from the untaken Escalated concerns.
+test("taken-up escalated concerns are their own item and count toward attention", () => {
+  const data = dashboard({ attention: { ...attention, stalledConcerns: 2 } });
+  const item = actions.buildActionItems(data).find((entry) => entry.key === "escalated-in-progress");
+  assert.ok(item, "an item for them");
+  assert.equal(item.count, 2);
+  assert.equal(item.label, "Escalated concerns in progress");
+  assert.equal(item.route, "/owner-concerns");
+  assert.equal(item.source, "concern");
+  assert.equal(item.tone, "danger");
+  assert.equal(actions.attentionCount(data), 2);
+  assert.equal(actions.attentionCount(dashboard()), 0, "absent on an older cached response counts nothing");
+});
+
+test("Overdue payments opens Billing on the month the oldest overdue bill is filed under (user, 2026-11-27)", () => {
+  const overdue = (extra) => actions.buildActionItems(dashboard({ attention: { ...attention, paymentsOverdue: 1, ...extra } }))
+    .find((entry) => entry.key === "overdue");
+  assert.equal(overdue({ oldestOverdueMonth: "2026-10" }).route, "/owner-billing?month=2026-10");
+  assert.equal(overdue({}).route, "/owner-billing", "an older cached response opens this month");
+});
+
+test("Billing opens on a month passed in the link", () => {
+  const billing = read("app/owner-billing.tsx");
+  assert.ok(billing.includes("useState(openingMonth)"), "the opening month");
+  assert.match(billing, /useLocalSearchParams<\{ month\?: string \}>\(\)/);
 });

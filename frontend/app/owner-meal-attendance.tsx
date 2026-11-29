@@ -12,6 +12,8 @@ import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { Section } from "@/components/section";
 import { GhostBlock, GhostIcon, GhostPill, GhostText, SkeletonBoundary } from "@/components/skeleton-boundary";
 import { MEAL_LABEL, MEAL_ORDER } from "@/features/food/food-ui";
+import { MealHistoryArt } from "@/features/owner/home-tool-art";
+import { MealEmpty } from "@/features/food/meal-empty";
 import { AttendanceDataSheet, MealRow, type OpenMeal } from "@/features/food/meal-attendance-rows";
 import { indiaDate } from "@/features/visits/visit-clock";
 import { useAppSelector } from "@/store/hooks";
@@ -175,9 +177,21 @@ function HistoryLink() {
         ...cardShadow(colors.shadow),
       }}
     >
-      <GhostIcon color={colors.ink} icon={History} size={18} strokeWidth={2.2} />
-      <GhostText ghostWidth="60%" style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 14 }}>Meal attendance history</GhostText>
-      <GhostIcon color={colors.kicker} icon={ChevronRight} size={18} strokeWidth={2.2} />
+      {/* A colour drawing in an outlined square, the title and a line, a round chevron (user, 2026-11-22). */}
+      <GhostPill height={44} width={44}>
+        <View style={{ alignItems: "center", borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, height: 44, justifyContent: "center", width: 44 }}>
+          <MealHistoryArt size={32} />
+        </View>
+      </GhostPill>
+      <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+        <GhostText ghostWidth="60%" style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>Meal attendance history</GhostText>
+        <GhostText ghostWidth="45%" style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>Every day, meal by meal</GhostText>
+      </View>
+      <GhostPill height={30} width={30}>
+        <View style={{ alignItems: "center", backgroundColor: colors.neutralSoft, borderRadius: 999, height: 30, justifyContent: "center", width: 30 }}>
+          <ChevronRight color={colors.ink} size={17} strokeWidth={2.3} />
+        </View>
+      </GhostPill>
     </AnimatedPressable>
   );
 }
@@ -193,7 +207,7 @@ function AnalyticsSection({ analytics }: { analytics: MealAttendanceAnalytics })
       trailing={<GhostPill height={28} width={88}><ChartDropdown accessibilityLabel="Attendance shows" onChange={setMode} options={GRAPH_MODES} value={mode} /></GhostPill>}
     >
       {analytics.plans.length === 0 ? (
-        <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 13 }}>No meals recorded yet.</Text>
+        <MealEmpty line="Shows here once meal passes are scanned." title="No meals recorded yet" />
       ) : (
         analytics.plans.map((plan) => <PlanCard columns={columns} key={plan.profileId} mode={mode} plan={plan} />)
       )}
@@ -267,8 +281,9 @@ function PlanCard({ columns, mode, plan }: { columns: { key: string; label: stri
           </View>
         </>
       ) : (
-        <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 13 }}>No meals recorded at this time.</Text>
+        <MealEmpty line="Shows here once this plan's meal passes are scanned." title="No attendance yet" />
       )}
     </View>
   );
 }
+

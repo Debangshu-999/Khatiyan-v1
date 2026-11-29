@@ -35,6 +35,8 @@ public record ActionCenterResponse(
     com.khatiyan.d_modules.lead.api.dto.VisitAttentionSummary visits,
     com.khatiyan.d_modules.enquiry.api.dto.EnquiryAttentionSummary enquiries,
     List<RecentActivityItem> recentActivity,
+    /** Move-in checklists a tenant disputed, waiting on management (2026-11-21). */
+    List<MoveInDisputeItem> moveInDisputes,
     Instant generatedAt
 ) {
 }

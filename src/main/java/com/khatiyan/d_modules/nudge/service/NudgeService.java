@@ -93,8 +93,11 @@ public class NudgeService {
         // Guest stays cannot be nudged. A nudge is a push notification to the
         // tenant's app, and a daily guest holds no account to receive one — a
         // row for them would be a button that can never do anything.
+        // Nor anyone whose agreement is unsigned: they are not a tenant until they
+        // accept it (user, 2026-11-21).
         List<TenancyResponse> tenancies = tenancyModule.findActiveByPropertyId(propertyId).stream()
                 .filter(tenancy -> tenancy.userId() != null)
+                .filter(tenancy -> tenancy.status() != com.khatiyan.d_modules.tenancy.model.TenancyStatus.PENDING_ACCEPTANCE)
                 .toList();
         if (tenancies.isEmpty()) {
             return List.of();

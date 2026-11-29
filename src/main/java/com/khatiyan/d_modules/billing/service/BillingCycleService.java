@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -28,6 +31,7 @@ import com.khatiyan.a_auth.AuthModule;
 import com.khatiyan.a_auth.api.dto.UserSummaryResponse;
 import com.khatiyan.c_shared.api.PageResponse;
 import com.khatiyan.c_shared.billing.BillingCollectionTiming;
+import com.khatiyan.d_modules.billing.api.dto.BillReceiptContactResponse;
 import com.khatiyan.d_modules.billing.api.dto.CancelOneOffBillRequest;
 import com.khatiyan.d_modules.billing.api.dto.CreateOneOffBillRequest;
 import com.khatiyan.c_shared.exception.NotFoundException;
@@ -82,6 +86,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class BillingCycleService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final BillingCycleRepository billingCycleRepository;
     private final BillingCycleLineItemRepository lineItemRepository;
@@ -147,7 +160,7 @@ public class BillingCycleService {
      */
     @Transactional
     public BillingCycleResponse createFirstCycle(UUID actorUserId, UUID tenancyId) {
-        Instant generationCutoff = Instant.now();
+        Instant generationCutoff = Instant.now(clock);
         TenancyResponse tenancy = getTenancy(tenancyId);
         billingAccessPolicy.ensureCanManageBilling(actorUserId, tenancy.propertyId());
 
@@ -178,7 +191,7 @@ public class BillingCycleService {
         // there is nothing to open, and asking it to activate threw "Only an
         // upcoming billing cycle can be activated" on every daily onboarding.
         if (savedCycle.isUpcoming()
-                && !savedCycle.getPeriodStartDate().isAfter(LocalDate.now(DASHBOARD_ZONE))) {
+                && !savedCycle.getPeriodStartDate().isAfter(LocalDate.now(clock.withZone(DASHBOARD_ZONE)))) {
             savedCycle.activate(lateFeePerDayPaise(savedCycle.getPropertyId()));
         }
 
@@ -257,7 +270,7 @@ public class BillingCycleService {
      */
     @Transactional(readOnly = true)
     public BillingDashboardSummary getPropertyBillingSummaryForDashboard(UUID propertyId) {
-        LocalDate today = LocalDate.now(DASHBOARD_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(DASHBOARD_ZONE));
         LocalDate monthStart = today.withDayOfMonth(1);
         LocalDate nextMonthStart = monthStart.plusMonths(1);
 
@@ -318,7 +331,15 @@ public class BillingCycleService {
                 unpaidCycleCount,
                 totalCollectedPaise,
                 manuallyCollectedPaise,
-                totalDiscountPaise);
+                totalDiscountPaise,
+                oldestOverdueMonth(propertyId));
+    }
+
+    /** The yyyy-MM Billing files the oldest overdue bill under, or null. */
+    private String oldestOverdueMonth(UUID propertyId) {
+        LocalDate start = billingCycleRepository.findEarliestPeriodStartForPropertyByStatus(
+                propertyId, BillingCycleStatus.OVERDUE);
+        return start == null ? null : YearMonth.from(start).toString();
     }
 
     /**
@@ -335,7 +356,7 @@ public class BillingCycleService {
     @Transactional(readOnly = true)
     public BillingMonthSummary getPropertyMonthSummaryForDashboard(UUID propertyId, String month) {
         LocalDate parsed = parseMonthStart(month);
-        LocalDate monthStart = parsed != null ? parsed : LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1);
+        LocalDate monthStart = parsed != null ? parsed : LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1);
         LocalDate nextMonth = monthStart.plusMonths(1);
         Instant fromInstant = monthStart.atStartOfDay(DASHBOARD_ZONE).toInstant();
         Instant toInstant = nextMonth.atStartOfDay(DASHBOARD_ZONE).toInstant();
@@ -381,7 +402,7 @@ public class BillingCycleService {
         // this month: the cycle count becomes the number of such tenancies and the
         // billed ("total") figure adds the rent still to be generated. Past months
         // stay purely actual.
-        if (monthStart.equals(LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1))) {
+        if (monthStart.equals(LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1))) {
             // Whose RENT is already on the books. A one-off bill is not rent, so
             // it must not stand in for the rent cycle here — treating it as one
             // stopped that tenancy's rent from being projected and understated
@@ -449,7 +470,7 @@ public class BillingCycleService {
         LocalDate lastMonthStart = monthStart.minusMonths(1);
         Set<UUID> rentBilled = billingCycleRepository.findRentBilledTenancyIds(propertyId, monthStart, monthStart.plusMonths(1));
         // This month's rent still to be raised, by the summary's own rule (2026-10-18).
-        long stillToRaise = monthStart.equals(LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1))
+        long stillToRaise = monthStart.equals(LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1))
                 ? rentToRaise(propertyId, monthStart, rentBilled, monthlyStays(propertyId)).stream()
                         .mapToLong(t -> t.rentAmountPaise() == null ? 0L : t.rentAmountPaise())
                         .sum()
@@ -486,7 +507,7 @@ public class BillingCycleService {
     @Transactional(readOnly = true)
     public List<BillingCycleResponse> listPropertyCyclesPaidToday(UUID actorUserId, UUID propertyId) {
         billingAccessPolicy.ensureCanViewBilling(actorUserId, propertyId);
-        LocalDate today = LocalDate.now(DASHBOARD_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(DASHBOARD_ZONE));
         List<BillingCycle> cycles = billingCycleRepository.findForPropertyByStatusAndPaidAtBetween(
                 propertyId,
                 BillingCycleStatus.PAID,
@@ -503,7 +524,7 @@ public class BillingCycleService {
         billingAccessPolicy.ensureCanViewBilling(actorUserId, propertyId);
 
         LocalDate parsed = parseMonthStart(month);
-        LocalDate monthStart = parsed != null ? parsed : LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1);
+        LocalDate monthStart = parsed != null ? parsed : LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1);
         String normalizedQuery = normalize(query);
 
         List<BillingCycle> cycles = cyclesForReportMonth(propertyId, monthStart);
@@ -533,7 +554,7 @@ public class BillingCycleService {
             int size) {
         billingAccessPolicy.ensureCanViewBilling(actorUserId, propertyId);
 
-        LocalDate currentMonthStart = LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1);
+        LocalDate currentMonthStart = LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1);
         LocalDate parsedMonth = parseMonthStart(month);
         LocalDate selectedMonthStart = parsedMonth != null ? parsedMonth : currentMonthStart;
 
@@ -737,10 +758,10 @@ public class BillingCycleService {
 
         LocalDate parsedReportMonth = parseMonthStart(month);
         LocalDate reportMonth = parsedReportMonth == null
-                ? LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1)
+                ? LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1)
                 : parsedReportMonth;
 
-        LocalDate currentMonth = LocalDate.now(DASHBOARD_ZONE).withDayOfMonth(1);
+        LocalDate currentMonth = LocalDate.now(clock.withZone(DASHBOARD_ZONE)).withDayOfMonth(1);
         if (!reportMonth.isBefore(currentMonth)) {
             throw new ValidationException("Billing report for this month is not available until the month is finalized");
         }
@@ -1071,7 +1092,7 @@ public class BillingCycleService {
             throw new ValidationException("Billing cycle is already paid");
         }
 
-        Instant now = paidAt != null ? paidAt : Instant.now();
+        Instant now = paidAt != null ? paidAt : Instant.now(clock);
         BillingManualPayment manualPayment = BillingManualPayment.record(
                 cycle.getId(),
                 cycle.getTenancyId(),
@@ -1140,13 +1161,9 @@ public class BillingCycleService {
      */
     @Transactional(readOnly = true)
     public byte[] renderReceiptPdf(UUID actorUserId, UUID billingCycleId) {
-        BillingCycle cycle = billingCycleRepository
-                .findByIdForTenant(billingCycleId, actorUserId)
-                .orElseGet(() -> getViewableCycle(actorUserId, billingCycleId));
+        BillingCycle cycle = receiptCycle(actorUserId, billingCycleId);
         PropertyResponse property = propertyModule.getActiveProperty(cycle.getPropertyId());
-        UserSummaryResponse owner = property == null
-                ? null
-                : authModule.findById(property.ownerId()).orElse(null);
+        UserSummaryResponse owner = propertyOwner(property);
 
         return receiptPdfService.render(
                 toResponse(cycle),
@@ -1157,6 +1174,30 @@ public class BillingCycleService {
                         verifiedEmail(owner)));
     }
 
+    /**
+     * The receipt letterhead's contact, for the in-app receipt (2026-11-27): the
+     * owner's phone and verified email, resolved and gated exactly as the PDF's,
+     * so the tenant's copy on screen carries what their download prints.
+     */
+    @Transactional(readOnly = true)
+    public BillReceiptContactResponse receiptContact(UUID actorUserId, UUID billingCycleId) {
+        BillingCycle cycle = receiptCycle(actorUserId, billingCycleId);
+        UserSummaryResponse owner = propertyOwner(propertyModule.getActiveProperty(cycle.getPropertyId()));
+        return new BillReceiptContactResponse(owner == null ? null : owner.phone(), verifiedEmail(owner));
+    }
+
+    /** A bill the caller may read a receipt of: their own as tenant, or one whose billing they can view. */
+    private BillingCycle receiptCycle(UUID actorUserId, UUID billingCycleId) {
+        return billingCycleRepository
+                .findByIdForTenant(billingCycleId, actorUserId)
+                .orElseGet(() -> getViewableCycle(actorUserId, billingCycleId));
+    }
+
+    /** The property's owner, whose contact heads its receipts. */
+    private UserSummaryResponse propertyOwner(PropertyResponse property) {
+        return property == null ? null : authModule.findById(property.ownerId()).orElse(null);
+    }
+
     /** The property's postal address on one line, as it prints on a letterhead. */
     private static String propertyAddress(PropertyResponse property) {
         if (property == null) {
@@ -1165,6 +1206,16 @@ public class BillingCycleService {
         return Stream.of(property.address(), property.area(), property.city(), property.state(), property.pincode())
                 .filter(part -> part != null && !part.isBlank())
                 .collect(Collectors.joining(", "));
+    }
+
+    /**
+     * One bill, for anyone who can view the property's billing. A payment claim
+     * opens its bill's receipt from it (user, 2026-11-23): the claim may be for a
+     * bill from another month, so the month-scoped list cannot find it.
+     */
+    @Transactional(readOnly = true)
+    public BillingCycleResponse getViewableCycleResponse(UUID actorUserId, UUID billingCycleId) {
+        return toResponse(getViewableCycle(actorUserId, billingCycleId));
     }
 
     /**
@@ -1288,7 +1339,7 @@ public class BillingCycleService {
                 totalPendingPaise,
                 totalDiscountPaise,
                 manualCollectedPaise,
-                Instant.now());
+                Instant.now(clock));
     }
 
     private String buildMonthlyReportCsv(
@@ -1361,7 +1412,7 @@ public class BillingCycleService {
             UUID performedByUserId,
             BillingCycle cycle,
             long paidAmountPaise) {
-        return recordPaymentSuccessForCycle(performedByUserId, cycle, paidAmountPaise, Instant.now());
+        return recordPaymentSuccessForCycle(performedByUserId, cycle, paidAmountPaise, Instant.now(clock));
     }
 
     private BillingCycleResponse recordPaymentSuccessForCycle(
@@ -1494,7 +1545,7 @@ public class BillingCycleService {
     }
 
     private boolean generateDueMonthlyCycle(LocalDate today, TenancyResponse tenancy) {
-        Instant generationCutoff = Instant.now();
+        Instant generationCutoff = Instant.now(clock);
         Optional<BillingCycle> latestCycle = findLatestCycle(tenancy.id());
         if (latestCycle.isEmpty()) {
             log.warn(
@@ -1724,7 +1775,8 @@ public class BillingCycleService {
      * so the exception cannot be reached by hand.
      */
     private boolean applyLateFeeIfNeeded(BillingCycle cycle, LocalDate today) {
-        if (cycle.isPaid() || cycle.isCancelled()) {
+        // An electricity bill is never charged a late fee (user, 2026-11-22).
+        if (cycle.isPaid() || cycle.isCancelled() || cycle.isUtility()) {
             return false;
         }
         if (today.isAfter(cycle.getPeriodEndDate())) {
@@ -1944,7 +1996,7 @@ public class BillingCycleService {
                 tenancy.propertyId(),
                 tenancy.roomId(),
                 tenancy.billingType(),
-                LocalDate.now(DASHBOARD_ZONE)));
+                LocalDate.now(clock.withZone(DASHBOARD_ZONE))));
 
         for (int index = 0; index < lines.size(); index++) {
             CreateOneOffBillRequest line = lines.get(index);
@@ -1975,6 +2027,42 @@ public class BillingCycleService {
     }
 
     /**
+     * Issues an electricity bill (user, 2026-11-22). System-side: the access
+     * check happened when the owner saved the units or set the fixed charge, and
+     * this runs from the scheduler with no actor. Its own one-off bill, due in
+     * 5 days, overdue after, never a late fee; the tenant is told as for any bill.
+     */
+    @Transactional
+    public BillingCycleResponse createUtilityBill(
+            UUID tenancyId,
+            String label,
+            long amountPaise,
+            UUID createdByUserId,
+            LocalDate issuedOn) {
+        if (amountPaise <= 0) {
+            throw new ValidationException("Amount must be greater than zero");
+        }
+        TenancyResponse tenancy = getTenancy(tenancyId);
+        BillingCycle bill = billingCycleRepository.save(BillingCycle.createUtility(
+                tenancy.id(),
+                referenceCodeGenerator.nextCode("BIL"),
+                tenancy.userId(),
+                tenantNameFor(tenancy),
+                tenancy.propertyId(),
+                tenancy.roomId(),
+                tenancy.billingType(),
+                issuedOn));
+        lineItemRepository.save(BillingCycleLineItem.oneOffBillLine(bill, label, amountPaise, createdByUserId, 1));
+        calculateCycle(bill);
+        lineItemRepository.flush();
+        BillingCycle saved = billingCycleRepository.saveAndFlush(bill);
+        log.info("Electricity bill issued billingCycleId={} tenancyId={} totalPaise={}",
+                saved.getId(), tenancyId, amountPaise);
+        publishBillingCycleGenerated(saved);
+        return toResponse(saved);
+    }
+
+    /**
      * Cancels a one-off bill raised by mistake, with the reason kept on the bill.
      *
      * <p>The rules live on {@link BillingCycle#cancelOneOff}: one-off only, and
@@ -2000,7 +2088,7 @@ public class BillingCycleService {
             throw new ValidationException("Part of this bill came off the deposit. Move it back to the bill first.");
         }
 
-        bill.cancelOneOff(reason, actorUserId, Instant.now());
+        bill.cancelOneOff(reason, actorUserId, Instant.now(clock));
         BillingCycle saved = billingCycleRepository.saveAndFlush(bill);
 
         log.info(
@@ -2108,7 +2196,7 @@ public class BillingCycleService {
         }
 
         // Current bill already paid — raise a new ONE_OFF penalty bill, due today.
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
 
         BillingCycle penaltyBill = BillingCycle.createOneOff(
                 tenancy.id(),

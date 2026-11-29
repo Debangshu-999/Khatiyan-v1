@@ -24,19 +24,29 @@ import { useEffect, useRef } from "react";
  */
 const surfaces: { leave: () => void }[] = [];
 
-/** Registers a sheet or form dialog as something a stale refusal closes. For as long as it is mounted. */
-export function useLeavableSurface(leave: () => void) {
+/**
+ * Registers a sheet or form dialog as something a stale refusal, or the
+ * whole-app failure screen, closes.
+ *
+ * @param active For as long as it is mounted, by default. Pass a component's
+ * own `visible` when it is kept mounted and toggles that instead of
+ * unmounting (2026-11-29: `CenterModal`, `BottomSheetModal`) — registered
+ * only while actually showing, so closing everything never fires an already-
+ * invisible instance's close handler.
+ */
+export function useLeavableSurface(leave: () => void, active = true) {
   // Read through a ref, so the latest close is the one called.
   const latest = useRef(leave);
   latest.current = leave;
   useEffect(() => {
+    if (!active) return undefined;
     const surface = { leave: () => latest.current() };
     surfaces.push(surface);
     return () => {
       const at = surfaces.indexOf(surface);
       if (at >= 0) surfaces.splice(at, 1);
     };
-  }, []);
+  }, [active]);
 }
 
 /**
@@ -49,6 +59,20 @@ export function leaveTopSurface() {
   if (!top) return false;
   top.leave();
   return true;
+}
+
+/**
+ * Closes every open sheet, dialog, dropdown and overlay (user, 2026-11-29): the
+ * whole-app failure screen takes over when the server cannot be reached, and a
+ * modal left open behind it would reappear, stale, the moment it lifts.
+ *
+ * <p>Closes top to bottom, since a sheet opened over another often depends on
+ * the one under it still being there to return to.
+ */
+export function leaveAllSurfaces() {
+  for (let at = surfaces.length - 1; at >= 0; at -= 1) {
+    surfaces[at]?.leave();
+  }
 }
 
 /**

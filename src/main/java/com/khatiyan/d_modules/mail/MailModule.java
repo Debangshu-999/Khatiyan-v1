@@ -65,4 +65,19 @@ public class MailModule {
         }
         return outbox.add(userId, kind, dedupeKey, renderer.render(content), sendAfter);
     }
+
+    /**
+     * Queues a mail to go now to a fixed address, not a user: the support inbox
+     * (2026-11-28, Report a problem). Nothing is queued for a blank address or a
+     * key queued before.
+     *
+     * @return true when it was queued
+     */
+    @Transactional
+    public boolean queueTo(String toAddress, String kind, String dedupeKey, MailContent content) {
+        if (toAddress == null || toAddress.isBlank()) {
+            return false;
+        }
+        return outbox.add(null, toAddress.trim(), kind, dedupeKey, renderer.render(content), clock.instant());
+    }
 }

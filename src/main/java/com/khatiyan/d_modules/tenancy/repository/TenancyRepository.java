@@ -24,6 +24,30 @@ public interface TenancyRepository extends JpaRepository<Tenancy, UUID> {
 
     Optional<Tenancy> findByReferenceCode(String referenceCode);
 
+    /** One room's beds held by unsigned agreements. */
+    interface HeldBeds {
+        UUID getRoomId();
+
+        long getBeds();
+    }
+
+    /**
+     * Beds unsigned agreements hold right now, per room (user, 2026-11-21: shown
+     * as reserved). A pending stay takes a free bed the moment it is created, so
+     * it sits in the room's occupied count until it is accepted or cancelled. One
+     * booked ahead onto a bed that frees later holds nothing yet.
+     */
+    @Query("""
+        SELECT tenancy.roomId AS roomId, COUNT(tenancy) AS beds
+        FROM Tenancy tenancy
+        WHERE tenancy.propertyId = :propertyId
+          AND tenancy.status = com.khatiyan.d_modules.tenancy.model.TenancyStatus.PENDING_ACCEPTANCE
+          AND tenancy.futureVacancySourceId IS NULL
+          AND tenancy.futureVacancyTenancyId IS NULL
+        GROUP BY tenancy.roomId
+        """)
+    List<HeldBeds> countHeldBedsByRoom(UUID propertyId);
+
     /** Scalar only: do not attach a potentially stale entity before the inventory gate. */
     @Query("SELECT t.propertyId FROM Tenancy t WHERE t.id = :tenancyId")
     Optional<UUID> findPropertyIdById(UUID tenancyId);
@@ -169,6 +193,22 @@ public interface TenancyRepository extends JpaRepository<Tenancy, UUID> {
         WHERE t.userId = :userId AND t.propertyId = :propertyId AND t.active = true
     """)
     boolean existsActiveTenancy(@Param("userId") UUID userId, @Param("propertyId") UUID propertyId);
+
+    /**
+     * A signed tenancy still open other than this one (user, 2026-11-28): any
+     * status but awaiting acceptance and the ended ones. The lock on name, date
+     * of birth and gender holds while one is.
+     */
+    @Query("""
+        SELECT COUNT(t) > 0 FROM Tenancy t
+        WHERE t.userId = :userId AND t.id <> :exceptTenancyId
+          AND t.status NOT IN (
+              com.khatiyan.d_modules.tenancy.model.TenancyStatus.PENDING_ACCEPTANCE,
+              com.khatiyan.d_modules.tenancy.model.TenancyStatus.EXITED,
+              com.khatiyan.d_modules.tenancy.model.TenancyStatus.EVICTED,
+              com.khatiyan.d_modules.tenancy.model.TenancyStatus.CANCELLED)
+    """)
+    boolean existsSignedOpenTenancy(@Param("userId") UUID userId, @Param("exceptTenancyId") UUID exceptTenancyId);
 
     @Query("""
         SELECT COUNT(t) > 0 FROM Tenancy t

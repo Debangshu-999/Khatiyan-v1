@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Modal, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { ChevronDown, Info } from "lucide-react-native";
+import Svg, { Rect } from "react-native-svg";
 
 import { LoadFailedCard } from "@/components/load-failed";
 import { useModalOrigin } from "@/components/anchored-dropdown";
@@ -8,6 +9,7 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { InfoModal } from "@/components/info-modal";
 import { GhostText, useIsSkeleton } from "@/components/skeleton-boundary";
 import { Skeleton } from "@/components/skeletons/primitives";
+import { cardShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -32,7 +34,6 @@ export type InfoPoint = string | InfoFormula;
  * the body becomes one block, so no sample figure can leak into a loading screen.
  */
 export function ChartCard({
-  caption,
   children,
   emptyText = "No data for this period",
   footnote,
@@ -44,11 +45,6 @@ export function ChartCard({
   tooFewText,
   trailing,
 }: {
-  /**
-   * One muted line under the title, e.g. the period a card follows. For screens
-   * grouped by topic, where the section title no longer names the period.
-   */
-  caption?: string;
   children: ReactNode;
   emptyText?: string;
   footnote?: string | null;
@@ -65,9 +61,10 @@ export function ChartCard({
   const [infoOpen, setInfoOpen] = useState(false);
 
   return (
-    <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.card, borderWidth: 1, gap: spacing.sm, padding: spacing.md }}>
+    // The app's card depth (user, 2026-11-22): shadow, a hairline, room inside.
+    <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, gap: 10, padding: spacing.md, ...cardShadow(colors.shadow) }}>
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs, minHeight: 24 }}>
-        <GhostText ghostWidth="45%" style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+        <GhostText ghostWidth="45%" style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
           {title}
         </GhostText>
         {info && !skeleton ? (
@@ -77,9 +74,6 @@ export function ChartCard({
         ) : null}
         {trailing && !skeleton && status === "OK" ? <View style={{ marginLeft: "auto" }}>{trailing}</View> : null}
       </View>
-      {caption && !skeleton ? (
-        <Text style={{ fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, color: colors.muted, marginTop: -spacing.xs }}>{caption}</Text>
-      ) : null}
 
       {skeleton ? (
         <Skeleton height={96} radius={radii.sm} />
@@ -88,7 +82,7 @@ export function ChartCard({
       ) : status === "TOO_FEW" ? (
         <Text style={[type.description, { color: colors.muted }]}>{tooFewText ?? `${sampleSize} so far, too few to compare`}</Text>
       ) : status === "NO_DATA" ? (
-        <Text style={[type.caption, { color: colors.muted }]}>{emptyText}</Text>
+        <CardEmptyState text={emptyText} />
       ) : (
         <LoadFailedCard onReload={() => onRetry?.()} />
       )}
@@ -107,6 +101,42 @@ export function ChartCard({
 }
 
 /**
+ * An empty card (user, 2026-11-22): a small empty state inside the card, not a
+ * bare line. A soft box with a pale chart drawing and the card's empty words.
+ */
+export function CardEmptyState({ text }: { text: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View
+      style={{
+        alignItems: "center",
+        backgroundColor: colors.surfaceSunken,
+        borderCurve: "continuous",
+        borderRadius: 12,
+        gap: 6,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.md,
+      }}
+    >
+      <EmptyChartArt size={44} />
+      <Text style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 18, textAlign: "center" }}>{text}</Text>
+    </View>
+  );
+}
+
+/** Three pale bars on a baseline, and a soft dash where the figures would be. */
+function EmptyChartArt({ size }: { size: number }) {
+  return (
+    <Svg height={size} viewBox="0 0 48 48" width={size}>
+      <Rect fill="#DCE6F5" height={14} rx={3} width={8} x={8} y={24} />
+      <Rect fill="#C9D8F2" height={22} rx={3} width={8} x={20} y={16} />
+      <Rect fill="#9DB6E3" height={30} rx={3} width={8} x={32} y={8} />
+      <Rect fill="#9AA6B8" height={2.6} rx={1.3} width={40} x={4} y={39} />
+    </Svg>
+  );
+}
+
+/**
  * A card's ⓘ explanation, without bullets. A point written "Term: meaning" gets
  * the term as its own bold sub-title with the meaning beneath it; a point with
  * no term is a plain lead sentence. Formulas sit in grey boxes under one "How it
@@ -115,7 +145,12 @@ export function ChartCard({
  * <p>Three steps of ink so the modal reads top-down: the modal's title in full
  * ink, sub-titles and formulas a shade softer, the explanations softer again.
  */
-function InfoPoints({ points }: { points: InfoPoint[] }) {
+/**
+ * The analytics info style: "Term: meaning" as a bold sub-heading over its text,
+ * formulas under "How it is calculated". Shared with other explainers since
+ * P3.12.b (2026-11-27): manager permissions, upcoming notices, upload rules.
+ */
+export function InfoPoints({ points }: { points: InfoPoint[] }) {
   const { colors, fonts } = useTheme();
   const firstFormula = points.findIndex((point) => typeof point !== "string");
   const subtitle = { color: colors.neutralText, fontFamily: fonts.displaySoft, fontSize: 15 };

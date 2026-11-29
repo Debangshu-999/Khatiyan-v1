@@ -64,7 +64,7 @@ class DashboardSpeedTest {
             PeriodPreset.THIS_MONTH, PeriodPreset.LAST_MONTH, PeriodPreset.LAST_3_MONTHS,
             PeriodPreset.LAST_6_MONTHS, PeriodPreset.CURRENT_FY, PeriodPreset.ALL_TIME };
     private static final AnalyticsDivision[] DIVISIONS = {
-            AnalyticsDivision.BILLING, AnalyticsDivision.FINANCE, AnalyticsDivision.TENANTS };
+            AnalyticsDivision.BILLING, AnalyticsDivision.FINANCE, AnalyticsDivision.TENANTS, AnalyticsDivision.CONCERNS };
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AnalyticsService analytics;

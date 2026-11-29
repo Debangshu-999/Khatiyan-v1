@@ -17,10 +17,13 @@ import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
 /** The fixed heights, as a share of the screen (user, 2026-10-29). */
-const SHEET_HEIGHTS = { medium: 0.7, picker: 0.65, short: 0.45, tall: 0.9 } as const;
+// "seventy": a fixed 70% of the screen, scrolling inside (user, 2026-11-21: the checklist dispute).
+const SHEET_HEIGHTS = { half: 0.5, medium: 0.7, picker: 0.65, short: 0.45, seventy: 0.7, sixty: 0.6, tall: 0.9 } as const;
 /** A little more for a fixed footer, so the body keeps its room (user, 2026-11-01). Never past this. */
 const FOOTER_EXTRA_HEIGHT = 0.06;
 const TALLEST_SHEET = 0.92;
+/** Room inside the scrolling body so a field's border never meets the scroller's clip. */
+const FIELD_EDGE_ROOM = 2;
 
 const RAISED_CLOSE_SHADOW = {
   boxShadow: [{ offsetX: 0, offsetY: 0, blurRadius: 6, spreadDistance: 1, color: "rgba(15, 23, 42, 0.28)" }],
@@ -35,6 +38,7 @@ export function SheetShell({
   animated = true,
   belowRule,
   belowTitle,
+  beforeTitle,
   besideTitle,
   children,
   closeButtonVariant = "raised",
@@ -46,7 +50,10 @@ export function SheetShell({
   fullBleed = false,
   showClose = false,
   size = "medium",
+  minSheetHeight,
+  closeHidden = false,
   onBack,
+  onSheetHeight,
   onClose,
   onEndReached,
   title,
@@ -69,6 +76,8 @@ export function SheetShell({
   /** An optional action beside the title, outside the scrolling body. */
   headerRight?: ReactNode;
   /** Sits right after the title's text, a ? for instance, rather than at the far end of the row. */
+  /** Sits before the title on its row, a mark for instance (2026-11-22). */
+  beforeTitle?: ReactNode;
   besideTitle?: ReactNode;
   /**
    * The hand-run entrance and the fading backdrop, shared by every sheet.
@@ -120,7 +129,20 @@ export function SheetShell({
    * scrolls under it. `content` is an opt-in for a compact picker: it hugs a
    * short list and scrolls once the sheet reaches 70% of the available screen.
    */
-  size?: "short" | "picker" | "medium" | "tall" | "content";
+  /** "half": half the screen, fixed, its list scrolling (user, 2026-11-21: the agreement months). */
+  size?: "short" | "half" | "sixty" | "seventy" | "picker" | "medium" | "tall" | "content";
+  /**
+   * Never shorter than this. A sheet opened over another passes the one below's
+   * height, so it covers it and only one × shows (user, 2026-11-26: electricity bills).
+   */
+  minSheetHeight?: number;
+  /**
+   * Hides the floating × while another sheet is open over this one, so its own ×
+   * is the only one showing (user, 2026-11-26: the electricity bills sheet).
+   */
+  closeHidden?: boolean;
+  /** The sheet's laid-out height, for a sheet that opens another over it. */
+  onSheetHeight?: (height: number) => void;
   /**
    * Dragging is on by default. The head is always draggable; the body only
    * starts a downward dismissal at its scroll top with the keyboard hidden.
@@ -404,13 +426,13 @@ export function SheetShell({
   const body = split.body;
   const footer = givenFooter ?? (split.footer.length > 0 ? <View style={{ gap: spacing.sm }}>{split.footer}</View> : null);
   // "picker" is a height the user chose outright, so it stays at that.
-  const sheetShare = size === "content" || !footer || size === "picker"
+  const sheetShare = size === "content" || !footer || size === "picker" || size === "half" || size === "sixty" || size === "seventy"
     ? SHEET_HEIGHTS[size === "content" ? contentMaxSize : size]
     : Math.min(TALLEST_SHEET, SHEET_HEIGHTS[size] + FOOTER_EXTRA_HEIGHT);
   const untitled = title === "" && !onBack && !belowTitle;
   // Every sheet fits its content up to the screen's limit (user, 2026-11-07): a fixed height
   // left most sheets half empty. "picker" stays the height it was chosen at.
-  const fixedHeight = size === "picker";
+  const fixedHeight = size === "picker" || size === "half" || size === "sixty" || size === "seventy";
   // Every sheet's × is now the dark one floating above it, so nothing closes from inside.
   const closeInside = false;
   const closeButton = (
@@ -470,7 +492,7 @@ export function SheetShell({
         {/* The ×, over the sheet's top edge and riding with it. A sibling in the
             column rather than drawn outside the sheet: Android drops touches on
             anything outside its parent's bounds (user, 2026-11-07). */}
-        <Animated.View style={{ transform: [{ translateY: offset }] }}>
+        <Animated.View pointerEvents={closeHidden ? "none" : "auto"} style={{ opacity: closeHidden ? 0 : 1, transform: [{ translateY: offset }] }}>
           <SheetCloseButton onClose={dismiss} />
         </Animated.View>
         <Animated.View
@@ -489,13 +511,25 @@ export function SheetShell({
             // Up to the screen's own limit (below the cutout, room for the cross), the
             // body scrolling past that (user, 2026-11-07). A size no longer caps it.
             maxHeight: maxSheetHeight,
-            // The nav bar's inset at rest, the keyboard's height with it up, which covers
-            // that inset, so applying both would leave a dead strip.
-            paddingBottom: Animated.add(keyboardRoom, spacing.md),
-            paddingHorizontal: spacing.lg,
-            paddingTop: spacing.sm,
+            minHeight: minSheetHeight,
           }}
+          onLayout={onSheetHeight ? (event) => onSheetHeight(event.nativeEvent.layout.height) : undefined}
         >
+          {/* The padding on a layer of its own (2026-11-22). The keyboard's room is a JS-driven
+              value, and the panel above moves by the native driver on a sheet that is not
+              draggable: one view cannot take both ("paddingBottom is not supported by native
+              animated module"). */}
+          <Animated.View
+            style={{
+              flexGrow: fixedHeight ? 1 : 0,
+              flexShrink: 1,
+              // The nav bar's inset at rest, the keyboard's height with it up, which covers
+              // that inset, so applying both would leave a dead strip.
+              paddingBottom: Animated.add(keyboardRoom, spacing.md),
+              paddingHorizontal: spacing.lg,
+              paddingTop: spacing.sm,
+            }}
+          >
           {/* The whole head of the sheet is the handle, not just the 4px bar:
               a grabber that thin is a target you miss. The close button still
               works inside it — a Pressable is deeper in the tree, so it is
@@ -528,17 +562,28 @@ export function SheetShell({
                   </ModalTitle>
                 </View>
               ) : (
-                besideTitle ? (
+                beforeTitle ? (
+                  // The mark and the title together on the left, the title sized to its words, so
+                  // nothing spreads them apart (2026-11-22).
+                  <View style={{ alignItems: "center", flex: 1, flexDirection: "row", gap: spacing.xs, minWidth: 0 }}>
+                    {beforeTitle}
+                    <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.modalTitle, fontSize: 22 }}>
+                      {title}
+                    </Text>
+                  </View>
+                ) : <>
+                {besideTitle ? (
                   // Sized to its own text, so what sits beside it follows the words (2026-11-15: the roll
                   // call sheet's date). ModalTitle's fixed 80% width pushed it to the far edge.
-                  <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.display, fontSize: 22 }}>
+                  <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.modalTitle, fontSize: 22 }}>
                     {title}
                   </Text>
                 ) : (
                   <ModalTitle style={{ color: colors.ink, flex: 1, flexShrink: 1, fontFamily: fonts.display, fontSize: 22, }} >
                     {title}
                   </ModalTitle>
-                )
+                )}
+                </>
               )}
               {headerRight}
               {besideTitle ? <View style={{ flex: 1, flexDirection: "row", paddingLeft: spacing.xs }}>{besideTitle}</View> : null}
@@ -550,7 +595,9 @@ export function SheetShell({
           </View>
           <GestureDetector gesture={bodyGesture}>
             <GestureScrollView
-              style={[!fixedHeight ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }, fullBleed ? { marginHorizontal: -spacing.lg } : null]}
+              // A 2pt inset inside the scroller, given back by the margins (user, 2026-11-26): a field
+              // flush with the scroller's edge lost part of its border there to the clip.
+              style={[!fixedHeight ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }, { marginTop: -FIELD_EDGE_ROOM }, fullBleed ? { marginHorizontal: -spacing.lg } : { marginHorizontal: -FIELD_EDGE_ROOM }]}
               ref={scrollRef}
               disallowInterruption={false}
               // No overscroll. Left on, the ScrollView swallows the first part
@@ -558,7 +605,7 @@ export function SheetShell({
               // exactly the movement the sheet needs to see to know it is being
               // pushed away.
               bounces={false}
-              contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs, ...(fullBleed ? { paddingHorizontal: spacing.lg } : null) }}
+              contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs, paddingHorizontal: fullBleed ? spacing.lg : FIELD_EDGE_ROOM, paddingTop: FIELD_EDGE_ROOM }}
               keyboardShouldPersistTaps="handled"
               overScrollMode="never"
               onLayout={(event) => {
@@ -585,6 +632,7 @@ export function SheetShell({
               hanging out of its parent's bounds is drawn but cannot be touched.
               Last, so it sits over the body. */}
           {untitled && closeInside ? <View style={{ position: "absolute", right: spacing.lg, top: spacing.sm + spacing.xs }}>{closeButton}</View> : null}
+          </Animated.View>
         </Animated.View>
       </KeyboardAvoidingView>
       </GestureHandlerRootView>

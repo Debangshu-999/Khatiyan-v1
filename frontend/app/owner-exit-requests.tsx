@@ -17,7 +17,6 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
 import { PaginationBar } from "@/components/pagination-bar";
-import { InfoGrid, InfoPopover } from "@/components/info-grid";
 import { ListEnd } from "@/components/list-end";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { AlertModal } from "@/components/alert-modal";
@@ -26,6 +25,16 @@ import { useFormErrors } from "@/features/forms/use-form-errors";
 import { CountTabPills } from "@/components/filter-bubbles";
 import { OwnerDataCardSkeleton, OwnerRequestListSkeleton } from "@/components/skeletons/owner";
 import { RequestTimelineSheet } from "@/features/tenancy/request-timeline-sheet";
+import { RequestReasonInfo } from "@/features/tenancy/request-reason-info";
+import { FactColumn } from "@/features/tenancy/request-form-cards";
+import {
+  DecisionLine,
+  PlaceLine,
+  RequestCardHeader,
+  RequestFacts,
+  RequestHistoryLinkCard,
+  propertyNoteLabel,
+} from "@/features/tenancy/request-card-parts";
 import {
   matchesRequestSearch,
   splitByActivity,
@@ -61,7 +70,6 @@ import { SearchField } from "@/components/search-field";
 import { useKeyboardRoom, useRevealInputScroll } from "@/components/use-keyboard-inset";
 
 
-const EXIT_REQUEST_ARTWORK = require("../assets/images/workspace/exit-request.png");
 const REQUEST_EMPTY_ILLUSTRATION = require("../assets/empty-states/concern-empty_state.png");
 
 type ReviewMode = "approve" | "reject";
@@ -204,41 +212,13 @@ export default function OwnerExitRequestsScreen() {
 
       {selectedProperty ? (
         <>
-          {/* The counts stand on their own and the history has its own card,
-              not one box around both (user, 2026-10-28). */}
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <SummaryTile icon={LockOpen} label="Active" value={String(activeRequests.length)} hint="Still open" tone={activeRequests.length > 0 ? "primary" : "default"} />
-            <SummaryTile icon={FileClock} label="Total" value={String(requests.length)} hint={`${expiredRequests.length} expired`} />
-          </View>
-
-          <Card>
-            <View style={{ gap: spacing.md }}>
-              {/* Text and artwork share a row: the illustration is the
-                  block's mark, and stacked above the heading it pushed the
-                  button off a phone screen entirely. */}
-              <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-                <View style={{ flex: 1, gap: spacing.xs, minWidth: 0 }}>
-                  <Text style={[type.display, { color: colors.ink, fontSize: 22, lineHeight: 27 }]}>Exit request history</Text>
-                  <Text style={[type.description, { color: colors.muted }]}>
-                    Requests that have expired and can no longer be acted on.
-                  </Text>
-                </View>
-                <Image
-                  accessibilityIgnoresInvertColors
-                  accessible={false}
-                  resizeMode="contain"
-                  source={EXIT_REQUEST_ARTWORK}
-                  style={{ height: 96, width: 96 }}
-                />
-              </View>
-              <ActionButton
-                icon={FileClock}
-                label={`${expiredRequests.length} past request${expiredRequests.length === 1 ? "" : "s"}`}
-                onPress={() => router.push("/owner-exit-request-history")}
-                variant="outline"
-              />
-            </View>
-          </Card>
+          {/* No count tiles, and the history is one compact card, the whole of it a
+              button (user, 2026-11-21). */}
+          <RequestHistoryLinkCard
+            count={expiredRequests.length}
+            onPress={() => router.push("/owner-exit-request-history")}
+            title="Exit request history"
+          />
 
           <View style={{ gap: spacing.md }}>
             {/* Sits with the list it filters rather than above the summary,
@@ -431,6 +411,12 @@ export function ExitRequestHistoryScreen() {
   );
 }
 
+/**
+ * An exit request as the tenant's own card draws it (user, 2026-11-21): their
+ * name, the code and the state, the dates on one ruled row, the room and the
+ * kind of exit, who decided, the reasons as pills that open a sheet. The owner's
+ * decisions sit under it.
+ */
 function ExitRequestCard({
   // The past-requests list reuses this card purely to read, so the decision
   // handlers are optional there — nothing in a settled request is actionable.
@@ -452,131 +438,76 @@ function ExitRequestCard({
   request: TenancyExitRequest;
   roomLabel?: string;
 }) {
-  const { colors, fonts, type } = useTheme();
+  const { colors, type } = useTheme();
   const pending = request.status === "REQUESTED";
   const withdrawalPending = request.status === "WITHDRAWAL_REQUESTED";
-  const [info, setInfo] = useState<{ label: string; value: string } | null>(null);
   const [showTimeline, setShowTimeline] = useState(false);
   const attempts = chain?.links.length ?? 1;
+  const billImpact = request.finalBillingAmountPaise != null && request.finalBillingAmountPaise > 0 ? request.finalBillingAmountPaise : null;
 
   return (
-    <>
-      <Card>
-        <View style={{ gap: spacing.md }}>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: colors.neutralSoft,
-                borderRadius: 999,
-                height: 40,
-                justifyContent: "center",
-                width: 40,
-              }}
-            >
-              <ExitTenancyIcon color={colors.ink} size={20} strokeWidth={2.2} />
-            </View>
-            <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-              <FitText
-                numberOfLines={1}
-                style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20, lineHeight: 25 }}
-              >
-                {cardName(request.tenantName ?? "Tenant")}
-              </FitText>
-              {/* The request status can be as long as "Withdrawal Requested".
-                  Keeping it beside the tenant name made the name collapse to a
-                  few characters. The metadata row may wrap instead, while the
-                  name keeps the full header width. */}
-              <View
-                style={{
-                  alignItems: "center",
-                  columnGap: spacing.sm,
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  rowGap: 2,
-                }}
-              >
-                <Text style={[type.caption, { color: colors.kicker, fontWeight: "800" }]}>
-                  {request.referenceCode}
-                </Text>
-                <StatusBadge status={request.status} />
-              </View>
-            </View>
-          </View>
+    <Card>
+      <View style={{ gap: spacing.sm }}>
+        <RequestCardHeader
+          kind="EXIT"
+          referenceCode={request.referenceCode}
+          status={request.status}
+          title={cardName(request.tenantName ?? "Tenant")}
+        />
 
-          <View
-            style={{
-              backgroundColor: colors.surfaceSunken,
-              borderRadius: 14,
-              gap: spacing.sm,
-              padding: spacing.md,
-            }}
-          >
-            {/* A table of two columns ruled by lines, the free-text fields
-                side by side under it, as on room-change cards (user, 2026-10-28). */}
-            <InfoGrid
-              cells={[
-                { icon: ExitTenancyIcon, label: "Exit type", value: request.type === "PREMATURE" ? "Premature exit" : "Normal notice" },
-                ...(roomLabel ? [{ icon: DoorOpen, label: "Room", value: roomLabel }] : []),
-                { icon: CalendarDays, label: "Checkout date", value: formatDate(request.requestedCheckoutDate) },
-                ...(request.approvedCheckoutDate
-                  ? [{ icon: CalendarDays, label: "Approved checkout", value: formatDate(request.approvedCheckoutDate) }]
-                  : []),
-                ...(request.decidedByName && request.decidedAt
-                  ? [
-                      { icon: UserRound, label: request.status === "REJECTED" ? "Rejected by" : "Approved by", value: request.decidedByName },
-                      { icon: Clock, label: request.status === "REJECTED" ? "Rejected at" : "Approved at", value: formatDateTime(request.decidedAt) },
-                    ]
-                  : []),
-                ...(request.finalBillingAmountPaise != null && request.finalBillingAmountPaise > 0
-                  ? [{ icon: IndianRupee, label: "Bill impact", value: formatMoney(request.finalBillingAmountPaise) }]
-                  : []),
-              ]}
-              notes={[
-                ...(request.tenantReason ? [{ label: "Reason", onPress: () => setInfo({ label: "Reason", value: request.tenantReason ?? "" }) }] : []),
-                ...(request.adminNotes ? [{ label: "Notes", onPress: () => setInfo({ label: "Notes", value: request.adminNotes ?? "" }) }] : []),
-                ...(request.withdrawalReason
-                  ? [{ label: "Why they want to stay", onPress: () => setInfo({ label: "Why they want to stay", value: request.withdrawalReason ?? "" }) }]
-                  : []),
-              ]}
-            />
-          </View>
+        <RequestFacts>
+          <FactColumn label="Checkout asked" value={formatDate(request.requestedCheckoutDate)} />
+          <FactColumn
+            divided
+            label={request.approvedCheckoutDate ? "Approved" : "Raised"}
+            tone={request.approvedCheckoutDate ? colors.jade : undefined}
+            value={formatDate(request.approvedCheckoutDate ?? request.createdAt)}
+          />
+          {billImpact != null ? <FactColumn divided label="Bill impact" value={formatMoney(billImpact)} /> : null}
+        </RequestFacts>
+        <PlaceLine
+          icon={DoorOpen}
+          name={roomLabel ?? "Room"}
+          room={request.type === "PREMATURE" ? "Premature exit" : "Normal notice"}
+        />
+        <DecisionLine at={request.decidedAt} by={request.decidedByName} rejected={request.status === "REJECTED"} />
 
-          {withdrawalPending ? (
-            <View style={{ gap: spacing.sm }}>
-              <Text style={[type.description, { color: colors.muted }]}>
-                This tenant asked to cancel their approved exit and stay on. Refusing is a plain no —
-                you may already have promised the room, and you owe no explanation.
-              </Text>
-              <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                <ActionButton disabled={!canManage} label="Let them stay" onPress={onAllowWithdrawal} />
-                <ActionButton
-                  disabled={!canManage}
-                  label="Exit stands"
-                  onPress={onRefuseWithdrawal}
-                  variant="danger"
-                />
-              </View>
-            </View>
-          ) : pending ? (
+        {request.tenantReason || request.adminNotes || request.withdrawalReason ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {request.tenantReason ? <RequestReasonInfo label="Tenant's reason" value={request.tenantReason} /> : null}
+            {request.adminNotes ? <RequestReasonInfo label={propertyNoteLabel(request.status)} value={request.adminNotes} /> : null}
+            {request.withdrawalReason ? <RequestReasonInfo label="Why they want to stay" value={request.withdrawalReason} /> : null}
+          </View>
+        ) : null}
+
+        {withdrawalPending ? (
+          <View style={{ gap: spacing.sm }}>
+            <Text style={[type.description, { color: colors.muted }]}>
+              This tenant asked to cancel their approved exit and stay on. Refusing is a plain no.
+              You may already have promised the room, and you owe no explanation.
+            </Text>
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <ActionButton disabled={!canManage} label="Approve" onPress={onApprove} />
-              <ActionButton disabled={!canManage} label="Reject" onPress={onReject} variant="danger" />
+              <ActionButton disabled={!canManage} label="Let them stay" onPress={onAllowWithdrawal} />
+              <ActionButton disabled={!canManage} label="Exit stands" onPress={onRefuseWithdrawal} variant="danger" />
             </View>
-          ) : null}
-
-          <View style={{ flexDirection: "row" }}>
-            <ActionButton
-              icon={History}
-              label={attempts > 1 ? `View timeline (${attempts})` : "View timeline"}
-              borderColor={colors.borderStrong}
-              onPress={() => setShowTimeline(true)}
-              variant="outline"
-            />
           </View>
+        ) : pending ? (
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <ActionButton disabled={!canManage} label="Approve" onPress={onApprove} />
+            <ActionButton disabled={!canManage} label="Reject" onPress={onReject} variant="danger" />
+          </View>
+        ) : null}
+
+        <View style={{ flexDirection: "row" }}>
+          <ActionButton
+            icon={History}
+            label={attempts > 1 ? `View timeline (${attempts})` : "View timeline"}
+            borderColor={colors.borderStrong}
+            onPress={() => setShowTimeline(true)}
+            variant="outline"
+          />
         </View>
-      </Card>
-      {info ? <InfoPopover onClose={() => setInfo(null)} title={info.label} value={info.value} /> : null}
+      </View>
       {showTimeline ? (
         <RequestTimelineSheet
           anchorNote={
@@ -592,7 +523,7 @@ function ExitRequestCard({
           viewer="MANAGEMENT"
         />
       ) : null}
-    </>
+    </Card>
   );
 }
 
@@ -853,76 +784,6 @@ function InfoLine({ icon: Icon, label, value }: { icon: typeof CalendarDays; lab
   );
 }
 
-function SummaryTile({
-  hint,
-  icon: Icon,
-  label,
-  tone = "default",
-  value,
-}: {
-  hint: string;
-  icon: ComponentType<LucideProps>;
-  label: string;
-  tone?: "default" | "primary";
-  value: string;
-}) {
-  const { colors, fonts, type } = useTheme();
-  const accent = tone === "primary" ? colors.primary : colors.ink;
-
-  return (
-    <View
-      style={{
-        backgroundColor: colors.surface,
-        borderColor: colors.borderStrong,
-        borderCurve: "continuous",
-        borderRadius: radii.card,
-        borderWidth: 1,
-        flex: 1,
-        gap: spacing.xs,
-        // Centred, because tiles in a row stretch to the tallest of them.
-        justifyContent: "center",
-        padding: spacing.md,
-        ...cardShadow(colors.shadow),
-      }}
-    >
-      {/* The app's one metric card: a 38pt ink glyph in a 44-wide rail with the
-          label and number stacked beside it — the billing, concern and tenancy
-          tiles' exact layout. Above the label the glyph made these two the
-          tallest things on the screen and read as a different KIND of figure
-          from the same counts elsewhere. */}
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-        <View style={{ alignItems: "center", justifyContent: "center", width: 44 }}>
-          <Icon color={colors.ink} size={38} strokeWidth={1.75} />
-        </View>
-
-        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-          <FitText numberOfLines={2} style={[type.caption, { color: colors.muted, fontSize: 13, lineHeight: 17 }]}>
-            {label}
-          </FitText>
-          <FitText
-            numberOfLines={1}
-            style={{
-              color: accent,
-              fontFamily: fonts.display,
-              fontSize: metricFontSize(value, 23),
-              fontVariant: ["tabular-nums"],
-              lineHeight: metricFontSize(value, 23) + 5,
-            }}
-          >
-            {value}
-          </FitText>
-        </View>
-      </View>
-
-      {/* Under the row on the tile's full width — beside a 38pt glyph the hint
-          had half a tile and wrapped, leaving one tile taller than its pair. */}
-      <FitText numberOfLines={2} style={[type.caption, { color: colors.kicker, fontSize: 11, lineHeight: 15 }]}>
-        {hint}
-      </FitText>
-    </View>
-  );
-}
-
 // LOCAL VARIANT — deliberately NOT the shared FormInput in
 // `@/features/owner/owner-ui`. It differs (no prefix/error affordances), so editing the shared
 // one does NOT change this screen. Unify before adding behaviour to either.
@@ -1082,30 +943,6 @@ function formatDateTime(value: string) {
     minute: "2-digit",
     month: "short",
   }).format(new Date(value));
-}
-
-/**
- * Status with the screen's own icon beside it.
- *
- * <p>The word used to appear twice on a card — once here and once as the label
- * of the checkout-date field. The icon carries the "which kind of request" job
- * the eyebrow used to do, so the header is one line shorter as well.
- */
-function StatusBadge({ status }: { status: string }) {
-  const { colors, type } = useTheme();
-  const good = status === "APPROVED" || status === "EXECUTED";
-  const ended = status === "REJECTED" || status === "CANCELLED" || status === "EXPIRED";
-  const tone = good ? colors.successText : ended ? colors.danger : colors.primary;
-  // On a pale fill of its own colour, as a chip (user, 2026-11-07).
-  const fill = good ? colors.successSoft : ended ? colors.dangerSoft : colors.primarySoft;
-
-  return (
-    <View style={{ alignItems: "center", backgroundColor: fill, borderRadius: 999, flexDirection: "row", gap: spacing.xxs, paddingHorizontal: spacing.xs, paddingVertical: 2 }}>
-      <Text style={[smallerCardText(type.caption), { color: tone, fontWeight: "900" }]}>
-        {status.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
-      </Text>
-    </View>
-  );
 }
 import { FitText } from "@/components/fit-text";
 import { cardName } from "@/lib/person-name";

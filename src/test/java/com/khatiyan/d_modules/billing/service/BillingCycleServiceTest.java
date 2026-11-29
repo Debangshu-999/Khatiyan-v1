@@ -29,6 +29,8 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import com.khatiyan.a_auth.AuthModule;
 import com.khatiyan.a_auth.api.dto.UserSummaryResponse;
+import com.khatiyan.d_modules.property.api.dto.PropertyResponse;
+import com.khatiyan.d_modules.billing.api.dto.BillReceiptContactResponse;
 import com.khatiyan.a_auth.model.Gender;
 import com.khatiyan.a_auth.model.UserRole;
 import com.khatiyan.c_shared.billing.BillingCollectionTiming;
@@ -193,6 +195,33 @@ class BillingCycleServiceTest {
         BillingCycleResponse response = billingCycleService.createFirstCycle(ACTOR_ID, TENANCY_ID);
 
         assertThat(response.status()).isEqualTo(BillingCycleStatus.UPCOMING);
+    }
+
+    /** A payment claim opens its bill's receipt by id (user, 2026-11-23). */
+    @Test
+    void getViewableCycleReturnsTheBillToSomeoneWhoCanViewBilling() {
+        BillingCycle cycle = monthlyUpcomingCycle();
+        when(billingCycleRepository.findById(cycle.getId())).thenReturn(Optional.of(cycle));
+        lenient().when(lineItemRepository.findByBillingCycleId(cycle.getId())).thenReturn(List.of());
+        lenient().when(tenancyModule.findById(TENANCY_ID)).thenReturn(Optional.of(monthlyTenancy()));
+        lenient().when(propertyModule.getActiveRoom(PROPERTY_ID, ROOM_ID)).thenReturn(room());
+
+        BillingCycleResponse response = billingCycleService.getViewableCycleResponse(ACTOR_ID, cycle.getId());
+
+        assertThat(response.referenceCode()).isEqualTo("BIL-2026-000002");
+        verify(billingAccessPolicy).ensureCanViewBilling(ACTOR_ID, PROPERTY_ID);
+    }
+
+    @Test
+    void getViewableCycleRefusesSomeoneWhoCannotViewBilling() {
+        BillingCycle cycle = monthlyUpcomingCycle();
+        when(billingCycleRepository.findById(cycle.getId())).thenReturn(Optional.of(cycle));
+        org.mockito.Mockito.doThrow(new com.khatiyan.c_shared.exception.ForbiddenException("No access"))
+                .when(billingAccessPolicy).ensureCanViewBilling(ACTOR_ID, PROPERTY_ID);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> billingCycleService.getViewableCycleResponse(ACTOR_ID, cycle.getId()))
+                .isInstanceOf(com.khatiyan.c_shared.exception.ForbiddenException.class);
     }
 
     @Test
@@ -867,5 +896,54 @@ class BillingCycleServiceTest {
                 null,
                 null,
                 null, 0L);
+    }
+
+    /**
+     * The in-app receipt's letterhead contact (user, 2026-11-27): the same
+     * owner phone and verified email the PDF prints, for the tenant too.
+     */
+    @Test
+    void receiptContactIsTheOwnersPhoneAndVerifiedEmailForTheTenant() {
+        UUID ownerId = UUID.randomUUID();
+        BillingCycle cycle = monthlyUpcomingCycle();
+        PropertyResponse property = ownedProperty(ownerId);
+        when(billingCycleRepository.findByIdForTenant(cycle.getId(), TENANT_ID)).thenReturn(Optional.of(cycle));
+        when(propertyModule.getActiveProperty(cycle.getPropertyId())).thenReturn(property);
+        when(authModule.findById(ownerId)).thenReturn(Optional.of(new UserSummaryResponse(
+                ownerId, "+919876543210", "owner@example.com", "Owner", null, UserRole.USER,
+                false, true, true, true, true)));
+
+        BillReceiptContactResponse contact = billingCycleService.receiptContact(TENANT_ID, cycle.getId());
+
+        assertThat(contact.phone()).isEqualTo("+919876543210");
+        assertThat(contact.email()).isEqualTo("owner@example.com");
+    }
+
+    @Test
+    void receiptContactLeavesOutAnUnverifiedEmail() {
+        UUID ownerId = UUID.randomUUID();
+        BillingCycle cycle = monthlyUpcomingCycle();
+        PropertyResponse property = ownedProperty(ownerId);
+        when(billingCycleRepository.findByIdForTenant(cycle.getId(), TENANT_ID)).thenReturn(Optional.of(cycle));
+        when(propertyModule.getActiveProperty(cycle.getPropertyId())).thenReturn(property);
+        when(authModule.findById(ownerId)).thenReturn(Optional.of(new UserSummaryResponse(
+                ownerId, "+919876543210", "owner@example.com", "Owner", null, UserRole.USER,
+                // activeTenant, active, phoneVerified, emailVerified, profileCompleted
+                false, true, true, false, true)));
+
+        BillReceiptContactResponse contact = billingCycleService.receiptContact(TENANT_ID, cycle.getId());
+
+        assertThat(contact.phone()).isEqualTo("+919876543210");
+        assertThat(contact.email()).isNull();
+    }
+
+    /** A property with only what a receipt's letterhead reads: its owner. */
+    private static PropertyResponse ownedProperty(UUID ownerId) {
+        return new PropertyResponse(
+                PROPERTY_ID, "PRP-2026-000001", ownerId, "Sky Luxury PG",
+                null, null, null, null, null, null, null,
+                null, null, null, false, java.util.Set.of(), false, null,
+                java.util.Set.of(), java.util.Set.of(), java.util.Set.of(),
+                null, null, null, null, 0, 0L, null, 0, null, null, false, true, 0L);
     }
 }

@@ -819,7 +819,7 @@ function BackCircle({ onPress }: { onPress: () => void }) {
       accessibilityLabel="Back"
       accessibilityRole="button"
       onPress={onPress}
-      style={{ alignItems: "center", borderColor: colors.border, borderRadius: 999, borderWidth: 1, height: 36, justifyContent: "center", width: 36 }}
+      style={{ alignItems: "center", borderRadius: 999, height: 36, justifyContent: "center", width: 36 }}
     >
       <ArrowLeft color={isDark ? colors.ink : "#000000"} size={21} strokeWidth={2.75} />
     </AnimatedPressable>

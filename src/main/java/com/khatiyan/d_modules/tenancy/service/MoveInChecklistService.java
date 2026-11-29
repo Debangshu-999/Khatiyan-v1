@@ -33,14 +33,17 @@ public class MoveInChecklistService {
     private final TenancyAccessPolicy access;
     private final Clock clock;
     private final com.khatiyan.d_modules.property.PropertyModule properties;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public MoveInChecklistService(MoveInChecklistRepository checklists, TenancyRepository tenancies,
-            TenancyAccessPolicy access, Clock clock, com.khatiyan.d_modules.property.PropertyModule properties) {
+            TenancyAccessPolicy access, Clock clock, com.khatiyan.d_modules.property.PropertyModule properties,
+            org.springframework.context.ApplicationEventPublisher events) {
         this.checklists = checklists;
         this.tenancies = tenancies;
         this.access = access;
         this.clock = clock;
         this.properties = properties;
+        this.events = events;
     }
 
     /** What each level means at the stay's property, for whoever reads the checklist. */
@@ -116,6 +119,108 @@ public class MoveInChecklistService {
     @Transactional(readOnly = true)
     public boolean exists(UUID tenancyId) {
         return checklists.existsById(tenancyId);
+    }
+
+    /** The tenant disputes items, a reason each (user, 2026-11-21). Management is told. */
+    @Transactional
+    public MoveInChecklistResponse dispute(UUID tenantUserId, UUID tenancyId,
+            com.khatiyan.d_modules.tenancy.api.dto.DisputeMoveInChecklistRequest request) {
+        Tenancy tenancy = tenancies.findById(tenancyId).orElseThrow(() -> new NotFoundException("Tenancy", tenancyId));
+        if (!tenantUserId.equals(tenancy.getUserId())) {
+            throw new ValidationException("Only the tenant can dispute their move-in checklist");
+        }
+        MoveInChecklist checklist = checklists.findById(tenancyId)
+                .orElseThrow(() -> new NotFoundException("Move-in checklist", tenancyId));
+        Instant now = clock.instant();
+        checklist.dispute(request.items().stream()
+                .map(item -> new MoveInChecklist.Dispute(item.index(), item.reason(), item.photoUrl()))
+                .toList(), now);
+        events.publishEvent(new com.khatiyan.d_modules.tenancy.event.MoveInChecklistDisputedEvent(
+                tenancyId, tenantUserId, tenancy.getPropertyId(), request.items().size()));
+        log.info("Move-in checklist disputed tenancyId={} items={}", tenancyId, request.items().size());
+        return MoveInChecklistResponse.from(checklist, now, true, levels(tenancy));
+    }
+
+    /**
+     * Management answers every disputed item (user, 2026-11-21): the owner or any
+     * manager who may manage the property's stays. The tenant is told.
+     */
+    @Transactional
+    public MoveInChecklistResponse resolve(UUID actorUserId, UUID tenancyId,
+            com.khatiyan.d_modules.tenancy.api.dto.ResolveMoveInChecklistRequest request) {
+        Tenancy tenancy = tenancies.findById(tenancyId).orElseThrow(() -> new NotFoundException("Tenancy", tenancyId));
+        access.ensureCanManageStays(actorUserId, tenancy.getPropertyId());
+        MoveInChecklist checklist = checklists.findById(tenancyId)
+                .orElseThrow(() -> new NotFoundException("Move-in checklist", tenancyId));
+        Instant now = clock.instant();
+        boolean closed = checklist.resolve(request.items().stream()
+                .map(item -> new MoveInChecklist.Resolution(item.index(), item.condition(), item.photoUrls(), item.note()))
+                .toList(), actorUserId, now);
+        // The tenant hears once, when the last disputed item is answered (user, 2026-11-22).
+        if (closed) {
+            events.publishEvent(new com.khatiyan.d_modules.tenancy.event.MoveInChecklistResolvedEvent(
+                    tenancyId, tenancy.getUserId(), tenancy.getPropertyId()));
+        }
+        log.info("Move-in checklist dispute items resolved tenancyId={} actorUserId={} items={} closed={}",
+                tenancyId, actorUserId, request.items().size(), closed);
+        return MoveInChecklistResponse.from(checklist, now, false, levels(tenancy));
+    }
+
+    /** Every open dispute, oldest first, for the sweep (2026-11-27). */
+    @Transactional(readOnly = true)
+    public List<UUID> allDisputedTenancyIds() {
+        return checklists.findAllDisputedTenancyIds();
+    }
+
+    /**
+     * Management left the dispute unanswered for 48 hours (user, 2026-11-27): it
+     * confirms itself with the tenant's version, and both sides are told. True
+     * when it lapsed now.
+     */
+    @Transactional
+    public boolean lapseIfDue(UUID tenancyId) {
+        MoveInChecklist checklist = checklists.findById(tenancyId).orElse(null);
+        if (checklist == null) {
+            return false;
+        }
+        long unanswered = checklist.getItems().stream().filter(item -> item.disputed() && !item.resolved()).count();
+        if (!checklist.lapse(clock.instant())) {
+            return false;
+        }
+        Tenancy tenancy = tenancies.findById(tenancyId).orElseThrow(() -> new NotFoundException("Tenancy", tenancyId));
+        events.publishEvent(new com.khatiyan.d_modules.tenancy.event.MoveInChecklistLapsedEvent(
+                tenancyId, tenancy.getUserId(), tenancy.getPropertyId(), (int) unanswered));
+        log.info("Move-in checklist dispute lapsed tenancyId={} unanswered={}", tenancyId, unanswered);
+        return true;
+    }
+
+    /** Reminds management of an open dispute, every 8 hours (user, 2026-11-27). True when one was sent. */
+    @Transactional
+    public boolean remindIfDue(UUID tenancyId) {
+        MoveInChecklist checklist = checklists.findById(tenancyId).orElse(null);
+        Instant now = clock.instant();
+        if (checklist == null || !checklist.reminderDue(now)) {
+            return false;
+        }
+        checklist.markReminded(now);
+        Tenancy tenancy = tenancies.findById(tenancyId).orElseThrow(() -> new NotFoundException("Tenancy", tenancyId));
+        long hoursLeft = Math.max(1, java.time.Duration.between(now, checklist.disputeAnswerBy()).toHours());
+        events.publishEvent(new com.khatiyan.d_modules.tenancy.event.MoveInChecklistDisputeReminderEvent(
+                tenancyId, tenancy.getUserId(), tenancy.getPropertyId(), hoursLeft));
+        log.info("Move-in checklist dispute reminder tenancyId={} hoursLeft={}", tenancyId, hoursLeft);
+        return true;
+    }
+
+    /** Disputed, or resolved and not yet accepted: no damage against the tenant meanwhile. */
+    @Transactional(readOnly = true)
+    public boolean frozen(UUID tenancyId) {
+        return checklists.findById(tenancyId).map(checklist -> checklist.frozen(clock.instant())).orElse(false);
+    }
+
+    /** The property's stays whose dispute waits on management, oldest first. */
+    @Transactional(readOnly = true)
+    public List<UUID> disputedTenancyIds(UUID propertyId) {
+        return checklists.findDisputedTenancyIds(propertyId);
     }
 
     @Transactional

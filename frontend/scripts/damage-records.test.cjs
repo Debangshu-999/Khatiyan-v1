@@ -133,13 +133,18 @@ test("repair history reuses the damage card and preserves its outcome, repairer,
 
 test("recording a damage: four parts, the room by floor, one level label, the cost from the catalogue", () => {
   // Each part titled with lines between, no subheading bands or boxes (user, 2026-11-07).
-  for (const band of ["Room & item", "The damage", "Who is responsible", "Photos & notes"]) {
+  // Renamed 2026-11-22: the description sits in Damage details, the photos under Add photos with the ⓘ.
+  for (const band of ["Room & item", "Damage details", "Who is responsible"]) {
     assert.match(sheet, new RegExp(`<FormCard (first )?title="${band}">`));
   }
+  assert.match(sheet, /<FormCard title="Add photos" trailing=\{<UploadRulesInfo max=\{PHOTO_MAX\} \/>\}>/);
+  assert.match(sheet, /description: note\.trim\(\) \? undefined : "Enter a description"/);
   assert.doesNotMatch(sheet, /<SectionHeading/);
   // Floors fold open one at a time, and the level list pushes the form down.
-  assert.match(sheet, /const expanded = floor === shownFloor;/);
-  assert.match(sheet, /onPress=\{\(\) => setOpenFloor\(expanded \? CLOSED_ALL : floor\)\}/);
+  // The floors are pills in one row that scrolls sideways, the chosen floor's rooms under them (user, 2026-11-22).
+  assert.match(sheet, /const current = floor === shownFloor;/);
+  assert.match(sheet, /onPress=\{\(\) => setOpenFloor\(floor\)\}/);
+  assert.match(sheet, /\{shownRooms\.map\(\(room\) => \{/);
   assert.match(sheet, /<DamageLevelDropdown[\s\S]*?\binline\b/);
   // The room by floor, in building order, its rooms in number order.
   assert.match(sheet, /function RoomByFloorField\(/);
@@ -169,7 +174,7 @@ test("recording a damage: four parts, the room by floor, one level label, the co
   // A split only where two or more live in the room.
   assert.match(sheet, /tenants\.length >= 2 \? \(/);
   assert.match(sheet, /label=\{`Split equally between \$\{tenants\.length\}`\}/);
-  assert.match(sheet, /max=\{3\}/);
+  assert.match(sheet, /const PHOTO_MAX = 3;/);
   // Charge now records, then charges the record it got back.
   assert.match(sheet, /chargeNow,\s+\};/);
   // Save and Charge now pinned under the form, no line under them (user, 2026-10-29).
@@ -187,14 +192,17 @@ test("damage details use a non-selectable note and an Amount/status row without 
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, Text: "Text", View: "View", FitText: "FitText", StatePill: "Pill", AnimatedPressable: "Button", ReceiptText: "Receipt",
+  vm.runInNewContext(code, { exports, Text: "Text", View: "View", ScrollView: "ScrollView", NOTE_MAX_HEIGHT: 160, FitText: "FitText", StatePill: "Pill", AnimatedPressable: "Button", ReceiptText: "Receipt",
     spacing: { xs: 6, sm: 10, md: 14 }, radii: { card: 10 }, cardName: (name) => name, formatMoneyPaise: (amount) => `₹${amount / 100}`,
     useTheme: () => ({ colors: { border: "grey", surface: "white", surfaceSunken: "sunken" }, fonts: {}, type: { description: { fontSize: 12, lineHeight: 16 } } }),
     require(name) { assert.equal(name, "react/jsx-runtime"); return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }; },
   });
   const note = exports.Note({ note: "A long damage note\nwith a second line" });
   assert.equal(note.props.style.borderWidth, 1.5);
-  const [label, text] = note.props.children;
+  // The words scroll inside the box, the label sits over its edge (user, 2026-11-22).
+  const [scroll, label] = note.props.children;
+  const text = scroll.props.children;
+  assert.equal(note.props.style.maxHeight, 160);
   assert.equal(label.props.style.position, "absolute");
   assert.equal(label.props.style.top, -9, "Label straddles the upper box boundary");
   assert.equal(label.props.children[2].props.children, "Damage note");
@@ -237,9 +245,10 @@ test("a record's actions follow its money: locked once paid, delete asks first",
 test("editing billed damage pins a blue notice above the filled blue Save button", () => {
   const source = ts.createSourceFile("record.tsx", sheet, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let footer;
+  // The footer is one element shared by the modal and the screen form (user, 2026-11-22).
   function locate(node) {
-    if (ts.isJsxOpeningElement(node) && node.tagName.getText(source) === "SheetShell") {
-      footer = node.attributes.properties.find((attr) => attr.name?.text === "footer")?.initializer?.expression;
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "footer") {
+      footer = node.initializer;
     }
     ts.forEachChild(node, locate);
   }
@@ -336,7 +345,8 @@ test("damage Edit sits beside the title; Delete and Charge now share a row and k
     assert.equal(render(props).props.footer, undefined);
   }
   const shell = read("src/components/sheet-shell.tsx");
-  assert.match(shell, /<\/ModalTitle>\s+(?:\)\s+)*(?:\)\}\s+)?\{headerRight\}/, "The action is in the title row, to the right of its title");
+  // The title row may carry a mark before the title since 2026-11-22; the action still follows the title.
+  assert.match(shell, /<\/ModalTitle>[\s\S]{0,80}\{headerRight\}/, "The action is in the title row, to the right of its title");
 });
 
 test("read-only damage text cannot opt into native long-press selection", () => {
@@ -385,7 +395,7 @@ test("damage summary uses grey open and yellow uncharged pills, hiding only a ze
   }).outputText;
   const exports = {};
   const jsx = (type, props) => ({ type, props });
-  vm.runInNewContext(code, { exports, View: "View", StatusPill: "Pill", RecordButton: "Record", spacing: { xs: 6, sm: 10 },
+  vm.runInNewContext(code, { exports, View: "View", StatusPill: "Pill", RecordButton: "Record", openRecord: () => {}, spacing: { xs: 6, sm: 10 },
     require(name) { assert.equal(name, "react/jsx-runtime"); return { jsx, jsxs: jsx }; },
   });
   const summaryRow = exports.render("open", 2, 1, true);

@@ -23,6 +23,7 @@ import com.khatiyan.c_shared.api.PageResponse;
 import com.khatiyan.c_shared.http.ClientIpResolver;
 import com.khatiyan.c_shared.identity.UserPrincipal;
 import com.khatiyan.d_modules.billing.BillingModule;
+import com.khatiyan.d_modules.billing.api.dto.BillReceiptContactResponse;
 import com.khatiyan.d_modules.billing.api.dto.AdjustBillingLineItemRequest;
 import com.khatiyan.d_modules.billing.api.dto.BillingDashboardSummary;
 import com.khatiyan.d_modules.billing.api.dto.BillingMonthSummary;
@@ -385,6 +386,26 @@ public class BillCycleController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"receipt-" + billingCycleId + ".pdf\"")
                 .body(pdf);
+    }
+
+    /**
+     * The receipt letterhead's contact (2026-11-27): the owner's phone and
+     * verified email, the same the PDF prints, so the in-app receipt shows them
+     * to the tenant too. Gated like the PDF.
+     */
+    @GetMapping("/cycles/{billingCycleId}/receipt-contact")
+    public BillReceiptContactResponse receiptContact(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID billingCycleId) {
+        return billingModule.receiptContact(user.userId(), billingCycleId);
+    }
+
+    /** One bill, so a payment claim can open its receipt (2026-11-23). */
+    @GetMapping("/cycles/{billingCycleId}")
+    public BillingCycleResponse getCycle(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID billingCycleId) {
+        return billingModule.getViewableCycle(user.userId(), billingCycleId);
     }
 
     @GetMapping("/cycles/{billingCycleId}/manual-payments")

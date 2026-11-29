@@ -54,6 +54,7 @@ const SERVICE_SUMMARIES: Record<OwnerModuleKey, string> = {
   property: "Rooms, listing & facilities",
   staff: "Team, roles & salaries",
   tenancy: "Move-ins, agreements & exits",
+  leads: "Manage your property leads",
 };
 // The four tiles under the header share the Property screen's side-rail
 // tile, with every glyph in black (user, 2026-10-02). Rooms and Vacancy reuse

@@ -731,7 +731,7 @@ class VisitDayIntegrationTest {
 
         assertThat(sweep.expireUnansweredNoVisits()).isZero();
         jdbc.update("UPDATE lead.visits SET no_visit_at = ? WHERE id = ?",
-                Timestamp.from(Instant.now().minus(Duration.ofDays(7)).minusSeconds(60)), visit);
+                Timestamp.from(clock.instant().minus(Duration.ofDays(7)).minusSeconds(60)), visit);
         assertThat(sweep.expireUnansweredNoVisits()).isEqualTo(1);
 
         assertThat(enquiryService.myEnquiries(prospect).get(0).state()).isEqualTo(MyEnquiryState.EXPIRED);

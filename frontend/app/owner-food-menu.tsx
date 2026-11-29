@@ -269,7 +269,7 @@ function MealSection({
     >
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
         <MealGlyph color={colors.ink} meal={meal} size={21} />
-        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 18 }}>
+        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 20 }}>
           {MEAL_LABEL[meal]}
         </Text>
         <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 12 }}>

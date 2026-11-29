@@ -277,7 +277,9 @@ export function MealTimingsSheet({
   }
 
   return (
-    <SheetShell animated onClose={onClose} title="Meal timings">
+    // TRIAL (2026-11-22): the slide lagged on device. Not draggable, the slide runs natively,
+    // off the JS thread the Meal management screen keeps busy as the sheet opens.
+    <SheetShell animated dismissOnDrag={false} onClose={onClose} title="Meal timings">
       {times.map((row, index) => (
         // A little more room under the title before the first meal.
         <View key={row.mealType} style={{ gap: spacing.xs, marginTop: index === 0 ? spacing.sm : 0 }}>

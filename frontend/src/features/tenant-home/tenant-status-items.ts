@@ -8,7 +8,7 @@ import type { NotificationItem } from "@/store/services/notification-api";
 import type { StayOut } from "@/store/services/stay-out-api";
 
 /** What a status line item is about, which picks its icon. */
-export type TenantStatusKind = "bill" | "meal" | "stay-out" | "concern" | "notice" | "notification" | "calm" | "roll-call";
+export type TenantStatusKind = "bill" | "meal" | "stay-out" | "concern" | "notice" | "notification" | "calm" | "roll-call" | "checklist";
 
 export type TenantStatusItem = {
   key: string;
@@ -36,6 +36,8 @@ export type TenantStatusSources = {
   rollCall?: { available: boolean; open: boolean; state: string } | null;
   /** The tenant's meal pass (user, 2026-11-15): "Meal pass is active for Lunch" while it is open. */
   mealPass?: { state: string; mealType: MealSlot["mealType"] } | null;
+  /** The stay's move-in checklist (user, 2026-11-22): to answer, or a dispute waiting on the property. */
+  moveInChecklist?: { canRespond: boolean; status: string; tenancyId: string } | null;
 };
 
 const NOTIFICATION_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -54,6 +56,16 @@ export function buildTenantStatusItems(sources: TenantStatusSources): TenantStat
   const roll = sources.rollCall;
   if (roll?.available && roll.open && roll.state === "NOT_MARKED") {
     urgent.push({ key: "roll-call", kind: "roll-call", route: null, text: "Mark your attendance", urgent: false });
+  }
+
+  // The move-in checklist (user, 2026-11-22): theirs to answer near the top, and a dispute
+  // waiting on the property said plainly. Not in red: neither is a debt.
+  const checklist = sources.moveInChecklist;
+  const checklistRoute = checklist ? `/move-in-checklist?role=tenant&tenancyId=${checklist.tenancyId}` : null;
+  if (checklist?.canRespond) {
+    urgent.push({ key: "move-in-checklist", kind: "checklist", route: checklistRoute, text: "Resolve move-in checklist", urgent: false });
+  } else if (checklist?.status === "DISPUTED") {
+    urgent.push({ key: "move-in-checklist", kind: "checklist", route: checklistRoute, text: "Move-in checklist dispute pending resolution", urgent: false });
   }
 
   const overdue = sources.bills.filter((bill) => bill.status === "OVERDUE");

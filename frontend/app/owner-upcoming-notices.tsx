@@ -17,6 +17,7 @@ import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { CountTabPills } from "@/components/filter-bubbles";
 import { InfoModal } from "@/components/info-modal";
+import { InfoPoints } from "@/components/charts/chart-card";
 import { OwnerNoticeListSkeleton } from "@/components/skeletons/owner";
 import { AlertModal } from "@/components/alert-modal";
 import { FieldError } from "@/components/field-error";
@@ -202,18 +203,17 @@ function UpcomingInfoModal({ onClose }: { onClose: () => void }) {
   const { colors, type } = useTheme();
 
   return (
+    // The analytics info style, each term a sub-heading (P3.12.b, 2026-11-27).
     <InfoModal bottomUp onClose={onClose} title="Upcoming notices">
-      <Text style={[type.modalDescription, { color: colors.muted }]}>
-        Every notice publishing in the next three hours — one-off notices you scheduled ahead, and today&apos;s run of
-        each recurring notice.
-      </Text>
-      <Text style={[type.modalDescription, { color: colors.muted }]}>
-        Edit one to change its wording before tenants see it, or delay it to push the go-live time back. A recurring
-        notice gets a fresh copy each day, so edits and delays here apply to today only.
-      </Text>
-      <Text style={[type.modalDescription, { color: colors.muted }]}>
-        Deleting a notice stays in the Notices screen.
-      </Text>
+      <InfoPoints
+        points={[
+          "What shows: every notice publishing in the next three hours, one-off notices you scheduled ahead and today's run of each recurring notice.",
+          "Edit: change a notice's wording before tenants see it.",
+          "Delay: push its go-live time back.",
+          "Recurring notices: each day gets a fresh copy, so edits and delays here apply to today only.",
+          "Delete: done from the Notices screen.",
+        ]}
+      />
     </InfoModal>
   );
 }
@@ -385,10 +385,11 @@ function DelaySheet({
             <ModalTitleRule />
 
             <ScrollView {...revealInput}
-              contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs }}
+              // 2pt of room so a field's border never meets the scroller's clip (user, 2026-11-26).
+              contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs, paddingHorizontal: 2, paddingTop: 2 }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              style={{ flexShrink: 1 }}
+              style={{ flexShrink: 1, marginHorizontal: -2, marginTop: -2 }}
             >
             <FitText style={[type.body, { color: colors.muted }]} numberOfLines={2}>
               {notice.title}

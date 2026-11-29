@@ -5,6 +5,7 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { DeleteIcon } from "@/components/delete-icon";
 import { GhostText } from "@/components/skeletons/boundary";
 import { selectHaptic } from "@/lib/haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import { ChatAvatar } from "@/features/chat/chat-avatar";
 import { threadStamp } from "@/features/chat/chat-time";
 import type { ChatThread } from "@/store/services/chat-api";
@@ -37,6 +38,7 @@ function ghostWidthFor(text: string | null | undefined, min: number, max: number
  * and tapping it is what creates the thread.
  */
 export function ThreadRow({
+  featured,
   onDelete,
   onLongPress,
   onPress,
@@ -44,6 +46,11 @@ export function ThreadRow({
   subtitle,
   thread,
 }: {
+  /**
+   * The tenant's property team chat (user, 2026-11-15): a soft gradient behind
+   * it, the tenant status bar's colours, so the one official line stands out.
+   */
+  featured?: boolean;
   /**
    * Picks the row out for deletion.
    *
@@ -64,7 +71,7 @@ export function ThreadRow({
   subtitle?: string | null;
   thread: ChatThread;
 }) {
-  const { colors, fonts, type } = useTheme();
+  const { colors, fonts, isDark, type } = useTheme();
   const started = Boolean(thread.lastMessageAt);
   // Not "is this a team thread" — "is the other side of it a PLACE?". Both
   // parties look at the same team thread and see different things: the tenant
@@ -93,9 +100,21 @@ export function ThreadRow({
         gap: spacing.sm + 2,
         // Left only. The rule below belongs to the text block, not to the row,
         // so it has to start after the avatar — see the wrapper beneath.
+        overflow: featured ? "hidden" : undefined,
         paddingLeft: spacing.lg,
       }}
     >
+      {featured ? (
+        <LinearGradient
+          colors={isDark
+            ? ["rgba(91, 124, 250, 0.26)", "rgba(180, 108, 240, 0.22)", "rgba(255, 154, 118, 0.18)"]
+            : ["rgba(91, 124, 250, 0.14)", "rgba(180, 108, 240, 0.11)", "rgba(255, 154, 118, 0.13)"]}
+          end={{ x: 1, y: 0.5 }}
+          pointerEvents="none"
+          start={{ x: 0, y: 0.5 }}
+          style={{ bottom: 0, left: 0, position: "absolute", right: 0, top: 0 }}
+        />
+      ) : null}
       <ChatAvatar
         name={thread.title}
         photoUrl={thread.counterpartPhotoUrl}
@@ -165,16 +184,19 @@ export function ThreadRow({
         <AnimatedPressable
           accessibilityLabel="Delete conversation"
           accessibilityRole="button"
-          hitSlop={10}
+          // Smaller mark (user, 2026-11-15); the wider touch area keeps it easy to hit.
+          hitSlop={14}
           onPress={onDelete}
           style={{ padding: 2 }}
         >
-          <DeleteIcon color={colors.danger} size={24} strokeWidth={2.2} />
+          <DeleteIcon color={colors.danger} size={19} strokeWidth={2.2} />
         </AnimatedPressable>
       ) : (
-      <View style={{ alignItems: "flex-end", gap: 6 }}>
+      // Never squeezed by a long preview: on a phone it gave way and "9 Nov" lost its
+      // month to a second line (user, 2026-11-21). One line, its own width.
+      <View style={{ alignItems: "flex-end", flexShrink: 0, gap: 6 }}>
         {started ? (
-          <GhostText ghostWidth={34} style={[type.caption, { color: colors.muted, fontSize: 11 }]}>
+          <GhostText fit={false} ghostWidth={34} numberOfLines={1} style={[type.caption, { color: colors.muted, fontSize: 11 }]}>
             {threadStamp(thread.lastMessageAt)}
           </GhostText>
         ) : null}

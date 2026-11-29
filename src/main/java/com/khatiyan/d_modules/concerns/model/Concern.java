@@ -117,6 +117,23 @@ public class Concern extends BaseEntity {
     @Column(name = "reopen_resolved_at")
     private Instant reopenResolvedAt;
 
+    /**
+     * When the concern first escalated (Attention or above). Never cleared, unlike
+     * the level, which resolving resets: concerns analytics counts escalations by
+     * it (2026-11-25).
+     */
+    @Column(name = "escalated_at")
+    private Instant escalatedAt;
+
+    /**
+     * When a taken-up concern was last picked up or reopened. In progress for 5
+     * days escalates it (user, 2026-11-27). A status note does NOT move it
+     * (user, 2026-11-27). Its own column, not updated_at, which the escalation
+     * sweep itself moves.
+     */
+    @Column(name = "last_activity_at")
+    private Instant lastActivityAt;
+
     @BatchSize(size = 50)
     @OneToMany(mappedBy = "concern", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ConcernPhoto> photos = new ArrayList<>();
@@ -195,6 +212,7 @@ public class Concern extends BaseEntity {
         this.assignedToUserId = assignedToUserId;
         this.assignedByUserId = assignedByUserId;
         this.assignedAt = assignedAt;
+        this.lastActivityAt = assignedAt;
         this.status = ConcernStatus.UNDER_REVIEW;
     }
 
@@ -215,6 +233,7 @@ public class Concern extends BaseEntity {
         this.assignedToUserId = assignedToUserId;
         this.assignedByUserId = assignedToUserId;
         this.assignedAt = assignedAt;
+        this.lastActivityAt = assignedAt;
         this.status = ConcernStatus.UNDER_REVIEW;
     }
 
@@ -226,6 +245,7 @@ public class Concern extends BaseEntity {
         this.assignedToUserId = assignedToUserId;
         this.inProgressByUserId = assignedToUserId;
         this.inProgressAt = inProgressAt;
+        this.lastActivityAt = inProgressAt;
         this.status = ConcernStatus.IN_PROGRESS;
         // Escalation level is preserved while a concern is worked on (only
         // cleared on resolve) so that releasing it sends it back to the
@@ -270,6 +290,7 @@ public class Concern extends BaseEntity {
         this.reopenReason = reopenReason;
         this.statusNote = null;
         this.reopenedAt = now;
+        this.lastActivityAt = now;
         this.reopenResolvedAt = null;
         
         this.resolvedByUserId = null;
@@ -299,10 +320,17 @@ public class Concern extends BaseEntity {
         }
 
         this.escalationLevel = nextLevel;
+        if (nextLevel != ConcernEscalationLevel.NONE && escalatedAt == null) {
+            this.escalatedAt = now;
+        }
         return true;
     }
 
     private ConcernEscalationLevel nextEscalationLevel(Instant now) {
+        if (status == ConcernStatus.IN_PROGRESS) {
+            return stalledEscalationLevel(now);
+        }
+
         if (status != ConcernStatus.OPEN && status != ConcernStatus.UNDER_REVIEW) {
             return ConcernEscalationLevel.NONE;
         }
@@ -312,6 +340,24 @@ public class Concern extends BaseEntity {
         }
 
         return ConcernEscalationLevel.fromWaitingAge(Duration.between(getCreatedAt(), now));
+    }
+
+    /**
+     * Taken up: the level rises with days since the last update, Urgent at 5 and
+     * Critical at 7. It never falls while the concern is worked on, so a level
+     * earned while waiting stays (releasing it sends it back to the escalation
+     * queue), and only resolving clears it.
+     */
+    private ConcernEscalationLevel stalledEscalationLevel(Instant now) {
+        Instant since = lastActivityAt != null ? lastActivityAt
+                : reopenedAt != null ? reopenedAt
+                : inProgressAt != null ? inProgressAt
+                : getCreatedAt();
+        if (since == null || now == null || now.isBefore(since)) {
+            return escalationLevel;
+        }
+        ConcernEscalationLevel stalled = ConcernEscalationLevel.fromIdleAge(Duration.between(since, now));
+        return stalled.ordinal() > escalationLevel.ordinal() ? stalled : escalationLevel;
     }
 
     private void ensureOpenForWork() {

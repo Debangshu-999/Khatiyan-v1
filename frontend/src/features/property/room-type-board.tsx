@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { AirVent, Bed, Fan, Pencil, Plus, type LucideProps } from "lucide-react-native";
+import { Bed, Pencil, Plus, type LucideProps } from "lucide-react-native";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 import type { ComponentType } from "react";
 
@@ -352,7 +353,7 @@ function TypeCard({
   const amenityCount = entry.amenities.length + entry.customAmenities.length;
   // A vent for AC and a fan for non-AC, beside the word, so the two variants
   // tell apart at a glance down a long list.
-  const VariantIcon = conditioning === "AC" ? AirVent : Fan;
+  const VariantIcon = conditioning === "AC" ? AcIcon : FanIcon;
 
   return (
     <Card style={{ gap: spacing.sm }}>

@@ -124,11 +124,11 @@ class TenanciesDueTodayTest {
         when(tenancies.findActiveByPropertyId(PROPERTY))
                 .thenReturn(List.of(TenancyResponse.from(fixedTermEnding(today))));
         when(billing.getPropertyBillingSummaryForDashboard(PROPERTY))
-                .thenReturn(new BillingDashboardSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+                .thenReturn(new BillingDashboardSummary(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, "2026-10"));
         when(billing.getPropertyDashboardMonths(PROPERTY, today.withDayOfMonth(1)))
                 .thenReturn(new BillingDashboardMonths(Set.of(), 0, 0, 0));
         when(concerns.getPropertyConcernSummary(OWNER, PROPERTY))
-                .thenReturn(new ConcernDashboardSummary(0, 0, 0, 0, 0, 0, 0, 0, 0));
+                .thenReturn(new ConcernDashboardSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         when(expenses.budgetSnapshot(PROPERTY, today.withDayOfMonth(1)))
                 .thenReturn(new ExpenseBudgetOverviewResponse(today.withDayOfMonth(1), null, 0, null, 0, null, 0, List.of(), 0,
                         com.khatiyan.d_modules.expense.model.BudgetIncomeMode.NONE, null, 0, 0));
@@ -137,7 +137,10 @@ class TenanciesDueTodayTest {
                 mock(com.khatiyan.d_modules.booking.BookingModule.class), mock(com.khatiyan.d_modules.lead.VisitModule.class),
                 7, mock(ActivityEventService.class), 10);
 
-        assertThat(service.getPropertyActionCenter(OWNER, PROPERTY).attention().exitsDueToday()).isEqualTo(1);
+        var attention = service.getPropertyActionCenter(OWNER, PROPERTY).attention();
+        assertThat(attention.exitsDueToday()).isEqualTo(1);
+        // Overdue payments opens Billing on the oldest overdue bill's month (user, 2026-11-27).
+        assertThat(attention.oldestOverdueMonth()).isEqualTo("2026-10");
         verify(properties).ensureCanManageProperty(OWNER, PROPERTY);
         verify(tenancies).findActiveByPropertyId(PROPERTY);
     }

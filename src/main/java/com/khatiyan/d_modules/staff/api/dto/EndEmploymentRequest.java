@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.staff.api.dto;
 
+import com.khatiyan.c_shared.time.AppTime;
 import java.time.LocalDate;
 
 import com.khatiyan.d_modules.staff.model.SalaryPaymentMethod;
@@ -31,6 +32,6 @@ public record EndEmploymentRequest(
 
     /** A future end date is a plan; anything else takes effect immediately. */
     public boolean isScheduled() {
-        return endDate != null && endDate.isAfter(LocalDate.now());
+        return endDate != null && endDate.isAfter(LocalDate.now(AppTime.ZONE));
     }
 }

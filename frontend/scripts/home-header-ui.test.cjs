@@ -112,14 +112,17 @@ test("workspace location restores the address, original location label and refre
   const Location = component("HomeLocationBar", {
     ...viewGlobals, useTheme, spacing, Ionicons: "Ionicons", Navigation: "Navigation", ActivityIndicator: "ActivityIndicator", ChevronDown: "ChevronDown", RefreshCw: "RefreshCw",
     locationTitle: (location) => location.city, locationAddress: (location) => location.displayAddress,
+    LocationAddressLine: "LocationAddressLine",
   });
   let refreshed = 0;
   const props = { inverse: true, compact: true, location: { status: "ready", city: "Kolkata", displayAddress: "A local address" }, onRefresh: () => refreshed++ };
   const original = Location(props);
   original.props.onPress(); assert.equal(refreshed, 1);
-  assert.equal(nodes(original, "Text").length, 2);
+  assert.equal(nodes(original, "Text").length, 1);
   assert.equal(nodes(original, "Text")[0].props.style.fontSize, 16);
-  assert.equal(nodes(original, "Text")[1].props.children, "A local address");
+  // The address line cuts a long address with "…" and keeps the pin code (2026-11-27).
+  assert.equal(nodes(original, "LocationAddressLine")[0].props.text, "A local address");
+  assert.equal(nodes(original, "LocationAddressLine")[0].props.fontSize, 11);
   assert.equal(nodes(original, "RefreshCw").length, 1);
 });
 

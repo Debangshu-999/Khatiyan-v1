@@ -13,5 +13,12 @@ public record ChatContactResponse(
     String name,
     /** OWNER, MANAGER or TENANT — for grouping the picker, not for permissions. */
     String role,
-    UUID existingThreadId
-) {}
+    UUID existingThreadId,
+    /** Their profile photo, for the picker's rows (user, 2026-11-29). Null when they have none. */
+    String photoUrl
+) {
+    /** Without the photo, as callers before 2026-11-29 build it. */
+    public ChatContactResponse(UUID userId, String name, String role, UUID existingThreadId) {
+        this(userId, name, role, existingThreadId, null);
+    }
+}

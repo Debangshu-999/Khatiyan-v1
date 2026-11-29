@@ -20,12 +20,13 @@ import { BillPaymentIntentsSheet } from "@/features/billing/bill-payment-intents
 import { TenantBillCard } from "@/features/billing/tenant-bill-card";
 import { TenantBillReceiptSheet } from "@/features/billing/tenant-bill-receipt-sheet";
 import { IconButton } from "@/features/owner/owner-ui";
-import { billTitle, isDamageBill, useListMyTenancyBillingCyclesQuery, type BillingCycle } from "@/store/services/billing-api";
+import { billTitle, isDamageBill, isElectricityBill, useListMyTenancyBillingCyclesQuery, type BillingCycle } from "@/store/services/billing-api";
 
-function matchesPastFilter(cycle: BillingCycle, filter: "ALL" | "RENT_CYCLE" | "DAMAGE" | "ONE_OFF") {
+function matchesPastFilter(cycle: BillingCycle, filter: "ALL" | "RENT_CYCLE" | "DAMAGE" | "ELECTRICITY" | "ONE_OFF") {
   if (filter === "RENT_CYCLE") return cycle.category === "RENT_CYCLE";
   if (filter === "DAMAGE") return cycle.category === "ONE_OFF" && isDamageBill(cycle);
-  if (filter === "ONE_OFF") return cycle.category === "ONE_OFF" && !isDamageBill(cycle);
+  if (filter === "ELECTRICITY") return cycle.category === "ONE_OFF" && isElectricityBill(cycle);
+  if (filter === "ONE_OFF") return cycle.category === "ONE_OFF" && !isDamageBill(cycle) && !isElectricityBill(cycle);
   return true;
 }
 import { useListMyLivePaymentIntentsQuery, type PaymentIntent } from "@/store/services/payment-intent-api";
@@ -46,7 +47,7 @@ const PAGE_SIZE = 5;
 /** How close to the bottom counts as "reached the end", in px. */
 const LOAD_MORE_THRESHOLD_PX = 240;
 
-type BillFilter = "ALL" | "RENT_CYCLE" | "DAMAGE" | "ONE_OFF";
+type BillFilter = "ALL" | "RENT_CYCLE" | "DAMAGE" | "ELECTRICITY" | "ONE_OFF";
 
 /**
  * Paid, or not paid.
@@ -197,6 +198,8 @@ export default function TenancyBillingHistoryScreen() {
           { count: past.filter((cycle) => cycle.category === "RENT_CYCLE").length, label: "Rent cycles", value: "RENT_CYCLE" },
           // Damage bills on their own, Others the rest of the one-offs (user, 2026-11-11).
           { count: past.filter((cycle) => matchesPastFilter(cycle, "DAMAGE")).length, label: "Damage bills", value: "DAMAGE" },
+          // Electricity bills on their own too (user, 2026-11-24).
+          { count: past.filter((cycle) => matchesPastFilter(cycle, "ELECTRICITY")).length, label: "Electricity bills", value: "ELECTRICITY" },
           { count: past.filter((cycle) => matchesPastFilter(cycle, "ONE_OFF")).length, label: "Others", value: "ONE_OFF" },
         ]}
         value={filter}

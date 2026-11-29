@@ -69,7 +69,8 @@ export function AgreementTemplateEditor({
   return (
     <View style={{ gap: spacing.xl }}>
       <View style={{ gap: spacing.sm }}>
-        <SectionHeading title="Main clauses" />
+        {/* With its count, as the miscellaneous clauses carry theirs (user, 2026-11-29). */}
+        <SectionHeading title={`Main clauses (${clauses.length})`} />
 
         <ClausePanel>
           {clauses.map((clause, index) => {
@@ -391,7 +392,8 @@ function SectionHeading({
   // Plain heading text, not the sub-header band (user, 2026-11-14).
   return (
     <View style={{ gap: 4 }}>
-      <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18, lineHeight: 24 }}>{title}</Text>
+      {/* A little smaller (user, 2026-11-29): Main and Miscellaneous clauses 17, the removed list 15. */}
+      <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: small ? 15 : 17, lineHeight: small ? 21 : 23 }}>{title}</Text>
       {description ? <Text style={[type.description, { color: colors.muted }]}>{description}</Text> : null}
     </View>
   );

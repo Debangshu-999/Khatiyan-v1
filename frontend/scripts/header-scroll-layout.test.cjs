@@ -138,6 +138,7 @@ function nativeHeaderHarness() {
       CompactHeaderBar: "CompactHeaderBar",
       CompactHeaderSlotContext: { Provider: "CompactHeaderSlot" },
       CompactScreenHeader: "CompactScreenHeader",
+      withoutFullStop: (text) => text?.replace(/\.+\s*$/, ""),
     },
     "@/components/header-note": { HeaderNote: "HeaderNote" },
     "@/components/header-scroll-layout": { SCREEN_HEADER_COLLAPSE_DISTANCE },

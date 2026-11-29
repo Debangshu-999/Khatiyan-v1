@@ -48,6 +48,12 @@ public class VerificationModule {
                 tenancyId, ownerUserId, propertyId, tenantUserId, attemptsByService, actorUserId);
     }
 
+    /** The tenant's Verified tenant badge, used as this tenancy's check (2026-11-28). */
+    public VerificationGrant recordFromBadge(UUID tenancyId, UUID ownerUserId, UUID propertyId, UUID tenantUserId,
+            com.khatiyan.a_auth.api.dto.VerifiedTenantBadge badge, UUID actorUserId) {
+        return verificationService.recordFromBadge(tenancyId, ownerUserId, propertyId, tenantUserId, badge, actorUserId);
+    }
+
     /** What was asked of this tenancy, for the owner's review and the tenant's list. */
     public List<VerificationGrant> grantsForTenancy(UUID tenancyId) {
         return verificationService.grantsForTenancy(tenancyId);
@@ -63,7 +69,12 @@ public class VerificationModule {
         return verificationService.isSatisfied(tenancyId);
     }
 
-    /** The owner gives a pending stay's tenant more tries. */
+    /** Refuses signing when the account's DOB or gender moved off the verified ones. */
+    public void requireVerifiedIdentityUnchanged(UUID tenancyId, UUID tenantUserId) {
+        verificationService.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId);
+    }
+
+    /** The owner gives a pending stay's tenant more tries. Never for Aadhaar. */
     public List<VerificationGrant> addAttempts(
             UUID tenancyId,
             UUID ownerUserId,
@@ -91,6 +102,12 @@ public class VerificationModule {
     }
 
     /** Where an attempt stands, checked again. */
+    /** A check done with an uploaded e-Aadhaar PDF, its signatures already confirmed (2026-11-28). */
+    public VerificationService.AttemptStatus completeWithAadhaarFile(
+            UUID grantId, UUID tenantUserId, com.khatiyan.d_modules.verification.provider.CredentialOutcome outcome) {
+        return verificationService.completeWithAadhaarFile(grantId, tenantUserId, outcome);
+    }
+
     public VerificationService.AttemptStatus refreshAttempt(UUID attemptId, UUID tenantUserId) {
         return verificationService.refreshAttempt(attemptId, tenantUserId);
     }

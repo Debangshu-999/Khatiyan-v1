@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.staff.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
@@ -64,6 +67,15 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 public class StaffService {
 
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     private final PropertyModule propertyModule;
@@ -124,7 +136,7 @@ public class StaffService {
     @Transactional(readOnly = true)
     public long totalPayableThisMonthPaise(UUID actorUserId, UUID propertyId) {
         ensureOwner(actorUserId, propertyId);
-        YearMonth yearMonth = YearMonth.now(IST);
+        YearMonth yearMonth = YearMonth.now(clock.withZone(IST));
         LocalDate payrollMonth = yearMonth.atDay(1);
         int daysInMonth = yearMonth.lengthOfMonth();
         long total = 0;
@@ -292,7 +304,7 @@ public class StaffService {
         // this and was told nothing would show the owner a date the server never
         // stored.
         LocalDate startedOn = member.getEmploymentStartDate();
-        boolean hasStarted = !startedOn.isAfter(LocalDate.now(IST));
+        boolean hasStarted = !startedOn.isAfter(LocalDate.now(clock.withZone(IST)));
 
         if (hasStarted && !startedOn.equals(request.employmentStartDate())) {
             throw new ValidationException(
@@ -359,7 +371,7 @@ public class StaffService {
                 request.paidOn(),
                 request.settlementNotes(),
                 actorUserId);
-        member.deactivate(java.time.LocalDate.now(), reason, optionalText(request.review()));
+        member.deactivate(java.time.LocalDate.now(clock), reason, optionalText(request.review()));
         log.info("Staff member employment ended propertyId={} staffReferenceCode={} actorUserId={}",
                 propertyId, staffReferenceCode, actorUserId);
         eventPublisher.publishEvent(new StaffMemberEndedEvent(propertyId, member.getFullName(), categoryName(member.getCategoryId()), actorUserId));
@@ -431,11 +443,11 @@ public class StaffService {
      * removal — far better than the end date at midnight, which reads as "Nh ago"
      * for the rest of the day. Falls back to the end date if no audit value.
      */
-    private static Instant removalInstant(Instant updatedAt, LocalDate endDate) {
+    private Instant removalInstant(Instant updatedAt, LocalDate endDate) {
         if (updatedAt != null) {
             return updatedAt;
         }
-        return endDate != null ? toInstant(endDate) : Instant.now();
+        return endDate != null ? toInstant(endDate) : Instant.now(clock);
     }
 
     @Transactional(readOnly = true)
@@ -666,15 +678,15 @@ public class StaffService {
         }
     }
 
-    private static Integer age(LocalDate dateOfBirth) {
-        if (dateOfBirth == null || dateOfBirth.isAfter(LocalDate.now())) {
+    private Integer age(LocalDate dateOfBirth) {
+        if (dateOfBirth == null || dateOfBirth.isAfter(LocalDate.now(clock))) {
             return null;
         }
-        return Period.between(dateOfBirth, LocalDate.now()).getYears();
+        return Period.between(dateOfBirth, LocalDate.now(clock)).getYears();
     }
 
-    private static Instant verifiedAt(IdentityVerificationStatus status) {
-        return status == IdentityVerificationStatus.VERIFIED ? Instant.now() : null;
+    private Instant verifiedAt(IdentityVerificationStatus status) {
+        return status == IdentityVerificationStatus.VERIFIED ? Instant.now(clock) : null;
     }
 
     private static String requiredText(String value, String label) {

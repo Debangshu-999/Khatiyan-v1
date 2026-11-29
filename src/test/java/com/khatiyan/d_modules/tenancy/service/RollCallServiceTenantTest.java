@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -88,20 +89,25 @@ class RollCallServiceTenantTest {
         when(tenancies.findByUserIdAndActiveTrue(TENANT)).thenReturn(Optional.of(tenancy));
         when(tenancies.findByUserIdAndActiveTrueForUpdate(TENANT)).thenReturn(Optional.of(tenancy));
         at(PropertyType.PG, LAT, LNG);
-        setting = RollCallSetting.offFor(tenancy.getPropertyId());
-        setting.update(true, true, 21 * 60, 60);
-        when(settings.findById(tenancy.getPropertyId())).thenReturn(Optional.of(setting));
+        configure(true, true, 21 * 60, 60);
         when(wifi.findByPropertyIdOrderByCreatedAtAsc(tenancy.getPropertyId()))
                 .thenReturn(List.of(RollCallWifi.add(tenancy.getPropertyId(), ROUTER, "SkyLux", OWNER)));
         when(marks.save(any(RollCallMark.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
+    /** A property set up this way from the start (a fresh setting, so the window runs at once). */
+    private void configure(boolean enabled, boolean autoCheckIn, Integer startMinute, Integer endMinute) {
+        setting = RollCallSetting.offFor(tenancy.getPropertyId());
+        setting.update(enabled, autoCheckIn, startMinute, endMinute, LocalDateTime.of(2026, 11, 15, 12, 0));
+        when(settings.findById(tenancy.getPropertyId())).thenReturn(Optional.of(setting));
+    }
+
     @Test
     void offOrNoWindowIsNotAvailable() {
-        setting.update(false, true, 21 * 60, 60);
+        configure(false, true, 21 * 60, 60);
         assertThat(service.mine(TENANT).available()).isFalse();
 
-        setting.update(true, true, null, null);
+        configure(true, true, null, null);
         assertThat(service.mine(TENANT).available()).isFalse();
     }
 
@@ -186,7 +192,7 @@ class RollCallServiceTenantTest {
 
     @Test
     void automaticCheckInOffVerifiesNothing() {
-        setting.update(true, false, 21 * 60, 60);
+        configure(true, false, 21 * 60, 60);
 
         var today = service.checkIn(TENANT, new RollCallCheckInRequest(ROUTER, LAT, LNG, 5.0, false));
 
@@ -229,7 +235,7 @@ class RollCallServiceTenantTest {
 
     @Test
     void outsideTheWindowIsRefused() {
-        setting.update(true, true, 6 * 60, 7 * 60);
+        configure(true, true, 6 * 60, 7 * 60);
 
         assertThatThrownBy(() -> service.markPresent(TENANT))
                 .isInstanceOf(ValidationException.class)

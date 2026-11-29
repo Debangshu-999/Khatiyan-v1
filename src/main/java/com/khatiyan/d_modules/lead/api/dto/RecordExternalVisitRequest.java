@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.lead.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -25,7 +26,7 @@ import jakarta.validation.constraints.Size;
  *                   both or neither (user, 2026-10-19). Neither is the whole day
  */
 public record RecordExternalVisitRequest(
-        @NotBlank(message = "Enter their name.") @Size(max = 120) String name,
+        @NotBlank(message = "Enter their name.") @Size(max = 120) @EnglishName String name,
         @NotBlank(message = "Enter their phone number.") String phone,
         LocalDate visitedOn,
         LocalTime slotStart,

@@ -1,7 +1,9 @@
-import { PropsWithChildren } from "react";
-import { View, type ViewProps } from "react-native";
+import { PropsWithChildren, useCallback, useId, useRef } from "react";
+import { View, type LayoutChangeEvent, type ViewProps } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { setBottomBar } from "@/components/bottom-bar-store";
 import { COMPACT_SCREEN_HEADERS } from "@/components/compact-screen-header";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -38,10 +40,28 @@ export function pinnedFooterEdge(colors: { borderStrong: string }) {
   } as const;
 }
 
+/** The tab bar's row, which a footer on a tab screen sits on top of. */
+const TAB_BAR_ROW = 60;
+
 export function PinnedFooter({
+  aboveTabBar = false,
+  bare = false,
   children,
   onLayout,
+  solid = false,
 }: PropsWithChildren<{
+  /**
+   * On a tab screen, above the floating tab bar rather than behind it (user,
+   * 2026-11-21: the tenant's agreement). The bar clears the system inset itself.
+   */
+  aboveTabBar?: boolean;
+  /** The button alone: no strip, edge or shadow round it (user, 2026-11-21: the tenant's agreement). */
+  bare?: boolean;
+  /**
+   * With `bare`, the screen's own colour behind the buttons so nothing shows
+   * under them, still with no edge (user, 2026-11-29: the tenant's agreement).
+   */
+  solid?: boolean;
   /**
    * Reports the strip's real height.
    *
@@ -53,15 +73,37 @@ export function PinnedFooter({
 }>) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const bottom = aboveTabBar ? TAB_BAR_ROW + insets.bottom : 0;
+
+  // How far up the screen this footer reaches, told to the toast while this
+  // screen is focused so a toast sits just above it (user, 2026-11-27).
+  const id = useId();
+  const reach = useRef(0);
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      setBottomBar(id, reach.current);
+      return () => {
+        focused.current = false;
+        setBottomBar(id, null);
+      };
+    }, [id]),
+  );
+  function measure(event: LayoutChangeEvent) {
+    reach.current = event.nativeEvent.layout.height + bottom;
+    if (focused.current) setBottomBar(id, reach.current);
+    onLayout?.(event);
+  }
 
   return (
     <View
-      onLayout={onLayout}
+      onLayout={measure}
       pointerEvents="box-none"
       style={{
-        ...pinnedFooterEdge(colors),
-        backgroundColor: COMPACT_SCREEN_HEADERS ? colors.surface : colors.background,
-        bottom: 0,
+        ...(bare ? null : pinnedFooterEdge(colors)),
+        backgroundColor: bare ? (solid ? colors.background : "transparent") : COMPACT_SCREEN_HEADERS ? colors.surface : colors.background,
+        bottom,
         left: 0,
         position: "absolute",
         right: 0,
@@ -71,7 +113,7 @@ export function PinnedFooter({
         // the button sat flush against it. Where there is no inset this is still
         // just the gap, so nothing changes on iOS gesture bars or the web.
         // md matches the Property filters page (user, 2026-11-01).
-        paddingBottom: insets.bottom + spacing.md,
+        paddingBottom: (aboveTabBar ? 0 : insets.bottom) + spacing.md,
         paddingHorizontal: spacing.lg,
         paddingTop: spacing.md,
       }}

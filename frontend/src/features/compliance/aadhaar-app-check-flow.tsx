@@ -310,7 +310,7 @@ export function AadhaarAppCheckFlow({
             title="Name matching"
           />
           <InstructionPoint
-            body="Your date of birth and gender are taken from your Aadhaar and replace what is in your account. They are locked afterwards. You must be 18 or older."
+            body="Your date of birth and gender are taken from your Aadhaar and replace what is in your account. They are locked once you sign the agreement. You must be 18 or older."
             number={2}
             title="Details from your Aadhaar"
           />
@@ -383,7 +383,9 @@ export function AadhaarAppCheckFlow({
             label={startState.isLoading ? "Please wait…" : "I'm signed up, verify now"}
             onPress={() => void verifyNow()}
           />
-          <StepCaption>{`Verifying uses one attempt. ${attemptsLeft} left.`}</StepCaption>
+          <StepCaption>
+            {attemptsLeft === null ? "You can try again if it does not pass." : `Verifying uses one attempt. ${attemptsLeft} left.`}
+          </StepCaption>
           {checkSkipped ? (
             <StepCaption>Debug build without the Aadhaar App check. Skipped for testing.</StepCaption>
           ) : null}

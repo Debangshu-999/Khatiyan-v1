@@ -153,7 +153,8 @@ public class SmartSearchRanker {
         // ---- filters the app already has --------------------------------
         if (args.pgFor() != null) {
             requirements++;
-            boolean ok = property.pgFor() == args.pgFor() || property.pgFor().name().equals("ANYONE");
+            // Exactly that audience: a co-ed PG is not a girls' PG (user, 2026-11-21).
+            boolean ok = property.pgFor() == args.pgFor();
             record(ok, matched, missed, "for " + humanise(args.pgFor().name()), "not for " + humanise(args.pgFor().name()));
         }
         if (args.preferredFor() != null) {

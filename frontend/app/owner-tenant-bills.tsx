@@ -24,7 +24,6 @@ import { errorMessage } from "@/features/forms/server-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { useToast } from "@/components/toast";
 import { useAvailableAccounts } from "@/features/account/accounts";
-import { NoticeBar } from "@/features/owner/owner-ui";
 import { ActionButton, ConfirmDialog, FormInput, ViewOnlyChip, formatMoneyPaise } from "@/features/owner/owner-ui";
 import { BillCard, compareByPeriodDesc } from "@/features/owner/bill-views";
 import { useAppSelector } from "@/store/hooks";
@@ -237,7 +236,12 @@ function TenantPicker({ onSelect, propertyId }: { onSelect: (tenancy: TenancySum
   // Active tenancies only — a tenant's bills are always viewed in the context
   // of their current stay; past tenancies are out of scope here.
   const tenanciesQuery = useListPropertyTenanciesQuery({ propertyId }, { skip: !propertyId });
-  const tenancies = tenanciesQuery.data ?? [];
+  // Not anyone whose agreement is unsigned: they are not a tenant, and have no bills, until
+  // they accept it (user, 2026-11-21).
+  const tenancies = useMemo(
+    () => (tenanciesQuery.data ?? []).filter((tenancy) => tenancy.status !== "PENDING_ACCEPTANCE"),
+    [tenanciesQuery.data],
+  );
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -493,14 +497,8 @@ function AddOneOffBillSheet({ onClose, tenancy }: { onClose: () => void; tenancy
     // the keyboard itself and applies the avoider on iOS only.
     <>
       <SheetShell onClose={onClose} title="Add a bill">
-        {/* An explanation, not a precaution — so the blue tone rather than
-            amber. NoticeBar takes plain text, which costs the bolded
-            "one-off bill"; the title says it instead. */}
-        <NoticeBar
-          message={`For ${tenancy.tenantName ?? "this tenant"} — it stands on its own and is due today, not part of any rent cycle. Use it when a charge cannot wait for the next cycle.`}
-          title="This is a one-off bill"
-          tone="info"
-        />
+        {/* One line, not a notice box (user, 2026-11-27). */}
+        <Text style={[type.description, { color: colors.muted }]}>Raises a one-off bill due today.</Text>
 
         <FormInput
           error={form.errors.amount}

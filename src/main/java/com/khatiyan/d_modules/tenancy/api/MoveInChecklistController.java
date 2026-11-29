@@ -37,6 +37,24 @@ public class MoveInChecklistController {
                 .orElseGet(() -> org.springframework.http.ResponseEntity.noContent().build());
     }
 
+    /** The tenant disputes items, a reason each (2026-11-21). */
+    @PostMapping("/dispute")
+    public MoveInChecklistResponse dispute(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID tenancyId,
+            @Valid @RequestBody com.khatiyan.d_modules.tenancy.api.dto.DisputeMoveInChecklistRequest request) {
+        return service.dispute(user.userId(), tenancyId, request);
+    }
+
+    /** Management answers every disputed item. */
+    @PostMapping("/resolve")
+    public MoveInChecklistResponse resolve(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID tenancyId,
+            @Valid @RequestBody com.khatiyan.d_modules.tenancy.api.dto.ResolveMoveInChecklistRequest request) {
+        return service.resolve(user.userId(), tenancyId, request);
+    }
+
     @PostMapping("/response")
     public MoveInChecklistResponse respond(
             @AuthenticationPrincipal UserPrincipal user,

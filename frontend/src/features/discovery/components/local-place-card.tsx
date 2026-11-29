@@ -4,6 +4,7 @@ import { Card } from "@/components/card";
 import type { PropertyLocalPlace } from "@/store/services/discovery-api";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
+import { roomForIndianScript } from "@/features/translation/indian-script";
 
 import { formatDistance } from "../discovery-format";
 import { DiscoveryButton } from "./discovery-button";
@@ -37,7 +38,7 @@ export function LocalPlaceCard({ place }: LocalPlaceCardProps) {
         <Text style={{ color: colors.primary, fontWeight: "800" }}>
           {formatDistance(place.distanceKm)}
         </Text>
-        <Text style={{ color: colors.muted, lineHeight: 20 }}>
+        <Text style={{ color: colors.muted, lineHeight: roomForIndianScript(place.description || place.addressText, 20) }}>
           {place.description || place.addressText}
         </Text>
       </View>

@@ -1,9 +1,13 @@
 import { InitialsAvatar } from "@/features/enquiry/enquiry-tags";
+import Svg, { Circle } from "react-native-svg";
 import { formatIndianPhone } from "@/features/owner/phone-display";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Animated, Image, PanResponder, Text, View } from "react-native";
-import { AlertTriangle, CalendarDays, CheckCircle2, Clock3, LogOut, Phone, XCircle, type LucideProps } from "lucide-react-native";
+import { AlertTriangle, BadgeCheck, CalendarDays, CheckCircle2, Clock3, LogOut, Phone, XCircle, type LucideProps } from "lucide-react-native";
+import { VerifiedTenantModal } from "@/features/account/verified-tenant-modal";
+import { useLazyGetTenantIdentityChecksQuery } from "@/store/services/compliance-api";
+import type { VerifiedTenantBadge } from "@/store/services/auth-api";
 
 import { CardNameRow, CardStatus, cardText, smallerCardText } from "@/components/card-name-row";
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -67,23 +71,39 @@ export function TenancyListTabs({
  * the phone. Still opens the profile, for the pending card, which has no View
  * profile button.
  */
-function TenantNameButton({ code, name, onPress, phone }: { code: string; name: string; onPress: () => void; phone: string | null }) {
+function TenantNameButton({
+  code,
+  name,
+  onPress,
+  phone,
+  tenancyId,
+  verified,
+}: {
+  code: string;
+  name: string;
+  onPress: () => void;
+  phone: string | null;
+  tenancyId: string;
+  verified: boolean;
+}) {
   const { colors, fonts, type } = useTheme();
+  const [loadBadge] = useLazyGetTenantIdentityChecksQuery();
+  const [badge, setBadge] = useState<VerifiedTenantBadge | null>(null);
 
-  return (
-    <AnimatedPressable
-      accessibilityLabel={`View ${name}'s profile`}
-      accessibilityRole="button"
-      hitSlop={8}
-      onPress={onPress}
-      style={{ alignSelf: "flex-start", gap: 2 }}
-    >
+  const nameRow = (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 3 }}>
       <FitText
         numberOfLines={1}
-        style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: cardText(21), lineHeight: 24 }}
+        style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: cardText(21), lineHeight: 24 }}
       >
         {cardName(name)}
       </FitText>
+      {/* The green badge after a Verified tenant's name (user, 2026-11-28). */}
+      {verified ? <BadgeCheck color="#FFFFFF" fill="#4ADE80" size={18} strokeWidth={2.2} /> : null}
+    </View>
+  );
+  const details = (
+    <>
       <FitText numberOfLines={1} selectable style={[smallerCardText(type.description), { color: colors.muted }]}>
         {code}
       </FitText>
@@ -93,7 +113,46 @@ function TenantNameButton({ code, name, onPress, phone }: { code: string; name: 
           {phone ? formatIndianPhone(phone) : "Phone unavailable"}
         </FitText>
       </View>
-    </AnimatedPressable>
+    </>
+  );
+
+  if (!verified) {
+    return (
+      <AnimatedPressable
+        accessibilityLabel={`View ${name}'s profile`}
+        accessibilityRole="button"
+        hitSlop={8}
+        onPress={onPress}
+        style={{ alignSelf: "flex-start", gap: 2 }}
+      >
+        {nameRow}
+        {details}
+      </AnimatedPressable>
+    );
+  }
+
+  // A Verified tenant: the whole name opens the badge, the lines under it the profile.
+  return (
+    <View style={{ alignSelf: "flex-start", gap: 2 }}>
+      <AnimatedPressable
+        accessibilityLabel={`${name}, verified tenant. Open the badge`}
+        accessibilityRole="button"
+        hitSlop={6}
+        onPress={() => {
+          void loadBadge(tenancyId, true)
+            .unwrap()
+            .then((checks) => setBadge(checks.verifiedTenant))
+            .catch(() => onPress());
+        }}
+        style={{ alignSelf: "flex-start" }}
+      >
+        {nameRow}
+      </AnimatedPressable>
+      <AnimatedPressable accessibilityLabel={`View ${name}'s profile`} accessibilityRole="button" hitSlop={6} onPress={onPress} style={{ gap: 2 }}>
+        {details}
+      </AnimatedPressable>
+      {badge ? <VerifiedTenantModal badge={badge} maskDob onClose={() => setBadge(null)} /> : null}
+    </View>
   );
 }
 
@@ -143,6 +202,10 @@ export function ActiveTenancyCard({
   // The server's one checkout date. Picking plannedEndDate only for daily
   // stays left every fixed term with no date here: no End button, no badge.
   const endDate = tenancy.checkoutDate;
+  const showEndDate = Boolean(endDate) && !(tenancy.fixedTerm && endDate === tenancy.agreementEndDate);
+  // An indefinite stay with an end date shows only that date; with none, the
+  // start date (user, 2026-11-27). A fixed term keeps its start date.
+  const showStartDate = tenancy.fixedTerm || !showEndDate;
   const canEnd = endDate != null && endDate <= today;
   // A stay past its date shows as Pending exit through its status. Before the
   // nightly sweep reaches it, this badge says the same thing.
@@ -168,15 +231,31 @@ export function ActiveTenancyCard({
           tone: "warning",
         };
   const shownChips = timingChipOnly && endsChip ? [endsChip] : statusChips;
+  // The avatar's broken ring (user, 2026-11-27): red past the checkout date,
+  // yellow on notice, blue while active. Nothing for any other state.
+  const avatarRing = pastDue || tenancy.status === "PENDING_EXIT"
+    ? colors.danger
+    : tenancy.status === "ON_NOTICE" || tenancy.status === "ON_PREMATURE_NOTICE"
+      ? AMBER_RING
+      : tenancy.status === "ACTIVE"
+        ? colors.primary
+        : null;
 
   return (
     // The tighter padding the booking cards use, so the top is compact (user, 2026-11-01).
     <Card style={{ borderRadius: radii.card, padding: spacing.md }}>
       <View style={{ gap: spacing.md }}>
         <CardNameRow rowStyle={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
-          <TenantAvatar name={tenancy.tenantName} photoUrl={tenancy.tenantPhotoUrl} />
+          <TenantAvatar name={tenancy.tenantName} photoUrl={tenancy.tenantPhotoUrl} ring={avatarRing} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <TenantNameButton code={tenancy.referenceCode} name={tenantName} onPress={onOpen} phone={tenancy.tenantPhone} />
+            <TenantNameButton
+              code={tenancy.referenceCode}
+              name={tenantName}
+              onPress={onOpen}
+              phone={tenancy.tenantPhone}
+              tenancyId={tenancy.id}
+              verified={tenancy.tenantVerified === true}
+            />
           </View>
           <CardStatus><TenancyStatusCarousel chips={shownChips} /></CardStatus>
         </CardNameRow>
@@ -187,9 +266,15 @@ export function ActiveTenancyCard({
           <TenancyMetric flex={0.75} label="Room" value={roomLabel ?? "Unavailable"} />
           <MetricDivider />
           <TenancyMetric flex={1.3} label="Rent" value={`${formatMoneyPaise(rentAmount)} ${rentSuffix}`} />
-          <MetricDivider />
-          <TenancyMetric flex={1} label={tenancy.status === "SCHEDULED" ? "Starts" : "Started"} value={formatDate(tenancy.startDate)} />
-          {endDate ? (
+          {showStartDate ? (
+            <>
+              <MetricDivider />
+              <TenancyMetric flex={1} label="Start date" value={formatDate(tenancy.startDate)} />
+            </>
+          ) : null}
+          {/* Not a fixed term's own end: the card stays on what changes (user, 2026-11-21).
+              A notice or a daily checkout still shows its date. */}
+          {showEndDate && endDate ? (
             <>
               <MetricDivider />
               <TenancyMetric flex={1} label="End date" value={formatDate(endDate)} />
@@ -200,9 +285,10 @@ export function ActiveTenancyCard({
 
       {awaitingAgreement && (removable || onProvideAttempts || agreementExpiresAt) ? (
         <View style={{ gap: spacing.xs, marginTop: spacing.sm }}>
-          {removable || onProvideAttempts ? (
+          {removable || (onProvideAttempts && !tenancy.idCheckConfirmed) ? (
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              {onProvideAttempts ? (
+              {/* A manual ID check settled who they are: nothing to order (user, 2026-11-21). */}
+              {onProvideAttempts && !tenancy.idCheckConfirmed ? (
                 <ActionButton label="Verification" onPress={onProvideAttempts} variant="soft" />
               ) : null}
               {/* Red fill, white text, for both ways a stay is ended here (user, 2026-10-28). */}
@@ -228,7 +314,7 @@ export function ActiveTenancyCard({
       ) : awaitingAgreement ? null : (
         // View profile alone until the stay can be ended, then End tenancy beside it on the right (user, 2026-11-01).
         <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
-          <ActionButton icon={FilledPersonIcon} label="View profile" onPress={onOpen} />
+          <ActionButton icon={FilledPersonIcon} label="View profile" onPress={onOpen} variant="gradient" />
           {canEndTenancy && canEnd ? (
             <ActionButton
               disabled={ending}
@@ -419,13 +505,17 @@ function FilledPersonIcon({ color, size }: LucideProps) {
   return <MaterialCommunityIcons color={color} name="account" size={typeof size === "number" ? size : 18} />;
 }
 
-/** The tenant's profile photo, or their initials without one or if it will not load (user, 2026-11-01). */
-export function TenantAvatar({ name, photoUrl }: { name: string | null; photoUrl: string | null }) {
+/**
+ * The tenant's profile photo, or their initials without one or if it will not
+ * load (user, 2026-11-01). With `ring`, a circle in that colour round it, broken
+ * into a few arcs with gaps between them (user, 2026-11-27: the tenancy card's
+ * state at a glance).
+ */
+export function TenantAvatar({ name, photoUrl, ring }: { name: string | null; photoUrl: string | null; ring?: string | null }) {
   const [failed, setFailed] = useState(false);
-  if (!photoUrl || failed) {
-    return <InitialsAvatar name={name} />;
-  }
-  return (
+  const face = !photoUrl || failed ? (
+    <InitialsAvatar name={name} />
+  ) : (
     <Image
       accessibilityIgnoresInvertColors
       onError={() => setFailed(true)}
@@ -434,7 +524,37 @@ export function TenantAvatar({ name, photoUrl }: { name: string | null; photoUrl
       style={{ borderRadius: 999, height: 42, width: 42 }}
     />
   );
+  if (!ring) {
+    return face;
+  }
+  return (
+    <View style={{ alignItems: "center", height: RING_BOX, justifyContent: "center", width: RING_BOX }}>
+      {/* In a positioned View: on web an absolute Svg paints over its siblings otherwise. */}
+      <View pointerEvents="none" style={{ height: RING_BOX, left: 0, position: "absolute", top: 0, width: RING_BOX }}>
+        <Svg height={RING_BOX} width={RING_BOX}>
+          <Circle
+            cx={RING_BOX / 2}
+            cy={RING_BOX / 2}
+            fill="none"
+            r={RING_RADIUS}
+            // One whole circle, not broken arcs (user, 2026-11-28).
+            stroke={ring}
+            strokeWidth={RING_STROKE}
+          />
+        </Svg>
+      </View>
+      {face}
+    </View>
+  );
 }
+
+/** On notice: a clear yellow, bright enough to read as a ring on white. */
+const AMBER_RING = "#F5A524";
+
+/** The ring's geometry: 42pt face, a 2pt clear gap, a 2.4pt stroke, one whole circle. */
+const RING_STROKE = 2.4;
+const RING_RADIUS = 21 + 2 + RING_STROKE / 2;
+const RING_BOX = Math.ceil((RING_RADIUS + RING_STROKE / 2) * 2);
 
 export function TenancyStatusChip({ chip, fill = false }: { chip: TenancyCardStatusChip; fill?: boolean }) {
   return chip.kind === "tenancy" ? (
@@ -445,23 +565,25 @@ export function TenancyStatusChip({ chip, fill = false }: { chip: TenancyCardSta
 }
 
 /**
- * "Expires in 3d", counted to the nightly run that removes an unsigned
- * agreement. Days, then hours, then minutes as it gets close.
+ * "Agreement expires in 3 days", counted to the nightly run that removes an
+ * unsigned agreement. Days, then hours, then minutes as it gets close. Words,
+ * not "3d", and it names what expires (user, 2026-11-21).
  */
 function expiresInLabel(expiresAt: string) {
   const remainingMs = new Date(expiresAt).getTime() - Date.now();
   if (Number.isNaN(remainingMs) || remainingMs <= 60_000) {
-    return "Expires soon";
+    return "Agreement expires soon";
   }
+  const unit = (count: number, word: string) => `Agreement expires in ${count} ${word}${count === 1 ? "" : "s"}`;
   const minutes = Math.floor(remainingMs / 60_000);
   if (minutes < 60) {
-    return `Expires in ${minutes}m`;
+    return unit(minutes, "minute");
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return `Expires in ${hours}h`;
+    return unit(hours, "hour");
   }
-  return `Expires in ${Math.floor(hours / 24)}d`;
+  return unit(Math.floor(hours / 24), "day");
 }
 
 function TenancyStatusBadge({ fill = false, status }: { fill?: boolean; status: TenancySummary["status"] }) {
@@ -493,14 +615,15 @@ function TenancyStatusBadge({ fill = false, status }: { fill?: boolean; status: 
       }}
     >
       <Icon color={display.color} size={13} strokeWidth={2.3} />
+      {/* Just "Pending" on the card chip (user, 2026-11-21). */}
       <Text style={{ color: display.color, fontFamily: fonts.sansBold, fontSize: cardText(11) }}>
-        {tenancyStatusLabel(status)}
+        {status === "PENDING_ACCEPTANCE" ? "Pending" : tenancyStatusLabel(status)}
       </Text>
     </View>
   );
 }
 
-function TenancyTimingBadge({ fill = false, label, tone }: { fill?: boolean; label: string; tone: "danger" | "warning" }) {
+export function TenancyTimingBadge({ fill = false, label, tone }: { fill?: boolean; label: string; tone: "danger" | "warning" }) {
   const { colors, fonts } = useTheme();
   const backgroundColor = tone === "danger" ? colors.dangerSoft : colors.warningSoft;
   const color = tone === "danger" ? colors.danger : colors.warningText;
@@ -574,7 +697,7 @@ export function PastTenancyCard({ roomLabel, tenancy }: { roomLabel: string | nu
             </Text>
           </View>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <TenancyDetail compact label="Started" value={formatDate(tenancy.startDate)} />
+            <TenancyDetail compact label="Start date" value={formatDate(tenancy.startDate)} />
             <TenancyDetail compact label="Ended" value={tenancy.endDate ? formatDate(tenancy.endDate) : "No end date"} />
           </View>
         </View>

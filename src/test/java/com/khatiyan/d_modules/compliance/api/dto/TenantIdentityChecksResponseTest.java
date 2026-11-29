@@ -63,6 +63,21 @@ class TenantIdentityChecksResponseTest {
                 false);
 
         assertThat(response.manualCheck()).isEqualTo(new TenantIdentityChecksResponse.ManualCheck(
-                "PASSPORT", "7635", Gender.FEMALE, true, at, "Asha Roy"));
+                "PASSPORT", "7635", Gender.FEMALE, true, at, "Asha Roy", null));
+    }
+
+    /** The checker's role beside their name (user, 2026-11-21). */
+    @Test
+    void aManualCheckNamesTheCheckersRole() {
+        Instant at = Instant.parse("2026-10-01T05:00:00Z");
+
+        TenantIdentityChecksResponse response = TenantIdentityChecksResponse.of(
+                List.of(),
+                new IdCheckRecord("AADHAAR", "1234", Gender.MALE, true, at, UUID.randomUUID()),
+                "Asha Roy",
+                "OWNER",
+                false);
+
+        assertThat(response.manualCheck().checkedByRole()).isEqualTo("OWNER");
     }
 }

@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { Switch, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Info, Plus } from "lucide-react-native";
+
+import { AnimatedPressable } from "@/components/animated-pressable";
 
 import { LoadFailedCard, loadFailure } from "@/components/load-failed";
 import { AlertModal } from "@/components/alert-modal";
@@ -11,6 +14,7 @@ import { errorMessage } from "@/features/forms/server-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { formatIndianPhone } from "@/features/owner/phone-display";
 import { ActionButton } from "@/features/owner/owner-ui";
+import { ManagerAddIcon } from "@/features/quick-actions/action-icons";
 import {
   useGetManagerPermissionsQuery,
   useLazyGetManagerPermissionsQuery,
@@ -18,7 +22,8 @@ import {
   useReplaceManagerPermissionsMutation,
   type PropertyManager,
 } from "@/store/services/property-api";
-import { spacing } from "@/theme/spacing";
+import { cardShadow } from "@/theme/shadows";
+import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
 
@@ -43,7 +48,7 @@ const NO_PERSON_ILLUSTRATION = require("../../../assets/empty-states/No-Person_5
  * chat access cannot hand it to anyone else.
  */
 export function ChatAccessListSheet({ onClose, propertyId }: { onClose: () => void; propertyId: string }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   const toast = useToast();
   // Refusals only — there is no field to correct on a list of switches.
   const errors = useFormErrors<never>();
@@ -122,37 +127,62 @@ export function ChatAccessListSheet({ onClose, propertyId }: { onClose: () => vo
 
   return (
     <>
-      {/* No title, no boxes, no lines (user, 2026-11-14), as on the property sheet. */}
+      {/* No title over the list (user, 2026-11-29): the card carries its own,
+          as the chat contact pickers do. */}
       <SheetShell size="tall" onClose={onClose} title="">
-        {/* One line, said once. Which managers can read tenant messages is the
-            question, and the sentence a reader needs is what it does NOT
-            touch — their own conversations are not the owner's to hand out. */}
-        <Text style={[type.modalDescription, { color: colors.muted }]}>
-          Managers you add can read and reply in Tenants. Their own chats and enquiries are not affected.
-        </Text>
+        {/* The manager drawing with its + mark, the title inside the card with
+            a line under it (user, 2026-11-29). */}
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderCurve: "continuous",
+            borderRadius: radii.card,
+            borderWidth: 1,
+            paddingHorizontal: spacing.md,
+            ...cardShadow(colors.shadow),
+          }}
+        >
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.sm + 2 }}>
+            <ManagerAddIcon size={24} />
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>Add manager</Text>
+          </View>
+          <View style={{ backgroundColor: colors.border, height: 1, marginBottom: spacing.xs, marginHorizontal: -spacing.md }} />
 
-        {managersQuery.isLoading ? <SkeletonList rows={3} /> : null}
+          {managersQuery.isLoading ? <SkeletonList rows={3} /> : null}
 
-        {!managersQuery.isLoading && managers.length === 0 ? (
-          <EmptyState
-            artwork={NO_PERSON_ILLUSTRATION}
-            compact
-            description="Add a manager to this property from Staff, then come back to give them the tenant conversations."
-            title="No managers yet"
-          />
+          {!managersQuery.isLoading && managers.length === 0 ? (
+            <EmptyState
+              artwork={NO_PERSON_ILLUSTRATION}
+              compact
+              description="Add a manager to this property from Staff, then come back to give them the tenant conversations."
+              title="No managers yet"
+            />
+          ) : null}
+
+          {managers.map((manager) => (
+            <ManagerAccessRow
+              key={manager.managerUserId}
+              manager={manager}
+              onChange={(next) =>
+                setDraft((current) => ({ ...current, [manager.managerUserId]: next }))
+              }
+              override={draft[manager.managerUserId]}
+              propertyId={propertyId}
+            />
+          ))}
+        </View>
+
+        {/* Just under the card, beside an i, smaller (user, 2026-11-29: no
+            extra gap on top of the body's own spacing). */}
+        {managers.length > 0 ? (
+          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.xs }}>
+            <Info color={colors.muted} size={14} strokeWidth={2.2} style={{ marginTop: 1 }} />
+            <Text style={{ color: colors.muted, flex: 1, fontSize: 12, lineHeight: 17 }}>
+              Managers you add here can reply to the tenants on their property management chat.
+            </Text>
+          </View>
         ) : null}
-
-        {managers.map((manager) => (
-          <ManagerAccessRow
-            key={manager.managerUserId}
-            manager={manager}
-            onChange={(next) =>
-              setDraft((current) => ({ ...current, [manager.managerUserId]: next }))
-            }
-            override={draft[manager.managerUserId]}
-            propertyId={propertyId}
-          />
-        ))}
 
         {managers.length > 0 ? (
           <ActionButton
@@ -229,17 +259,37 @@ function ManagerAccessRow({
         </Text>
       </View>
 
-      <Switch
-        accessibilityLabel={`Tenant conversations for ${manager.managerFullName}`}
-        // Not while the stored value is unknown: a switch that reads "off"
-        // before the answer arrives invites the owner to turn on something that
-        // was already on, and the save would then write a no-op over it.
+      {/* + Add for someone without it, Remove for someone with it, in place of a
+          switch (user, 2026-11-21). Not while the stored value is unknown: a
+          button that reads "Add" before the answer arrives invites adding
+          someone already added. */}
+      <AnimatedPressable
+        accessibilityLabel={on
+          ? `Remove ${manager.managerFullName} from tenant conversations`
+          : `Add ${manager.managerFullName} to tenant conversations`}
+        accessibilityRole="button"
         disabled={permissions.isLoading}
-        onValueChange={onChange}
-        thumbColor={colors.surface}
-        trackColor={{ false: colors.borderStrong, true: colors.primary }}
-        value={on}
-      />
+        hitSlop={8}
+        onPress={() => onChange(!on)}
+        style={{
+          alignItems: "center",
+          backgroundColor: colors.surface,
+          borderColor: on ? colors.danger : colors.primary,
+          borderRadius: 999,
+          borderWidth: 1.5,
+          flexDirection: "row",
+          gap: 3,
+          opacity: permissions.isLoading ? 0.5 : 1,
+          // Smaller, and Remove in words alone (user, 2026-11-21).
+          paddingHorizontal: spacing.sm + 2,
+          paddingVertical: 3,
+        }}
+      >
+        {on ? null : <Plus color={colors.primary} size={12} strokeWidth={2.6} />}
+        <Text style={{ color: on ? colors.danger : colors.primary, fontFamily: fonts.sansBold, fontSize: 12 }}>
+          {on ? "Remove" : "Add"}
+        </Text>
+      </AnimatedPressable>
     </View>
   );
 }

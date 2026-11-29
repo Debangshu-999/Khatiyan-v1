@@ -1,3 +1,7 @@
+import { DeviceFileError } from "@/lib/device-files";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { revealFocusedInput, useKeyboardRoom, useRevealOnKeyboard } from "@/components/use-keyboard-inset";
+import { billReminderText, billShareText, canRemind, openWhatsApp, whatsappNumber } from "@/lib/whatsapp";
 import { BillStatusMark } from "@/features/owner/status-filter-marks";
 import { CardNameRow, CardStatus, NAME_UNDER_STATUS, cardText, smallerCardText } from "@/components/card-name-row";
 import { FILTER_CHIP_RADIUS } from "@/components/filter-bubbles";
@@ -11,10 +15,11 @@ import { Animated, Easing, Keyboard, KeyboardAvoidingView, Linking, Modal, Platf
 import { AppTextInput } from "@/components/app-text-input";
 import { MoneyIcon, PaymentClaimsIcon } from "@/components/artwork-icon";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
+import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
 import { LinearGradient } from "expo-linear-gradient";
-import { AlertTriangle, ArrowLeft, ArrowRight, Banknote, CalendarCheck2, CalendarClock, CalendarDays, CalendarRange, CheckCircle2, ChevronDown, ChevronUp, Download, Eye, FileDown, FileText, Clock3, History, IndianRupee, Info, type LucideProps, MoreHorizontal, Percent, Plus, ReceiptText, RefreshCw, Repeat, Search, SlidersHorizontal, TimerReset, Undo2, Users, Wallet, WalletCards, X, XCircle } from "lucide-react-native";
+import { AlertTriangle, ArrowLeft, ArrowRight, Banknote, CalendarCheck2, CalendarClock, CalendarDays, CalendarRange, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Download, Eye, FileDown, FileText, Clock3, History, IndianRupee, Info, type LucideProps, MoreHorizontal, Percent, Plus, ReceiptText, RefreshCw, Repeat, Search, SlidersHorizontal, TimerReset, Undo2, Users, Wallet, WalletCards, X, XCircle } from "lucide-react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
@@ -34,12 +39,13 @@ import { SearchField, SearchFilterButton } from "@/components/search-field";
 import { AlertModal } from "@/components/alert-modal";
 import { classifyToast } from "@/components/toast";
 import { errorMessage, retryAfterSeconds } from "@/features/forms/server-error";
-import { NoticeBar, RequiredMark } from "@/features/owner/owner-ui";
+import { ActionButton as SharedActionButton, NoticeBar, RequiredMark } from "@/features/owner/owner-ui";
 import { SheetShell } from "@/components/sheet-shell";
 import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { OtpCodeEntry, RESEND_COOLDOWN_SECONDS } from "@/components/otp-code-sheet";
 import { blockCashCodes, useCashCodeWait, waitClock } from "@/features/billing/cash-code-block";
 import { BillCancellationReason, BillStatusPill, BillTotal } from "@/features/owner/bill-views";
+import { BillStatusArt, BillStatusMark as TicketStatusMark, DueChip, TearLine, TicketLink } from "@/features/billing/tenant-bill-card";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { FieldError } from "@/components/field-error";
 import { SingleOptionPicker } from "@/components/option-picker";
@@ -62,6 +68,7 @@ import {
   type ManualPaymentMethod,
   billTitle,
   isDamageBill,
+  isElectricityBill,
   useAddCycleDiscountMutation,
   useAddCycleExtraChargesMutation,
   useCancelOneOffBillMutation,
@@ -95,7 +102,7 @@ import { HowItWorksSheet, type HowItWorksStep } from "@/components/how-it-works-
 const NO_BILL_ILLUSTRATION = require("../assets/empty-states/No-Bill_512x436.png");
 
 type ActionMode = "menu" | "manual-payment" | "discount" | "extra-charge" | "cancel";
-type BillTypeFilter = "ALL" | "RENT" | "DAMAGE" | "OTHER";
+type BillTypeFilter = "ALL" | "RENT" | "DAMAGE" | "ELECTRICITY" | "OTHER";
 type PaymentHistoryStatus = "ON_TIME" | "OVERDUE" | "UNPAID";
 type ReportActionMode = "actions" | "month-picker";
 type SummaryFilter = "all" | "cycles" | "other" | "overdue" | "paid" | "unpaid" | "outstanding" | "collectable" | "discount";
@@ -139,6 +146,7 @@ const BILL_TYPE_OPTIONS: { label: string; value: BillTypeFilter }[] = [
   { label: "All", value: "ALL" },
   { label: "Rent cycles", value: "RENT" },
   { label: "Damage bills", value: "DAMAGE" },
+  { label: "Electricity bills", value: "ELECTRICITY" },
   { label: "Other bills", value: "OTHER" },
 ];
 
@@ -146,6 +154,7 @@ const BILL_TYPE_OPTIONS: { label: string; value: BillTypeFilter }[] = [
 const BILL_TYPE_NOUNS: Record<BillTypeFilter, string> = {
   ALL: "bill",
   DAMAGE: "damage bill",
+  ELECTRICITY: "electricity bill",
   OTHER: "other bill",
   RENT: "rent cycle",
 };
@@ -216,8 +225,10 @@ function filterBillsByType(cycles: BillingCycle[], filter: BillTypeFilter): Bill
       return cycles.filter((cycle) => cycle.category === "RENT_CYCLE");
     case "DAMAGE":
       return cycles.filter((cycle) => cycle.category === "ONE_OFF" && isDamageBill(cycle));
+    case "ELECTRICITY":
+      return cycles.filter((cycle) => cycle.category === "ONE_OFF" && isElectricityBill(cycle));
     case "OTHER":
-      return cycles.filter((cycle) => cycle.category === "ONE_OFF" && !isDamageBill(cycle));
+      return cycles.filter((cycle) => cycle.category === "ONE_OFF" && !isDamageBill(cycle) && !isElectricityBill(cycle));
     default:
       return cycles;
   }
@@ -351,7 +362,11 @@ export default function OwnerBillingScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [billingStatusFilter, setBillingStatusFilter] = useState<BillingStatusFilter>("ALL");
   const [statusPickerOpen, setStatusPickerOpen] = useState(false);
-  const [selectedMonth, setSelectedMonth] = useState(currentMonth());
+  // Opened on a given month when asked, like Overdue payments opening on the
+  // oldest overdue bill's month (user, 2026-11-27).
+  const { month: monthParam } = useLocalSearchParams<{ month?: string }>();
+  const openingMonth = typeof monthParam === "string" && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : currentMonth();
+  const [selectedMonth, setSelectedMonth] = useState(openingMonth);
   const [reportMonth, setReportMonth] = useState(currentMonth());
   const [selectedCycle, setSelectedCycle] = useState<BillingCycle | null>(null);
   const [actionMode, setActionMode] = useState<ActionMode | null>(null);
@@ -508,8 +523,8 @@ export default function OwnerBillingScreen() {
         token: accessToken,
       });
       setStatusMessage(`Receipt saved as ${fileName}`);
-    } catch {
-      setStatusMessage("Could not download the receipt. Please try again.");
+    } catch (error) {
+      setStatusMessage(error instanceof DeviceFileError ? error.message : "Could not download the receipt. Please try again.");
     }
   }
 
@@ -572,11 +587,7 @@ export default function OwnerBillingScreen() {
               owner is there the notice has served its purpose, and a banner
               announcing the page you are on is noise. */}
           {nextMonthOpen && summaryMonth !== nextMonth ? (
-            <NoticeBar
-              message={`Bills for ${monthName(nextMonth)} have started generating. Switch the month above to review or change them before they fall due.`}
-              title={`${monthName(nextMonth)} bills are now available`}
-              tone="warning"
-            />
+            <NextMonthBillsCard month={nextMonth} onReview={() => handleSummaryMonthChange(nextMonth)} />
           ) : null}
 
           {summaryLoading ? (
@@ -642,6 +653,7 @@ export default function OwnerBillingScreen() {
           onSelectMode={setActionMode}
           onViewPaymentDetails={setPaymentDetailsCycle}
           onViewReceipt={setReceiptCycle}
+          propertyName={selectedProperty?.name ?? null}
         />
       ) : null}
       {reportActionMode ? (
@@ -686,6 +698,8 @@ export default function OwnerBillingScreen() {
             setReceiptCycle(null);
           }}
           property={selectedProperty ?? null}
+          // Addressed to the tenant (user, 2026-11-15).
+          shareOnWhatsApp={{ phone: receiptCycle.tenantPhone }}
         />
       ) : null}
       {paymentDetailsCycle ? (
@@ -738,14 +752,12 @@ function ActiveSummarySection({
               hint="Rent cycles"
               icon={BillingCyclesIcon}
               label="Billing cycles"
-              onPress={() => onOpenFilter("cycles")}
               value={String(rentCycleCount)}
             />
             <SummaryTile
               hint={formatMoney(summary.overduePaise)}
               icon={OverdueBillIcon}
               label="Overdue"
-              onPress={() => onOpenFilter("overdue")}
               value={String(summary.overdueCount)}
             />
           </View>
@@ -755,14 +767,12 @@ function ActiveSummarySection({
               hint="Bills raised"
               icon={OtherBillsIcon}
               label="Other bills"
-              onPress={() => onOpenFilter("other")}
               value={String(oneOffCount)}
             />
             <SummaryTile
               hint="Cycles settled"
               icon={PaidBillIcon}
               label="Paid"
-              onPress={() => onOpenFilter("paid")}
               value={String(summary.paidCycleCount)}
             />
           </View>
@@ -772,14 +782,12 @@ function ActiveSummarySection({
               hint="Awaiting payment"
               icon={UnpaidBillIcon}
               label="Unpaid"
-              onPress={() => onOpenFilter("unpaid")}
               value={String(summary.unpaidCycleCount)}
             />
             <SummaryTile
               hint="This month"
               icon={DiscountBillIcon}
               label="Discount given"
-              onPress={() => onOpenFilter("discount")}
               value={formatMoney(summary.totalDiscountPaise)}
             />
           </View>
@@ -1272,6 +1280,35 @@ function HistorySummaryMetric({
   );
 }
 
+/**
+ * Next month's bills have started (user, 2026-11-26: redesigned from a warning bar). A warm
+ * card that says so and takes the owner there in one tap, instead of pointing at the switcher.
+ */
+function NextMonthBillsCard({ month, onReview }: { month: string; onReview: () => void }) {
+  const { colors, fonts } = useTheme();
+  const name = monthName(month);
+  return (
+    <View style={{ backgroundColor: colors.surface, borderColor: colors.borderStrong, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden", ...cardShadow(colors.shadow) }}>
+      <LinearGradient colors={["#FFF3C9", "#FFFFFF"]} end={{ x: 1, y: 1 }} start={{ x: 0, y: 0 }} style={{ gap: spacing.md, padding: spacing.md }}>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+          <View style={{ alignItems: "center", borderColor: colors.borderStrong, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, height: 44, justifyContent: "center", width: 44 }}>
+            <NewMonthBillsArt size={34} />
+          </View>
+          <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{`${name} bills are out`}</Text>
+            <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansMedium, fontSize: 12.5, lineHeight: 17 }}>
+              Review or change them before they fall due.
+            </Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: "row" }}>
+          <SharedActionButton compact label={`Review ${name}`} onPress={onReview} trailingIcon={ArrowRight} variant="gradient" />
+        </View>
+      </LinearGradient>
+    </View>
+  );
+}
+
 function UpcomingCyclesLink({ month, onPress, propertyId }: { month: string; onPress: () => void; propertyId: string }) {
   const { colors, fonts } = useTheme();
   // The upcoming screen's own first page, not a one-row copy of it: a separate
@@ -1282,59 +1319,51 @@ function UpcomingCyclesLink({ month, onPress, propertyId }: { month: string; onP
     { refetchOnMountOrArgChange: true, skip: !propertyId },
   );
   const data = upcomingQuery.currentData;
-  const hasUpcoming = (data?.totalElements ?? 0) > 0;
-  const nudge = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!hasUpcoming) {
-      nudge.stopAnimation();
-      nudge.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(nudge, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(nudge, { toValue: 0, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [hasUpcoming, nudge]);
-
-  const translateX = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, 6] });
-  const tint = hasUpcoming ? colors.primary : colors.muted;
+  const count = data?.totalElements ?? 0;
+  const hasUpcoming = count > 0;
 
   if (!data && upcomingQuery.isFetching) return <ActivityIndicator color={colors.muted} />;
   if (upcomingQuery.isError) return <LoadFailedCard error={upcomingQuery.error} onReload={() => void upcomingQuery.refetch()} />;
 
+  // A card row, not a floating pill (user, 2026-11-26): what is left and how many, then a chevron.
+  // Nothing left = the same card, quiet, opening nothing.
+  const body = (
+    <>
+      <View style={{ alignItems: "center", borderColor: colors.border, borderCurve: "continuous", borderRadius: 12, borderWidth: 1, height: 44, justifyContent: "center", width: 44 }}>
+        {/* Coloured art, not a line icon (user, 2026-11-26). */}
+        {hasUpcoming ? <UpcomingCycleArt size={34} /> : <CyclesGeneratedArt size={34} />}
+      </View>
+      <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
+          {hasUpcoming ? "Upcoming cycles" : "All cycles generated"}
+        </Text>
+        <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>
+          {hasUpcoming
+            ? `${count} ${count === 1 ? "bill" : "bills"} still to be generated for ${monthName(month)}`
+            : `Every bill for ${monthName(month)} is out`}
+        </Text>
+      </View>
+      {hasUpcoming ? <ChevronRight color={colors.muted} size={20} strokeWidth={2.2} /> : null}
+    </>
+  );
+  const frame = {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
+    borderCurve: "continuous",
+    borderRadius: radii.card,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.sm,
+    padding: spacing.md,
+    ...cardShadow(colors.shadow),
+  } as const;
+  if (!hasUpcoming) {
+    return <View style={frame}>{body}</View>;
+  }
   return (
-    <AnimatedPressable
-      accessibilityLabel={hasUpcoming ? "View upcoming cycles" : "All cycles generated"}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{
-        alignItems: "center",
-        alignSelf: "center",
-        backgroundColor: "transparent",
-        borderColor: hasUpcoming ? colors.primary : colors.border,
-        borderCurve: "continuous",
-        borderRadius: 999,
-        borderWidth: 1,
-        flexDirection: "row",
-        gap: spacing.xs,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.sm,
-      }}
-    >
-      <CalendarClock color={tint} size={16} strokeWidth={2.4} />
-      <Text style={{ color: tint, fontFamily: fonts.sans, fontSize: 14, fontWeight: hasUpcoming ? "900" : "700", letterSpacing: 0.3 }}>
-        {hasUpcoming ? "View upcoming cycles" : "All cycles generated"}
-      </Text>
-      {hasUpcoming ? (
-        <Animated.View style={{ transform: [{ translateX }] }}>
-          <ArrowRight color={tint} size={16} strokeWidth={2.6} />
-        </Animated.View>
-      ) : null}
+    <AnimatedPressable accessibilityLabel={`View ${count} upcoming cycles`} accessibilityRole="button" onPress={onPress} style={frame}>
+      {body}
     </AnimatedPressable>
   );
 }
@@ -1492,7 +1521,6 @@ function BillingCycleCard({
   // Owner actions only: a discount or charge added to the bill. System lines
   // (rent, deposit) and the lines a one-off bill was raised with are the bill
   // itself, so a bill nobody changed shows no history button at all.
-  const ownerActions = (cycle.lineItems ?? []).filter(isOwnerAction);
   // Two different questions, and they do NOT have the same answer. A cycle is
   // payable once its window opens (UNPAID/OVERDUE); a rent cycle is editable
   // only BEFORE that, while it is still UPCOMING — see the backend's
@@ -1500,143 +1528,102 @@ function BillingCycleCard({
   const payable = cycle.status === "UNPAID" || cycle.status === "OVERDUE";
   const tenantName = cycle.tenantNameSnapshot || `Tenant ${shortId(cycle.tenantUserId)}`;
 
+  const statusDisplay = billingCycleStatusDisplay(cycle);
+
   return (
+    // The tenant's ticket on the owner's side (user, 2026-11-27): the tenant's
+    // name where the tenant's card has the bill's, and the bill's name on the
+    // line under the total. Then the tear, the links with the status at their
+    // right end, and the owner's actions.
     <View
       style={{
         backgroundColor: colors.surface,
         borderColor: colors.border,
+        borderCurve: "continuous",
         borderRadius: radii.card,
         borderWidth: 1,
-        gap: spacing.md,
-        padding: spacing.md,
+        opacity: cycle.status === "CANCELLED" ? 0.82 : 1,
         ...cardShadow(colors.shadow),
       }}
     >
-      <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.md }}>
-        <View style={{ alignItems: "center", gap: spacing.xs }}>
-          <View style={{ alignItems: "center", height: 44, justifyContent: "center", width: 40 }}>
-            <ReceiptText color={colors.ink} size={29} strokeWidth={2} />
+      <View style={{ gap: spacing.md, padding: spacing.md, paddingBottom: spacing.sm }}>
+        <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.md }}>
+          <BillStatusArt cycle={cycle} />
+          <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+            <FitText numberOfLines={2} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: cardText(19), lineHeight: 24 }}>
+              {cardName(tenantName)}
+            </FitText>
+            <FitText numberOfLines={1} style={[smallerCardText(type.caption), { color: colors.kicker, fontFamily: fonts.sansMedium }]}>
+              {cycle.referenceCode}
+            </FitText>
           </View>
-          <AnimatedPressable
-            accessibilityLabel={`Payment window for ${cycle.referenceCode}`}
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={() => setWindowInfoOpen(true)}
-            style={{ alignItems: "center", height: 24, justifyContent: "center", width: 24 }}
-            tapLockMs={0}
-          >
-        <CircleHelp color={colors.kicker} size={16} strokeWidth={2.4} />
-          </AnimatedPressable>
-          {/* On every bill, rent cycle or one-off (2026-09-28): this bill's
-              payment claims, under the info icon. */}
-          {ownsProperty ? (
-            <AnimatedPressable
-              accessibilityLabel={`Payment claims for ${cycle.referenceCode}`}
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={() => setClaimsOpen(true)}
-              style={{ alignItems: "center", height: 24, justifyContent: "center", width: 24 }}
-              tapLockMs={0}
-            >
-              <PaymentClaimsIcon size={18} />
-            </AnimatedPressable>
-          ) : null}
-          {/* Only once something has been done to the bill. On an untouched one
-              it would open an empty sheet, which reads as broken. */}
-          {ownerActions.length > 0 ? (
-            <AnimatedPressable
-              accessibilityLabel={`Action history for ${cycle.referenceCode}`}
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={() => setHistoryOpen(true)}
-              style={{ alignItems: "center", height: 24, justifyContent: "center", width: 24 }}
-              tapLockMs={0}
-            >
-              <History color={colors.kicker} size={16} strokeWidth={2.4} />
-            </AnimatedPressable>
-          ) : null}
         </View>
 
-        <View style={{ flex: 1, gap: spacing.sm, minWidth: 0 }}>
-          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-            <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-              <FitText numberOfLines={1} style={[smallerCardText(type.eyebrow), { color: colors.kicker }]}>
-                {cycle.referenceCode}
-              </FitText>
-              <FitText numberOfLines={2} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: cardText(21), lineHeight: 25 }}>
-                {cardName(tenantName)}
-              </FitText>
-              <View style={{ marginTop: spacing.xs }}>
-                <BillTotal cycle={cycle} size={30} />
-              </View>
-            </View>
-            <View style={{ alignItems: "flex-end", flexShrink: 0, gap: spacing.sm, marginRight: -spacing.xs }}>
-                {NAME_UNDER_STATUS ? null : <BillStatusPill cycle={cycle} />}
-              <View style={{ alignItems: "flex-end", gap: 3 }}>
-                <Text style={[smallerCardText(type.eyebrow), { color: colors.kicker }]}>Due date</Text>
-                <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-                  <CalendarDays color={cycle.status === "OVERDUE" ? colors.danger : colors.ink} size={15} strokeWidth={2.2} />
-                  <Text
-                    style={{
-                      color: cycle.status === "OVERDUE" ? colors.danger : colors.ink,
-                      fontFamily: fonts.sansBold,
-                      fontSize: cardText(14),
-                    }}
-                  >
-                    {formatDate(cycle.rentDueDate)}
-                  </Text>
-                </View>
-              </View>
-            </View>
+        <View style={{ alignItems: "flex-end", flexDirection: "row", gap: spacing.md, justifyContent: "space-between" }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <BillTotal cycle={cycle} size={30} />
           </View>
-
+          <DueChip cycle={cycle} />
         </View>
-      </View>
 
-      <View style={{ backgroundColor: colors.border, height: 1 }} />
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        {cycle.category === "RENT_CYCLE" ? (
-          <RefreshCw color={colors.primary} size={17} strokeWidth={2.1} />
-        ) : (
-          <ReceiptText color={colors.primary} size={17} strokeWidth={2.1} />
-        )}
-        <FitText numberOfLines={2} style={[smallerCardText(type.body), { color: colors.muted, flex: 1, fontSize: cardText(13), lineHeight: 18 }]}>
+        {/* The bill's own name: the tenant's name took its place above. */}
+        <FitText numberOfLines={2} style={[smallerCardText(type.description), { color: colors.muted }]}>
           {billTitle(cycle)}
         </FitText>
-        {/* The status ends the period's row, so the card's contents start level with the icon (user, 2026-11-01). */}
-        {NAME_UNDER_STATUS ? <BillStatusPill cycle={cycle} /> : null}
       </View>
 
-      {/* Why it was cancelled, kept on the bill so it does not just turn grey. */}
-      {cycle.status === "CANCELLED" && cycle.cancellationReason ? (
-        <BillCancellationReason reason={cycle.cancellationReason} />
-      ) : null}
+      <TearLine />
 
-      {/* Recording the payment is the thing an owner does on a bill constantly;
-          receipts, discounts and extra charges are occasional. So it gets the
-          wide button and everything else lives behind the overflow dots. */}
-      {!readOnly && onAction ? (
-        // Fixed row height with both children stretched, so the pill and the
-        // circle are the same height by construction rather than by two
-        // separately-guessed numbers. ActionButton's flex:1 eats the rest of
-        // the width, so the pair spans the card edge to edge.
-        <View style={{ flexDirection: "row", gap: spacing.sm, height: BILL_ACTION_ROW_HEIGHT }}>
-          <ActionButton
-            disabled={!payable || !canManage}
-            fill
-            icon={Banknote}
-            label={markPaidLabel(cycle)}
-            onPress={() => onAction(cycle, "manual-payment")}
-          />
-          <OverflowDotsButton accessibilityLabel="More bill actions" onPress={() => onAction(cycle, "menu")} />
+      <View style={{ gap: spacing.sm, padding: spacing.md, paddingTop: spacing.sm }}>
+        {/* Tighter than the tenant's row: the owner's carries a fourth item (user, 2026-11-27). */}
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+          <TicketLink accessibilityLabel={`Bill policies for ${cycle.referenceCode}`} label="Bill policies" onPress={() => setWindowInfoOpen(true)}>
+            <CircleHelp color={colors.primary} size={15} strokeWidth={2.4} />
+          </TicketLink>
+          {/* On every bill, rent cycle or one-off (2026-09-28): this bill's
+              payment claims. Only the owner answers claims. */}
+          {ownsProperty ? (
+            <TicketLink accessibilityLabel={`Payment claims for ${cycle.referenceCode}`} label="Claims" onPress={() => setClaimsOpen(true)}>
+              <PaymentClaimsIcon size={16} />
+            </TicketLink>
+          ) : null}
+          {/* On every bill (user, 2026-11-27): an untouched one opens the sheet's empty state. */}
+          <TicketLink accessibilityLabel={`Action history for ${cycle.referenceCode}`} label="History" onPress={() => setHistoryOpen(true)}>
+            <History color={colors.primary} size={15} strokeWidth={2.4} />
+          </TicketLink>
+          <TicketStatusMark label={statusDisplay.label} tone={statusDisplay.tone} upcoming={cycle.status === "UPCOMING"} />
         </View>
-      ) : null}
 
-      {readOnly ? (
-        <Text style={[smallerCardText(type.description), { color: colors.muted }]}>
-          Open the billing screen to manage receipts and cycle actions.
-        </Text>
-      ) : null}
+        {/* Recording the payment is the thing an owner does on a bill constantly;
+            receipts, discounts and extra charges are occasional. So it gets the
+            wide button and everything else lives behind the overflow dots. */}
+        {!readOnly && onAction ? (
+          <View style={{ flexDirection: "row", gap: spacing.sm, height: BILL_ACTION_ROW_HEIGHT }}>
+            <ActionButton
+              disabled={!payable || !canManage}
+              fill
+              icon={Banknote}
+              label={markPaidLabel(cycle)}
+              onPress={() => onAction(cycle, "manual-payment")}
+            />
+            <OverflowDotsButton accessibilityLabel="More bill actions" onPress={() => onAction(cycle, "menu")} />
+          </View>
+        ) : null}
+
+        {/* Why it was cancelled: one plain line under the buttons, as on the
+            tenant's card, not the boxed note (user, 2026-11-27). */}
+        {cycle.status === "CANCELLED" && cycle.cancellationReason ? (
+          <FitText numberOfLines={1} style={[smallerCardText(type.caption), { color: colors.muted, lineHeight: 17 }]}>
+            Cancellation reason: {cycle.cancellationReason}
+          </FitText>
+        ) : null}
+
+        {readOnly ? (
+          <Text style={[smallerCardText(type.description), { color: colors.muted }]}>
+            Open the billing screen to manage receipts and cycle actions.
+          </Text>
+        ) : null}
+      </View>
 
       {historyOpen ? (
         <BillHistorySheet cycle={cycle} onClose={() => setHistoryOpen(false)} readOnly={readOnly || !canManage} />
@@ -1776,6 +1763,8 @@ function StatusText({ cycle }: { cycle: BillingCycle }) {
 }
 
 function BillingActionModal({
+  accessToken,
+  apiBaseUrl,
   canManage,
   cycle,
   mode,
@@ -1783,7 +1772,12 @@ function BillingActionModal({
   onSelectMode,
   onViewPaymentDetails,
   onViewReceipt,
+  propertyName,
 }: {
+  /** For sharing the receipt PDF (user, 2026-11-29): the same read everything
+      else on this screen uses. */
+  accessToken: string | null;
+  apiBaseUrl: string;
   canManage: boolean;
   cycle: BillingCycle;
   mode: ActionMode;
@@ -1791,6 +1785,8 @@ function BillingActionModal({
   onSelectMode: (mode: ActionMode) => void;
   onViewPaymentDetails: (cycle: BillingCycle) => void;
   onViewReceipt: (cycle: BillingCycle) => void;
+  /** For the WhatsApp reminder's first line. */
+  propertyName: string | null;
 }) {
   const { colors, fonts, type } = useTheme();
   // Starts unchosen. The proof section is revealed BY the choice, so defaulting
@@ -1833,25 +1829,13 @@ function BillingActionModal({
    * <p>This is SheetShell's fix, copied because this sheet is hand-rolled rather
    * than built on it. If that ever changes, delete this and use SheetShell.
    */
-  const [keyboardInset, setKeyboardInset] = useState(0);
-  useEffect(() => {
-    if (Platform.OS !== "android") {
-      return;
-    }
-
-    const onShow = Keyboard.addListener("keyboardDidShow", (event) =>
-      // Minus the safe-area inset: on a gesture-navigation device the keyboard's
-      // reported height already includes that strip, and counting it twice lifts
-      // the sheet a nav-bar's height too far.
-      setKeyboardInset(Math.max(0, event.endCoordinates.height - insets.bottom)),
-    );
-    const onHide = Keyboard.addListener("keyboardDidHide", () => setKeyboardInset(0));
-
-    return () => {
-      onShow.remove();
-      onHide.remove();
-    };
-  }, [insets.bottom]);
+  // The nudge sheet's keyboard, the smoothest (user, 2026-11-21): the room grows eased from the
+  // moment an input takes focus, inside the sheet, so the keyboard rises behind white. This sheet
+  // used to wait for Android to report the keyboard and then jump up on top of it.
+  const { room: keyboardRoom } = useKeyboardRoom(insets.bottom);
+  const sheetScroll = useRef<ScrollView>(null);
+  const sheetScrollTop = useRef(0);
+  useRevealOnKeyboard(() => revealFocusedInput(sheetScroll.current as never, sheetScrollTop.current));
   const toast = useToast();
   // Refusals get their own modal: they are things the reader cannot fix by
   // retyping (bill already paid, cycle locked, discount exceeds the payable
@@ -2218,7 +2202,7 @@ function BillingActionModal({
             the app. An inset card floating above the edge is the dialog
             language, and this is a sheet — it scrolls, it holds a form, and it
             has a button at its foot that wants the whole width. */}
-        <View
+        <Animated.View
           style={{
             backgroundColor: colors.surface,
             borderColor: colors.border,
@@ -2226,13 +2210,9 @@ function BillingActionModal({
             borderTopRightRadius: 22,
             borderWidth: 1,
             gap: spacing.md,
-            // Lifted clear of the keyboard rather than padded behind it, so the
-            // sheet's own bottom edge stays visible sitting on top of it.
-            marginBottom: keyboardInset,
             maxHeight: "100%",
-            // The safe-area inset is the nav bar's. With the keyboard up the
-            // keyboard covers it, so applying both leaves a dead strip.
-            paddingBottom: (keyboardInset > 0 ? 0 : insets.bottom) + spacing.lg,
+            // The nav bar's inset at rest, the keyboard's height with it up, which covers it.
+            paddingBottom: Animated.add(keyboardRoom, spacing.lg),
             paddingHorizontal: spacing.lg,
             paddingTop: spacing.lg,
           }}
@@ -2281,7 +2261,15 @@ function BillingActionModal({
           {/* The title line, under the title (user, 2026-11-09). */}
           <ModalTitleRule flush />
 
-          <ScrollView contentContainerStyle={{ gap: spacing.md }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flexShrink: 1 }}>
+          <ScrollView
+            contentContainerStyle={{ gap: spacing.md }}
+            keyboardShouldPersistTaps="handled"
+            onScroll={(event) => { sheetScrollTop.current = event.nativeEvent.contentOffset.y; }}
+            ref={sheetScroll}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            style={{ flexShrink: 1 }}
+          >
           {/* The next step of the same sheet, not a second sheet over it. A
               stacked sheet dimmed this one behind it and put two close buttons
               on screen for what is one act: taking the cash. */}
@@ -2319,6 +2307,30 @@ function BillingActionModal({
               {/* Only once there IS a payment. Before that the sheet would open
                   on four empty rows and a proof section with nothing in it,
                   which reads as a fault rather than as "not yet". */}
+              {/* WhatsApp, by hand from the person's own number (user, 2026-11-15): the
+                  bill to the tenant, and a reminder only while it is unpaid or overdue. */}
+              {cycle.status !== "CANCELLED" ? (
+                <ActionButton
+                  icon={WhatsAppIcon}
+                  label="Share on WhatsApp"
+                  onPress={() => {
+                    onClose();
+                    void openWhatsApp(cycle.tenantPhone, billShareText(cycle, propertyName, billTitle(cycle)));
+                  }}
+                  variant="secondary"
+                />
+              ) : null}
+              {canManage && canRemind(cycle) && whatsappNumber(cycle.tenantPhone) ? (
+                <ActionButton
+                  icon={WhatsAppIcon}
+                  label="Remind on WhatsApp"
+                  onPress={() => {
+                    onClose();
+                    void openWhatsApp(cycle.tenantPhone, billReminderText(cycle, propertyName, billTitle(cycle)));
+                  }}
+                  variant="secondary"
+                />
+              ) : null}
               {cycle.status === "PAID" ? (
                 <ActionButton
                   icon={Banknote}
@@ -2605,7 +2617,7 @@ function BillingActionModal({
               variant={mode === "cancel" ? "danger" : "primary"}
             />
           ) : null}
-        </View>
+        </Animated.View>
       </View>
       </KeyboardAvoidingView>
       )}
@@ -2958,25 +2970,23 @@ function CollectionSummaryCard({
   );
 }
 
+/** One month figure. Read only (user, 2026-11-26): the tiles no longer open a list of bills. */
 function SummaryTile({
   hint,
   icon: Icon,
   label,
-  onPress,
   value,
 }: {
   hint: string;
   icon: ComponentType<LucideProps>;
   label: string;
-  onPress: () => void;
   value: string;
 }) {
   const { colors, fonts, type } = useTheme();
 
   return (
-    <AnimatedPressable
-      accessibilityRole="button"
-      onPress={onPress}
+    <View
+      accessibilityLabel={`${label}: ${value}. ${hint}`}
       style={{
         alignItems: "center",
         backgroundColor: colors.surface,
@@ -3020,7 +3030,7 @@ function SummaryTile({
           {hint}
         </FitText>
       </View>
-    </AnimatedPressable>
+    </View>
   );
 }
 
@@ -3271,6 +3281,32 @@ function actionName(item: BillingCycleLineItem): string {
  * <p>Only owner actions. The rent and deposit lines are the bill itself, and
  * listing them here would bury the two or three things a person actually did.
  */
+/**
+ * The kind of a hand-added line in its own colour with its glyph, in sentence
+ * case (user, 2026-11-27): green for a discount, amber for an extra charge,
+ * red for a late fee.
+ */
+function ActionKind({ type: kind }: { type: string }) {
+  const { colors, fonts } = useTheme();
+  const display =
+    kind === "DISCOUNT"
+      ? { color: colors.jade, icon: Percent }
+      : kind === "LATE_FEE"
+        ? { color: colors.danger, icon: Clock3 }
+        : kind === "EXTRA_CHARGE"
+          ? { color: colors.warningText, icon: Plus }
+          : { color: colors.muted, icon: ReceiptText };
+  const Icon = display.icon;
+  return (
+    <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
+      <Icon color={display.color} size={14} strokeWidth={2.6} />
+      <Text style={{ color: display.color, fontFamily: fonts.sansBold, fontSize: 13 }}>
+        {ACTION_LABEL[kind] ?? humanizeToken(kind)}
+      </Text>
+    </View>
+  );
+}
+
 function BillHistorySheet({
   cycle,
   onClose,
@@ -3317,10 +3353,9 @@ function BillHistorySheet({
   return (
     <>
       <SheetShell size="tall" onClose={onClose} title="Action history">
-        <Text style={[type.modalDescription, { color: colors.muted }]}>
-          Everything added to {cycle.referenceCode} by hand. Reverting sets the line to zero and
-          recalculates the bill.
-        </Text>
+        {actions.length === 0 ? (
+          <EmptyState compact icon={History} title="Nothing added to this bill yet" />
+        ) : null}
 
         <View style={{ gap: spacing.sm }}>
           {actions.map((item) => {
@@ -3329,12 +3364,15 @@ function BillHistorySheet({
               <View
                 key={item.id}
                 style={{
+                  backgroundColor: colors.surface,
                   borderColor: colors.border,
-                  borderRadius: 14,
+                  borderCurve: "continuous",
+                  borderRadius: radii.card,
                   borderWidth: 1,
                   gap: spacing.sm,
                   opacity: reverted ? 0.6 : 1,
                   padding: spacing.md,
+                  ...cardShadow(colors.shadow),
                 }}
               >
                 <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
@@ -3343,9 +3381,7 @@ function BillHistorySheet({
                         removed was the FORM's generic "Owner discount" label
                         sitting between them, which repeated the kind and said
                         nothing about this particular one. */}
-                    <Text style={[type.eyebrow, { color: colors.kicker }]}>
-                      {ACTION_LABEL[item.type] ?? humanizeToken(item.type)}
-                    </Text>
+                    <ActionKind type={item.type} />
                     <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                       {actionName(item)}
                     </Text>
@@ -3356,46 +3392,8 @@ function BillHistorySheet({
                       {item.createdByName ? `${item.createdByName} · ` : ""}
                       {formatDateTime(item.createdAt)}
                     </Text>
-                    {/* Borderless and inline, under the line that says who did
-                        it — the thing being undone is fully described by the
-                        time you reach it. Not an ActionButton: every variant
-                        fills or tints its background, and a filled block inside
-                        an already-bordered row reads as a second card rather
-                        than a control. The blue is carried by glyph and label.
-                        */}
-                    {!reverted && !readOnly && editable ? (
-                      <AnimatedPressable
-                        accessibilityLabel={`Revert ${actionName(item)}`}
-                        accessibilityRole="button"
-                        disabled={revertingId === item.id}
-                        hitSlop={8}
-                        onPress={() => setPending(item)}
-                        style={{
-                          alignItems: "center",
-                          alignSelf: "flex-start",
-                          flexDirection: "row",
-                          gap: spacing.xs,
-                          paddingVertical: 2,
-                        }}
-                      >
-                        <Undo2
-                          color={revertingId === item.id ? colors.muted : colors.primary}
-                          size={15}
-                          strokeWidth={2.3}
-                        />
-                        <Text
-                          style={{
-                            color: revertingId === item.id ? colors.muted : colors.primary,
-                            fontFamily: fonts.sansBold,
-                            fontSize: 13,
-                          }}
-                        >
-                          {revertingId === item.id ? "Reverting…" : "Revert"}
-                        </Text>
-                      </AnimatedPressable>
-                    ) : null}
                   </View>
-                  <View style={{ alignItems: "flex-end", gap: 4 }}>
+                  <View style={{ alignItems: "flex-end", alignSelf: "stretch", gap: spacing.sm, justifyContent: "space-between" }}>
                     <Text
                       style={{
                         color: item.type === "DISCOUNT" ? colors.jade : colors.ink,
@@ -3407,6 +3405,33 @@ function BillHistorySheet({
                       {item.type === "DISCOUNT" ? "−" : ""}
                       {formatMoney(reverted ? item.settlementAmountPaise || item.amountPaise : item.amountPaise)}
                     </Text>
+                    {/* A white pill with the blue border at the card's bottom right,
+                        under the amount it undoes (user, 2026-11-27). */}
+                    {!reverted && !readOnly && editable ? (
+                      <AnimatedPressable
+                        accessibilityLabel={`Revert ${actionName(item)}`}
+                        accessibilityRole="button"
+                        disabled={revertingId === item.id}
+                        hitSlop={6}
+                        onPress={() => setPending(item)}
+                        style={{
+                          alignItems: "center",
+                          backgroundColor: colors.surface,
+                          borderColor: revertingId === item.id ? colors.border : colors.primary,
+                          borderRadius: 999,
+                          borderWidth: 1.5,
+                          flexDirection: "row",
+                          gap: 5,
+                          height: 32,
+                          paddingHorizontal: 12,
+                        }}
+                      >
+                        <Undo2 color={revertingId === item.id ? colors.muted : colors.primary} size={14} strokeWidth={2.4} />
+                        <Text style={{ color: revertingId === item.id ? colors.muted : colors.primary, fontFamily: fonts.sansBold, fontSize: 12.5 }}>
+                          {revertingId === item.id ? "Reverting…" : "Revert"}
+                        </Text>
+                      </AnimatedPressable>
+                    ) : null}
                     {reverted ? (
                       <View style={{ backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 2 }}>
                         <Text style={{ color: colors.neutralText, fontFamily: fonts.sansBold, fontSize: 11 }}>
@@ -3422,13 +3447,6 @@ function BillHistorySheet({
           })}
         </View>
 
-        {/* Says why the buttons are missing rather than leaving a list of rows
-            that look like they should be actionable. */}
-        {!editable ? (
-          <Text style={[type.modalDescription, { color: colors.muted }]}>
-            This bill is no longer editable, so its actions cannot be reverted.
-          </Text>
-        ) : null}
       </SheetShell>
 
       {pending ? (
@@ -3740,6 +3758,9 @@ import { CollectionMoneyIcon, PaymentHistoryIcon, TenantBillsIcon, MonthlyReport
 // The six summary tiles as coloured vector icons (user, 2026-11-14).
 import {
   BillingCyclesArt as BillingCyclesIcon,
+  CyclesGeneratedArt,
+  NewMonthBillsArt,
+  UpcomingCycleArt,
   DiscountArt as DiscountBillIcon,
   OtherBillsArt as OtherBillsIcon,
   OverdueBillArt as OverdueBillIcon,

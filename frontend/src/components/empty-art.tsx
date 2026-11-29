@@ -23,9 +23,10 @@ export type EmptyArt = (props: { size?: number }) => ReactNode;
 
 function Frame({ children, size = 132 }: { children: ReactNode; size?: number }) {
   // The subject sits inside the square with air round it: the negative margin
-  // brings the text under it up to the drawing, not to the square (user, 2026-11-14).
+  // brings the text under it up to the drawing, not to the square (user, 2026-11-14),
+  // halved 2026-11-15 when titles sat too close under the lower drawings.
   return (
-    <View style={{ marginBottom: -Math.round(size * 0.12), marginTop: -Math.round(size * 0.06) }}>
+    <View style={{ marginBottom: -Math.round(size * 0.06), marginTop: -Math.round(size * 0.06) }}>
       <Svg height={size} viewBox="0 0 128 128" width={size}>
         {children}
       </Svg>
@@ -225,6 +226,19 @@ export const EmptyChats: EmptyArt = ({ size }) => (
     ))}
     <NoBadge x={96} y={96} />
   </Frame>
+);
+
+/** No nudges: a bell ringing, with the none badge (user, 2026-11-21). */
+export const EmptyNudges: EmptyArt = ({ size }) => (
+  <Scene badge={[80, 60]} size={size}>
+    {/* Its ring, either side. */}
+    <Path d="M44 38q-5 7 0 15M38.5 34q-8 11 0 23" fill="none" stroke={T.mid} strokeLinecap="round" strokeWidth={2.4} />
+    <Path d="M84 38q5 7 0 15M89.5 34q8 11 0 23" fill="none" stroke={T.mid} strokeLinecap="round" strokeWidth={2.4} />
+    <Circle cx={64} cy={30.5} fill={T.deep} r={2.6} />
+    <Path d="M48 60q0-4 4-6q3-3 3-10a9 9 0 0 1 18 0q0 7 3 10q4 2 4 6Z" fill={T.pale} stroke={T.deep} strokeLinejoin="round" strokeWidth={2.4} />
+    <Path d="M53 53h22" stroke={T.light} strokeLinecap="round" strokeWidth={2} />
+    <Circle cx={64} cy={64.5} fill={T.deep} r={3.6} />
+  </Scene>
 );
 
 export const EmptyEnquiries: EmptyArt = ({ size }) => (

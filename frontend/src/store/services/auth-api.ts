@@ -1,4 +1,5 @@
 import { api } from "@/store/api";
+import { idempotent } from "@/lib/press-key";
 
 export type AuthUser = {
   id: string;
@@ -42,6 +43,20 @@ export type UserIdentity = {
   identityVerified: boolean;
   /** Gender came from the verified ID too (the Aadhaar App check) and is locked. */
   genderVerified: boolean;
+  /** Name, date of birth and gender are locked: from signing to the end of the tenancy (2026-11-28). */
+  detailsLocked: boolean;
+  /** The Verified tenant badge, or null (user, 2026-11-28). */
+  verifiedTenant: VerifiedTenantBadge | null;
+};
+
+/** The Verified tenant badge and its verified copy. Never the Aadhaar number. */
+export type VerifiedTenantBadge = {
+  verifiedAt: string;
+  fullName: string;
+  dateOfBirth: string | null;
+  gender: Gender | null;
+  /** The Aadhaar's last four (2026-11-29). Absent from a server before then. */
+  aadhaarLastFour?: string | null;
 };
 
 export type UpdateIdentityBody = {
@@ -94,7 +109,8 @@ export const authApi = api.injectEndpoints({
       { fullName: string; profilePhotoPublicId?: string | null; profilePhotoUrl?: string | null }
     >({
       query: (body) => ({ url: "/api/v1/auth/me", method: "PATCH", body }),
-      invalidatesTags: ["Profile"],
+      // The unsigned deed names them, so it is read again (2026-11-28).
+      invalidatesTags: ["Profile", "Compliance"],
     }),
     /**
      * The identity details an agreement names this person by.
@@ -111,7 +127,8 @@ export const authApi = api.injectEndpoints({
     /** Blanks CLEAR here — this is the person editing their own record. */
     updateMyIdentity: builder.mutation<UserIdentity, UpdateIdentityBody>({
       query: (body) => ({ url: "/api/v1/auth/me/identity", method: "PATCH", body }),
-      invalidatesTags: ["Profile"],
+      // The unsigned deed names them, so it is read again (2026-11-28).
+      invalidatesTags: ["Profile", "Compliance"],
     }),
 
     getEmailRecoveryStatus: builder.query<EmailRecoveryStatus, void>({
@@ -149,13 +166,13 @@ export const authApi = api.injectEndpoints({
       invalidatesTags: ["Profile", "Notification"],
     }),
     requestEmailLogin: builder.mutation<void, EmailOtpBody>({
-      query: (body) => ({ url: "/api/v1/auth/email/login/request", method: "POST", body }),
+      query: (body) => ({ url: "/api/v1/auth/email/login/request", method: "POST", body, headers: idempotent(`email-login:${body.email}`) }),
     }),
     confirmEmailLogin: builder.mutation<TokenResponse, EmailOtpBody & { otp: string }>({
       query: (body) => ({ url: "/api/v1/auth/email/login/confirm", method: "POST", body }),
       invalidatesTags: ["Profile", "Notification"],
     }),
-    registerUser: builder.mutation<void, { phone: string; email: string; fullName: string }>({
+    registerUser: builder.mutation<void, { phone: string; fullName: string }>({
       query: (body) => ({ url: "/api/v1/auth/user/register", method: "POST", body }),
     }),
     registerOwner: builder.mutation<void, { phone: string; email: string; fullName: string }>({
@@ -170,7 +187,7 @@ export const authApi = api.injectEndpoints({
       query: (body) => ({ url: "/api/v1/auth/otp/wait", method: "POST", body }),
     }),
     requestOtp: builder.mutation<void, { phone: string; purpose: "LOGIN" | "PIN_RESET"; channel?: "SMS" | "SMS_AND_WHATSAPP" | "SMS_AND_EMAIL" }>({
-      query: (body) => ({ url: "/api/v1/auth/otp/request", method: "POST", body }),
+      query: (body) => ({ url: "/api/v1/auth/otp/request", method: "POST", body, headers: idempotent(`otp:${body.purpose}:${body.phone}`) }),
     }),
     verifyOtp: builder.mutation<OtpVerifyResponse, { phone: string; otp: string; purpose: "LOGIN" | "PIN_RESET" }>({
       query: (body) => ({ url: "/api/v1/auth/otp/verify", method: "POST", body }),
@@ -189,10 +206,10 @@ export const authApi = api.injectEndpoints({
       invalidatesTags: ["Profile"],
     }),
     requestPinReset: builder.mutation<void, { phone: string; channel?: "SMS" | "SMS_AND_WHATSAPP" }>({
-      query: (body) => ({ url: "/api/v1/auth/pin/reset/request", method: "POST", body }),
+      query: (body) => ({ url: "/api/v1/auth/pin/reset/request", method: "POST", body, headers: idempotent(`pin-reset:${body.phone}`) }),
     }),
     requestEmailPinReset: builder.mutation<void, EmailOtpBody>({
-      query: (body) => ({ url: "/api/v1/auth/pin/reset/email/request", method: "POST", body }),
+      query: (body) => ({ url: "/api/v1/auth/pin/reset/email/request", method: "POST", body, headers: idempotent(`pin-reset-email:${body.email}`) }),
     }),
     verifyEmailPinReset: builder.mutation<OtpVerifyResponse, EmailOtpBody & { otp: string }>({
       query: (body) => ({ url: "/api/v1/auth/pin/reset/email/verify", method: "POST", body }),

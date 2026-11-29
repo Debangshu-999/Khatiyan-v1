@@ -31,7 +31,8 @@ import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
 import { FilteredQueue, PILL_CHOICE_MAX_WIDTH, pillChoice } from "@/components/filtered-queue";
-import { InPageDropdown, useInPageDropdown } from "@/components/anchored-dropdown";
+import { useInPageDropdown } from "@/components/anchored-dropdown";
+import { SheetShell } from "@/components/sheet-shell";
 import { SearchField } from "@/components/search-field";
 import { useDebouncedValue } from "@/features/discovery/use-debounced-value";
 import { ListEnd } from "@/components/list-end";
@@ -559,15 +560,14 @@ export function VisitsScreen({ view }: { view: "main" | "earlier" | "history" })
                     accessibilityLabel={`Status: ${chosenStatus.label}`}
                     accessibilityRole="button"
                     accessibilityState={{ expanded: Boolean(statusMenu.trigger) }}
-                    // Pinned after a scroll it is a plain pill: no chevron, nothing to open.
-                    disabled={searchPinned}
-                    onPress={searchPinned ? undefined : statusMenu.open}
+                    // Pinned after a scroll it keeps its chevron and still opens (user, 2026-11-22, reverting 2026-11-14).
+                                        onPress={statusMenu.open}
                     style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: `${colors.ink}40`, borderRadius: 999, borderWidth: 1, flexDirection: "row", gap: 4, height: 36, paddingLeft: spacing.md, paddingRight: spacing.sm }}
                   >
                     <Text ellipsizeMode="tail" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 12.5, maxWidth: PILL_CHOICE_MAX_WIDTH }}>
                       {pillChoice(chosenStatus.label)}
                     </Text>
-                    {searchPinned ? null : <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />}
+                    <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />
                   </AnimatedPressable>
                 </View>
               </View>
@@ -592,8 +592,10 @@ export function VisitsScreen({ view }: { view: "main" | "earlier" | "history" })
           )}
           {sheets}
         </ScreenScrollView>
-        {statusMenu.trigger && !searchPinned ? (
-          <InPageDropdown onClose={statusMenu.close} trigger={statusMenu.trigger} width={180}>
+        {statusMenu.trigger ? (
+          // A bottom sheet, not a dropdown under the pill (user, 2026-11-22): on a phone the list
+        // landed in the wrong place once the search row was pinned.
+        <SheetShell onClose={statusMenu.close} size="content" title="Choose status">
             {HISTORY_STATUS_OPTIONS.map((option) => (
               <AnimatedPressable
                 accessibilityRole="button"
@@ -603,14 +605,14 @@ export function VisitsScreen({ view }: { view: "main" | "earlier" | "history" })
                   setHistoryStatus(option.value);
                   statusMenu.close();
                 }}
-                style={{ backgroundColor: option.value === historyStatus ? colors.surfaceSunken : colors.surface, padding: spacing.md }}
+                style={{ backgroundColor: option.value === historyStatus ? colors.surfaceSunken : colors.surface, borderRadius: 12, padding: spacing.md }}
               >
                 <Text style={{ color: colors.ink, fontFamily: option.value === historyStatus ? fonts.sansBold : fonts.sansMedium, fontSize: 14 }}>
                   {option.label}
                 </Text>
               </AnimatedPressable>
             ))}
-          </InPageDropdown>
+          </SheetShell>
         ) : null}
       </View>
     );
@@ -1287,7 +1289,7 @@ function deskCardStyle(colors: ReturnType<typeof useTheme>["colors"], extra: obj
  * on top, the words under them, and the slot it records into.
  */
 function RecordExternalVisitCard({ onPress, slot }: { onPress: () => void; slot: Slot | null }) {
-  const { colors, fonts, type } = useTheme();
+  const { colors, fonts } = useTheme();
   const caption = slot ? formatSlotDash(slot.slotStart, slot.slotEnd) : null;
   return (
     <AnimatedPressable
@@ -1300,8 +1302,8 @@ function RecordExternalVisitCard({ onPress, slot }: { onPress: () => void; slot:
         <RecordExternalArt size={38} />
         <Plus color={colors.muted} size={18} strokeWidth={2.4} />
       </View>
+      {/* No slot time under it (user, 2026-11-22); the slot stays in the accessibility label. */}
       <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>Record external</Text>
-      {caption ? <Text numberOfLines={1} style={[type.caption, { color: colors.muted }]}>{caption}</Text> : null}
     </AnimatedPressable>
   );
 }
@@ -1311,7 +1313,7 @@ function VisitHistoryCard({ onPress }: { onPress: () => void }) {
   const { colors, fonts, type } = useTheme();
   return (
     <AnimatedPressable
-      accessibilityLabel="Visit history"
+      accessibilityLabel="Visitor history"
       accessibilityRole="button"
       onPress={onPress}
       style={deskCardStyle(colors, { flex: 1, gap: spacing.xs })}
@@ -1320,8 +1322,8 @@ function VisitHistoryCard({ onPress }: { onPress: () => void }) {
         <VisitHistoryArt size={38} />
         <ChevronRight color={colors.muted} size={18} strokeWidth={2.4} />
       </View>
-      <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>History</Text>
-      <Text numberOfLines={1} style={[type.caption, { color: colors.muted }]}>Past visits</Text>
+      {/* "Visitor history", no line under it (user, 2026-11-22). */}
+      <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>Visitor history</Text>
     </AnimatedPressable>
   );
 }

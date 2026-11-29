@@ -1,4 +1,6 @@
 import { HelpModalClose } from "@/components/help-modal-header";
+import { LinearGradient } from "expo-linear-gradient";
+import { NextDueArt, OverdueBillArt, PaidBillArt, UnpaidBillArt } from "@/components/control-art";
 import { FilterMark } from "@/features/owner/status-filter-marks";
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
 import { ModalTitle } from "@/components/modal-title";
@@ -6,7 +8,7 @@ import { CenterModal } from "@/components/center-modal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Image, Modal, Pressable, Text, View, type ImageSourcePropType } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
-import { AlertCircle, CalendarDays, ChevronRight, CircleCheck, Clock3, History, Receipt, ReceiptText, SlidersHorizontal, X } from "lucide-react-native";
+import { ChevronRight, History, Receipt, ReceiptText, SlidersHorizontal, X } from "lucide-react-native";
 
 import { EmptyState } from "@/components/empty-state";
 import { MetricTile } from "@/components/metric-tile";
@@ -37,6 +39,7 @@ import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import {
   billTitle,
   isDamageBill,
+  isElectricityBill,
   useListMyTenancyBillingCyclesQuery,
   type BillingCycle,
 } from "@/store/services/billing-api";
@@ -105,19 +108,21 @@ const NO_BILL_ILLUSTRATION = require("../assets/empty-states/No-Bill_512x436.png
  * that mixes "pay this" with "you paid this" makes the reader do the filtering
  * the screen should have done.
  */
-type BillTypeFilter = "ALL" | "RENT" | "DAMAGE" | "OTHER";
+type BillTypeFilter = "ALL" | "RENT" | "DAMAGE" | "ELECTRICITY" | "OTHER";
 /** The owner's bill-type filter (user, 2026-11-11). */
 const BILL_TYPE_OPTIONS: { label: string; value: BillTypeFilter }[] = [
   { label: "All bills", value: "ALL" },
   { label: "Rent cycles", value: "RENT" },
   { label: "Damage bills", value: "DAMAGE" },
+  { label: "Electricity bills", value: "ELECTRICITY" },
   { label: "Other bills", value: "OTHER" },
 ];
 
 function matchesBillType(cycle: BillingCycle, filter: BillTypeFilter) {
   if (filter === "RENT") return cycle.category === "RENT_CYCLE";
   if (filter === "DAMAGE") return cycle.category === "ONE_OFF" && isDamageBill(cycle);
-  if (filter === "OTHER") return cycle.category === "ONE_OFF" && !isDamageBill(cycle);
+  if (filter === "ELECTRICITY") return cycle.category === "ONE_OFF" && isElectricityBill(cycle);
+  if (filter === "OTHER") return cycle.category === "ONE_OFF" && !isDamageBill(cycle) && !isElectricityBill(cycle);
   return true;
 }
 
@@ -369,7 +374,7 @@ export default function TenancyBillsScreen() {
 
   return (
     // Closer under the title bar than the 18 default, no empty band (user, 2026-11-14).
-    <ScreenScrollView contentContainerStyle={{ paddingTop: spacing.sm }} safeAreaEdges={["top", "bottom"]}>
+    <ScreenScrollView contentContainerStyle={{ paddingTop: spacing.xxs }} safeAreaEdges={["top", "bottom"]}>
       <ScreenHeader
         italicTail="bills."
         subtitle="Manage this month's rent, charges and other bills all in one place."
@@ -380,25 +385,30 @@ export default function TenancyBillsScreen() {
           one month, not of the stay, and without the date on them "Paid so far"
           reads as everything ever paid. */}
       <View style={{ gap: spacing.sm }}>
-        <View
+        {/* Centred on the app's gradient, the calendar on a white disc (user, 2026-11-21). */}
+        <LinearGradient
+          colors={["#3D6BEA", "#5A5CE6", "#7A52DC"]}
+          end={{ x: 1, y: 0 }}
+          start={{ x: 0, y: 0 }}
           style={{
             alignItems: "center",
-            alignSelf: "flex-start",
-            backgroundColor: colors.surfaceSunken,
-            borderCurve: "continuous",
-            borderRadius: 8,
+            alignSelf: "center",
+            borderRadius: 999,
             flexDirection: "row",
             gap: spacing.xs,
-            paddingHorizontal: spacing.sm,
-            paddingVertical: 6,
+            paddingLeft: 5,
+            paddingRight: spacing.md,
+            paddingVertical: 5,
           }}
         >
-          {/* The owner's colour calendar, as on their month picker (user, 2026-11-14). */}
-          <ColorCalendarIcon size={16} />
-          <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 13 }}>
+          <View style={{ alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 999, height: 24, justifyContent: "center", width: 24 }}>
+            {/* The owner's colour calendar, as on their month picker (user, 2026-11-14). */}
+            <ColorCalendarIcon size={15} />
+          </View>
+          <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 13 }}>
             {currentMonthLabel()}
           </Text>
-        </View>
+        </LinearGradient>
 
         {cyclesQuery.isFetching && cycles.length === 0 ? (
           <SkeletonTiles count={4} />
@@ -406,14 +416,15 @@ export default function TenancyBillsScreen() {
           <View style={{ gap: spacing.sm }}>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             <MetricTile
-              icon={AlertCircle}
+              // The owner's Billing drawings (user, 2026-11-21), not outlined glyphs.
+              icon={UnpaidBillArt}
               iconPlacement="side"
               iconTone="ink"
               label="Due now"
               value={formatMoney(dueNowPaise)}
             />
             <MetricTile
-              icon={Clock3}
+              icon={OverdueBillArt}
               iconPlacement="side"
               iconTone="ink"
               label="Overdue"
@@ -422,14 +433,14 @@ export default function TenancyBillsScreen() {
           </View>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             <MetricTile
-              icon={CircleCheck}
+              icon={PaidBillArt}
               iconPlacement="side"
               iconTone="ink"
               label="Paid so far"
               value={formatMoney(paidPaise)}
             />
             <MetricTile
-              icon={CalendarDays}
+              icon={NextDueArt}
               iconPlacement="side"
               iconTone="ink"
               label="Next due"
@@ -472,15 +483,6 @@ export default function TenancyBillsScreen() {
         value={billType}
       >
       <View style={{ gap: spacing.sm }}>
-        {shown.length > 0 ? (
-          // Snug between the search and the list: 8 above, 6 below (user, 2026-11-14).
-          <View style={{ alignSelf: "flex-start", backgroundColor: colors.surfaceSunken, borderRadius: 999, marginBottom: -4, marginTop: -6, paddingHorizontal: spacing.sm, paddingVertical: 3 }}>
-            <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 11 }}>
-              {`${shown.length} bill${shown.length === 1 ? "" : "s"}`}
-            </Text>
-          </View>
-        ) : null}
-
         {cyclesQuery.isFetching && cycles.length === 0 ? (
           <SkeletonList rows={2} />
         ) : shown.length === 0 ? (

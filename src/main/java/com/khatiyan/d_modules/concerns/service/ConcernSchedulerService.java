@@ -55,6 +55,19 @@ public class ConcernSchedulerService {
     }
 
     /**
+     * Reminds about escalated concerns someone has taken up and not resolved,
+     * three times a day (user, 2026-11-27): 9 am, 2 pm and 7 pm IST.
+     */
+    @Scheduled(
+            cron = "${app.concern.stalled-reminder-cron:0 0 9,14,19 * * *}",
+            zone = "${app.concern.stalled-reminder-zone:Asia/Kolkata}")
+    @SchedulerLock(name = "concern-remindStalledEscalations", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
+    public void remindStalledEscalations() {
+        int reminded = concernService.remindStalledEscalations();
+        log.info("Concern scheduler sent stalled escalation reminders count={}", reminded);
+    }
+
+    /**
      * Updates escalation levels for old open/under-review concerns.
      */
     @Scheduled(

@@ -17,9 +17,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MailOutbox {
 
-    /** One mail as the sender needs it. */
-    public record Queued(UUID id, UUID userId, String kind, String subject, String html, String text,
-            Instant dueAt, int attempts) {
+    /**
+     * One mail as the sender needs it. A user's mail has {@code userId} and no
+     * {@code toAddress}; a mail to a fixed address (the support inbox) the other
+     * way round.
+     */
+    public record Queued(UUID id, UUID userId, String toAddress, String kind, String subject, String html,
+            String text, Instant dueAt, int attempts) {
     }
 
     private final JdbcTemplate jdbc;
@@ -32,12 +36,24 @@ public class MailOutbox {
 
     /** @return true when it was queued, false when that key was queued before */
     public boolean add(UUID userId, String kind, String dedupeKey, MailRenderer.Rendered mail, Instant sendAfter) {
+        return add(userId, null, kind, dedupeKey, mail, sendAfter);
+    }
+
+    /**
+     * To a user (their verified address, read when it goes) or to a fixed
+     * address: one of the two, never neither.
+     *
+     * @return true when it was queued, false when that key was queued before
+     */
+    public boolean add(UUID userId, String toAddress, String kind, String dedupeKey, MailRenderer.Rendered mail,
+            Instant sendAfter) {
         Timestamp at = Timestamp.from(sendAfter);
         return jdbc.update("""
-                INSERT INTO mail.outbox (id, dedupe_key, user_id, kind, subject, html, text_body, send_after, due_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO mail.outbox (id, dedupe_key, user_id, to_address, kind, subject, html, text_body, send_after, due_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (dedupe_key) DO NOTHING
-                """, UUID.randomUUID(), dedupeKey, userId, kind, mail.subject(), mail.html(), mail.text(), at, at) == 1;
+                """, UUID.randomUUID(), dedupeKey, userId, toAddress, kind, mail.subject(), mail.html(), mail.text(),
+                at, at) == 1;
     }
 
     /** Pending and due, oldest first. */
@@ -56,11 +72,12 @@ public class MailOutbox {
      */
     public java.util.Optional<Queued> take(UUID id) {
         return jdbc.query("""
-                SELECT id, user_id, kind, subject, html, text_body, due_at, attempts FROM mail.outbox
+                SELECT id, user_id, to_address, kind, subject, html, text_body, due_at, attempts FROM mail.outbox
                 WHERE id = ? AND status = 'PENDING'
                 FOR UPDATE SKIP LOCKED
                 """, (rs, row) -> new Queued(
-                        rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getString("kind"),
+                        rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
+                        rs.getString("to_address"), rs.getString("kind"),
                         rs.getString("subject"), rs.getString("html"), rs.getString("text_body"),
                         rs.getTimestamp("due_at").toInstant(), rs.getInt("attempts")), id)
                 .stream().findFirst();

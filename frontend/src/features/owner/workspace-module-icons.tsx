@@ -60,8 +60,9 @@ export function BillingArt({ size }: { size: number }) {
       <Circle cx={30} cy={43} fill="#F2C94C" r={1.8} />
       <Path d="M36 7h22v48l-3.6-2.6-3.6 2.6-3.6-2.6-3.6 2.6-3.6-2.6L36 55Z" fill="#E8F0FE" stroke="#9DB6E3" strokeLinejoin="round" strokeWidth={1.4} />
       <Rect fill="#D2E0F8" height={46} width={3.4} x={54} y={7.7} />
-      <Circle cx={47} cy={19} fill="#2F6CD9" r={7.5} />
-      <Path d="M44 15.5h6M44 18h6M45 15.5c3.6 0 3.6 5-.2 5l4 3.6" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} />
+      {/* The rupee drawn whole inside a larger disc (user, 2026-11-21: it read as cut off). */}
+      <Circle cx={47} cy={19.5} fill="#2F6CD9" r={8.4} />
+      <Path d="M43.8 15.2h6.4M43.8 17.8h6.4M44.8 15.2c3.4 0 3.4 4.9 0 4.9h-0.9l4.4 4.1" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} />
       <Rect fill="#3F7BEA" height={3} rx={1.5} width={12} x={39.5} y={31} />
       <Rect fill="#B6C2D4" height={3} rx={1.5} width={3} x={53} y={31} />
       <Rect fill="#3F7BEA" height={3} rx={1.5} width={10} x={39.5} y={37} />

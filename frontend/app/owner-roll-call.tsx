@@ -1,14 +1,16 @@
 import { useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Moon, X } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, DoorOpen, Info, Moon, RotateCcw, X } from "lucide-react-native";
 
 import { AlertModal } from "@/components/alert-modal";
 import { InPageDropdown, useInPageDropdown } from "@/components/anchored-dropdown";
 import { AnimatedPressable } from "@/components/animated-pressable";
+import { CalendarPicker } from "@/components/calendar-picker";
 import { ColorCalendarIcon } from "@/components/color-calendar-icon";
 import { RoundIconButton } from "@/components/month-selector";
-import { AbsentArt, ActiveTenancyArt, NotMarkedArt, OnNoticeTenancyArt, RollCallArt } from "@/components/control-art";
+import { AbsentArt, ActiveTenancyArt, LocationPinArt, NotMarkedArt, OnNoticeTenancyArt, RollCallArt, SelfMarkArt, StaffMarkArt, StayOutArt, WifiMarkArt } from "@/components/control-art";
 import { EmptyState } from "@/components/empty-state";
 import { PILL_CHOICE_MAX_WIDTH, pillChoice } from "@/components/filtered-queue";
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
@@ -19,10 +21,8 @@ import { SearchField } from "@/components/search-field";
 import { SheetShell } from "@/components/sheet-shell";
 import { Skeleton } from "@/components/skeletons/primitives";
 import { useToast } from "@/components/toast";
-import { StateChip, type Tone } from "@/features/enquiry/enquiry-tags";
+import { type Tone } from "@/features/enquiry/enquiry-tags";
 import { errorMessage } from "@/features/forms/server-error";
-import { ActionButton } from "@/features/owner/owner-ui";
-import { FactColumn } from "@/features/tenancy/request-form-cards";
 import { cardName } from "@/lib/person-name";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
 import { useAppSelector } from "@/store/hooks";
@@ -106,6 +106,7 @@ export default function OwnerRollCallScreen() {
   const property = properties.find((candidate) => candidate.id === selectedPropertyId) ?? (properties.length === 1 ? properties[0] : null);
   const propertyId = property?.id ?? "";
   const [night, setNight] = useState<string | null>(null);
+  const [pickingNight, setPickingNight] = useState(false);
   const query = useGetPropertyRollCallQuery({ night, propertyId }, { skip: !propertyId });
   const roll = query.currentData;
   const [setMark, markState] = useSetRollCallMarkMutation();
@@ -114,8 +115,6 @@ export default function OwnerRollCallScreen() {
   const [chosen, setChosen] = useState<RollCallEntry | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const filterMenu = useInPageDropdown();
-  const searchRestY = useRef(0);
-  const [pinned, setPinned] = useState(false);
   const gear = useMemo(() => (
     <AnimatedPressable
       accessibilityLabel="Attendance settings"
@@ -162,16 +161,8 @@ export default function OwnerRollCallScreen() {
     <View collapsable={false} ref={filterMenu.host} style={{ backgroundColor: colors.background, flex: 1 }}>
       <ScreenScrollView
         onRefresh={() => void query.refetch()}
-        onScroll={({ nativeEvent }) => {
-          const nowPinned = searchRestY.current > 0 && nativeEvent.contentOffset.y >= searchRestY.current;
-          if (nowPinned !== pinned) {
-            setPinned(nowPinned);
-            if (nowPinned) filterMenu.close();
-          }
-        }}
+        // Not sticky (user, 2026-11-22): the search row is not at the screen's top here.
         safeAreaEdges={["top", "bottom"]}
-        scrollEventThrottle={16}
-        stickyHeaderIndices={roll?.enabled ? [3] : []}
       >
         <ScreenHeader italicTail="attendance." subtitle={property ? `Tonight's head count at ${property.name}.` : undefined} title="Tenant" trailing={gear} />
 
@@ -196,12 +187,21 @@ export default function OwnerRollCallScreen() {
             }}
           >
             <RoundIconButton disabled={!shownNight} icon={ChevronLeft} label="Earlier night" onPress={() => shownNight && setNight(shiftDay(shownNight, -1))} />
-            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-              <ColorCalendarIcon size={22} />
-              <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>
+            {/* The date opens the date picker, up to tonight (user, 2026-11-23). */}
+            <AnimatedPressable
+              accessibilityLabel="Pick a night"
+              accessibilityRole="button"
+              disabled={!shownNight}
+              hitSlop={6}
+              onPress={() => setPickingNight(true)}
+              style={{ alignItems: "center", flexDirection: "row", flexShrink: 1, gap: spacing.xs }}
+            >
+              <ColorCalendarIcon size={20} />
+              <Text numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.display, fontSize: 15 }}>
                 {shownNight ? `${nightLabel(shownNight)}${isTonight ? ", Tonight" : ""}` : " "}
               </Text>
-            </View>
+              <ChevronDown color={colors.muted} size={15} strokeWidth={2.4} />
+            </AnimatedPressable>
             <RoundIconButton disabled={isTonight || !shownNight} icon={ChevronRight} label="Later night" onPress={() => shownNight && setNight(shiftDay(shownNight, 1))} />
           </View>
           {roll?.enabled && roll.windowStartMinute != null && roll.windowEndMinute != null ? (
@@ -227,12 +227,8 @@ export default function OwnerRollCallScreen() {
           </View>
         ) : <View />}
 
-        {/* Sticks under the header. On a phone a sticky child's style moves to a wrapper: the row needs its own View. */}
         {roll?.enabled ? (
-          <View
-            onLayout={(event) => { searchRestY.current = event.nativeEvent.layout.y; }}
-            style={{ backgroundColor: colors.background, marginHorizontal: -spacing.lg, paddingBottom: spacing.xs, paddingHorizontal: spacing.lg, paddingTop: spacing.xs }}
-          >
+          <View style={{ paddingBottom: spacing.xs, paddingTop: spacing.xs }}>
             <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <SearchField onChangeText={setSearch} placeholder="Search name or room" value={search} />
@@ -241,14 +237,13 @@ export default function OwnerRollCallScreen() {
                 <AnimatedPressable
                   accessibilityLabel={`Show: ${chosenFilter.label}`}
                   accessibilityRole="button"
-                  disabled={pinned}
-                  onPress={pinned ? undefined : filterMenu.open}
+                  onPress={filterMenu.open}
                   style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: `${colors.ink}40`, borderRadius: 999, borderWidth: 1, flexDirection: "row", gap: 4, height: 36, paddingLeft: spacing.md, paddingRight: spacing.sm }}
                 >
                   <Text numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 12.5, maxWidth: PILL_CHOICE_MAX_WIDTH }}>
                     {pillChoice(chosenFilter.label)}
                   </Text>
-                  {pinned ? null : <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />}
+                  <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />
                 </AnimatedPressable>
               </View>
             </View>
@@ -283,32 +278,14 @@ export default function OwnerRollCallScreen() {
         ) : (
           <View style={{ gap: spacing.sm }}>
             {rows.map((entry) => (
-              <AnimatedPressable
-                accessibilityLabel={`${entry.tenantName ?? "Tenant"}, ${STATE[entry.state].label}`}
-                accessibilityRole="button"
-                key={entry.tenancyId}
-                onPress={() => setChosen(entry)}
-                style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, flexDirection: "row", gap: spacing.sm, padding: spacing.md, ...cardShadow(colors.shadow) }}
-              >
-                <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{cardName(entry.tenantName)}</Text>
-                  <Text numberOfLines={1} style={[type.caption, { color: colors.muted }]}>
-                    {[entry.roomNumber ? `Room ${entry.roomNumber}` : null, markedBy(entry, viewerId, true)].filter(Boolean).join(" · ")}
-                  </Text>
-                  {/* The time on its own line (user, 2026-11-15). */}
-                  {entry.markedAt && entry.state !== "AWAY_DECLARED" ? (
-                    <Text numberOfLines={1} style={[type.caption, { color: colors.muted }]}>{`Marked at: ${rollCallTime(entry.markedAt)}`}</Text>
-                  ) : null}
-                </View>
-                <StateChip label={STATE[entry.state].label} tone={STATE[entry.state].tone} />
-                <ChevronRight color={colors.muted} size={18} strokeWidth={2.4} />
-              </AnimatedPressable>
+              <RollCallCard entry={entry} key={entry.tenancyId} onPress={() => setChosen(entry)} viewerId={viewerId} />
             ))}
           </View>
         )}
       </ScreenScrollView>
 
-      {filterMenu.trigger && !pinned ? (
+      {filterMenu.trigger ? (
+        // The list opens in place under the pill (user, 2026-11-22): the row no longer pins here.
         <InPageDropdown onClose={filterMenu.close} trigger={filterMenu.trigger} width={180}>
           {FILTERS.map((option) => (
             <AnimatedPressable
@@ -330,8 +307,8 @@ export default function OwnerRollCallScreen() {
       {chosen ? (
         <SheetShell
           animated
-          // The date on one line beside the name, with a calendar (user, 2026-11-15).
-          besideTitle={shownNight ? (
+          // The date at the right of the title row, with a calendar (user, 2026-11-23).
+          headerRight={shownNight ? (
             <View style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 4, marginLeft: spacing.xs }}>
               <CalendarDays color={colors.muted} size={15} strokeWidth={2.3} />
               <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 14 }}>{nightLabel(shownNight)}</Text>
@@ -341,30 +318,69 @@ export default function OwnerRollCallScreen() {
           size="content"
           title={cardName(chosen.tenantName)}
         >
-          {/* Room, status and how they were marked in one row split by lines (user, 2026-11-15). */}
-          <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, flexDirection: "row", paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-            <FactColumn label="Room" value={chosen.roomNumber ?? "Not set"} />
-            <FactColumn divided dividerColor={colors.borderStrong} label="Status" tone={STATE_COLOR(colors)[chosen.state]} value={STATE[chosen.state].label} />
-            <View style={{ flex: 1, gap: 2, minWidth: 0, paddingLeft: spacing.sm }}>
-              <View style={{ backgroundColor: colors.borderStrong, bottom: 0, left: 0, position: "absolute", top: 0, width: 1 }} />
-              <Text style={[type.caption, { color: colors.muted, fontSize: 10.5 }]}>Marked by</Text>
-              <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{markedBy(chosen, viewerId) ?? "-"}</Text>
-              {chosen.markedAt && chosen.state !== "AWAY_DECLARED" ? (
-                <Text style={[type.caption, { color: colors.muted }]}>{rollCallTime(chosen.markedAt)}</Text>
-              ) : null}
+          {/* The tenant's night in one card (user, 2026-11-23): room and who marked, each with its
+              mark, split by a hairline, the status as its chip in the header row. */}
+          <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden" }}>
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 10 }}>
+              <Text style={{ color: colors.muted, flex: 1, fontFamily: fonts.sansMedium, fontSize: 13 }}>{isTonight ? "Tonight's status" : "Status"}</Text>
+              {/* The status in caps in its own colour, no chip; "Not marked" in sentence case (user, 2026-11-23). */}
+              <Text style={{ color: STATE_COLOR(colors)[chosen.state], fontFamily: fonts.sansBold, fontSize: 14, letterSpacing: chosen.state === "NOT_MARKED" ? 0 : 0.6 }}>
+                {chosen.state === "NOT_MARKED" ? STATE[chosen.state].label : STATE[chosen.state].label.toUpperCase()}
+              </Text>
             </View>
+            <View style={{ borderTopColor: colors.border, borderTopWidth: 1, flexDirection: "row" }}>
+              <MarkFact icon={DoorOpen} label="Room" value={chosen.roomNumber ?? "Not set"} />
+              <View style={{ backgroundColor: colors.border, width: 1 }} />
+              <MarkFact
+                icon={Clock}
+                label="Marked at"
+                value={chosen.markedAt && chosen.state !== "AWAY_DECLARED" ? rollCallTime(chosen.markedAt) : "-"}
+              />
+            </View>
+            {/* Who marked and how, in a row of its own (user, 2026-11-23): the way's mark, the
+                person in bold, how it was done under it. */}
+            <MarkedByRow entry={chosen} viewerId={viewerId} />
           </View>
-          <Text style={[type.caption, { color: colors.muted }]}>Your mark replaces the tenant's.</Text>
-          {/* Present in green, Absent in red, Away in amber, each outlined like Absent (user, 2026-11-15). */}
+
+          {/* Gradient buttons in their own colours, the current state greyed out. A night that has
+              passed is the record: every button greyed out and nothing changes (user, 2026-11-23). */}
           <View style={{ gap: spacing.sm }}>
-            <MarkButton color={colors.successText} disabled={markState.isLoading} icon={Check} label="Present" onPress={() => void mark(chosen, "PRESENT")} />
-            <MarkButton color={colors.danger} disabled={markState.isLoading} icon={X} label="Absent" onPress={() => void mark(chosen, "ABSENT")} />
-            <MarkButton color={colors.warningText} disabled={markState.isLoading} icon={Moon} label="Away" onPress={() => void mark(chosen, "AWAY")} />
-            {chosen.method === "WARDEN" ? (
-              <ActionButton disabled={markState.isLoading} label="Clear warden's mark" onPress={() => void mark(chosen, null)} variant="secondary" />
+            <View style={{ alignItems: "center", flexDirection: "row", gap: 6 }}>
+              <Info color={colors.muted} size={14} strokeWidth={2.3} />
+              <Text style={{ color: colors.muted, flex: 1, fontFamily: fonts.sansMedium, fontSize: 12.5 }}>
+                {isTonight ? "Your mark replaces the tenant's own mark." : "A past night's attendance can't be changed."}
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+              <MarkTile current={chosen.state === "PRESENT"} disabled={markState.isLoading} locked={!isTonight} icon={Check} label="Present" onPress={() => void mark(chosen, "PRESENT")} tone="success" />
+              <MarkTile current={chosen.state === "ABSENT"} disabled={markState.isLoading} locked={!isTonight} icon={X} label="Absent" onPress={() => void mark(chosen, "ABSENT")} tone="danger" />
+            </View>
+            {/* Present and Absent side by side, Away on its own row under them (user, 2026-11-23). */}
+            <View style={{ flexDirection: "row" }}>
+              <MarkTile current={chosen.state === "AWAY"} disabled={markState.isLoading} locked={!isTonight} icon={Moon} label="Away" onPress={() => void mark(chosen, "AWAY")} tone="warning" />
+            </View>
+            {isTonight && chosen.method === "WARDEN" ? (
+              <AnimatedPressable
+                accessibilityRole="button"
+                disabled={markState.isLoading}
+                onPress={() => void mark(chosen, null)}
+                style={{ alignItems: "center", alignSelf: "center", flexDirection: "row", gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}
+              >
+                <RotateCcw color={markState.isLoading ? colors.muted : colors.ink} size={15} strokeWidth={2.4} />
+                <Text style={{ color: markState.isLoading ? colors.muted : colors.ink, fontFamily: fonts.sansBold, fontSize: 14, textDecorationLine: "underline" }}>Clear warden's mark</Text>
+              </AnimatedPressable>
             ) : null}
           </View>
         </SheetShell>
+      ) : null}
+      {pickingNight && shownNight && roll ? (
+        <CalendarPicker
+          fitRows
+          maximum={roll.tonight}
+          onClose={() => setPickingNight(false)}
+          onPick={(iso) => setNight(iso)}
+          value={shownNight}
+        />
       ) : null}
       {refusal ? <AlertModal message={refusal} onClose={() => setRefusal(null)} /> : null}
     </View>
@@ -407,19 +423,135 @@ function RollCallSkeleton() {
   );
 }
 
-/** The warden's mark buttons: white, outlined and labelled in their own colour, like Absent. */
-function MarkButton({ color, disabled, icon: Icon, label, onPress }: { color: string; disabled: boolean; icon: typeof Check; label: string; onPress: () => void }) {
+/** How a night was marked, in one line, with its drawing (user, 2026-11-23). */
+function markSource(entry: RollCallEntry, viewerId: string | null): { art: typeof RollCallArt; line: string } {
+  if (entry.state === "AWAY_DECLARED") return { art: StayOutArt, line: "Tenant declared a stay out" };
+  // Every kind of present shows the phone with the green present button (user, 2026-11-23).
+  const presentArt = entry.state === "PRESENT" ? SelfMarkArt : null;
+  switch (entry.method) {
+    case "WARDEN": {
+      const who = markedBy(entry, viewerId) ?? "Property staff";
+      return { art: presentArt ?? StaffMarkArt, line: `Marked by ${who === "You" || who === "Property staff" ? who.toLowerCase() : who}` };
+    }
+    case "WIFI":
+      return { art: presentArt ?? WifiMarkArt, line: "Checked in on the property WiFi" };
+    case "LOCATION":
+      return { art: presentArt ?? LocationPinArt, line: "Checked in by location" };
+    case "SELF":
+      return { art: presentArt ?? SelfMarkArt, line: "Tenant marked themselves present" };
+    default:
+      return { art: NotMarkedArt, line: "Not marked yet" };
+  }
+}
+
+/** Who marked and how: one line under a hairline, its colour drawing first, no label. */
+function MarkedByRow({ entry, viewerId }: { entry: RollCallEntry; viewerId: string | null }) {
   const { colors, fonts } = useTheme();
+  const { art: Art, line } = markSource(entry, viewerId);
+  return (
+    <View style={{ alignItems: "center", borderTopColor: colors.border, borderTopWidth: 1, flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 10 }}>
+      <Art size={28} />
+      <Text numberOfLines={1} style={{ color: entry.method || entry.state === "AWAY_DECLARED" ? colors.ink : colors.muted, flex: 1, fontFamily: fonts.sansBold, fontSize: 14 }}>
+        {line}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * A tenant on the roll (user, 2026-11-23): the drawing for how they were marked on the left,
+ * the name in bold and the room under it, no status word: the drawing says it (user, 2026-11-23).
+ */
+function RollCallCard({ entry, onPress, viewerId }: { entry: RollCallEntry; onPress: () => void; viewerId: string | null }) {
+  const { colors, fonts } = useTheme();
+  const { art: Art } = markSource(entry, viewerId);
+  const line = { alignItems: "center" as const, flexDirection: "row" as const, gap: 5 };
+  const small = { color: colors.muted, flexShrink: 1, fontFamily: fonts.sansMedium, fontSize: 12.5 };
+  return (
+    <AnimatedPressable
+      accessibilityLabel={`${entry.tenantName ?? "Tenant"}, ${STATE[entry.state].label}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, flexDirection: "row", gap: spacing.sm, paddingLeft: spacing.sm, paddingRight: spacing.xs, paddingVertical: 12, ...cardShadow(colors.shadow) }}
+    >
+      <Art size={40} />
+      <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
+          <Text numberOfLines={1} style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>{cardName(entry.tenantName)}</Text>
+        </View>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+          <View style={line}>
+            <DoorOpen color={colors.kicker} size={13} strokeWidth={2.2} />
+            <Text numberOfLines={1} style={small}>{entry.roomNumber ? `Room ${entry.roomNumber}` : "No room"}</Text>
+          </View>
+          {/* No time or how on the card (user, 2026-11-23): the sheet holds them. */}
+          {entry.state === "AWAY_DECLARED" ? (
+            <View style={line}>
+              <Moon color={colors.kicker} size={13} strokeWidth={2.2} />
+              <Text numberOfLines={1} style={small}>Stay out</Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+      <ChevronRight color={colors.muted} size={18} strokeWidth={2.4} />
+    </AnimatedPressable>
+  );
+}
+
+/** One fact in the mark sheet: its mark and label over the value, a time under it when there is one. */
+function MarkFact({ icon: Icon, label, sub, value }: { icon: typeof Check; label: string; sub?: string; value: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ flex: 1, gap: 3, minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: 10 }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
+        <Icon color={colors.kicker} size={13} strokeWidth={2.2} />
+        <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12 }}>{label}</Text>
+      </View>
+      <Text numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{value}</Text>
+      {sub ? <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12 }}>{sub}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * A warden's choice (user, 2026-11-23): a compact one-line button on a gradient in its own
+ * colour, white mark and word. The current state, and every button on a past night, fades (user, 2026-11-23).
+ */
+const MARK_GRADIENT: Record<"danger" | "success" | "warning", [string, string]> = {
+  danger: ["#F26B6B", "#D23434"],
+  success: ["#2BB673", "#10845A"],
+  warning: ["#F6AE3C", "#D97706"],
+};
+
+function MarkTile({ current, disabled, icon: Icon, label, locked, onPress, tone }: {
+  current: boolean;
+  disabled: boolean;
+  locked: boolean;
+  icon: typeof Check;
+  label: string;
+  onPress: () => void;
+  tone: "danger" | "success" | "warning";
+}) {
+  const { colors, fonts } = useTheme();
+  const off = disabled || current || locked;
   return (
     <AnimatedPressable
       accessibilityLabel={`Mark ${label.toLowerCase()}`}
       accessibilityRole="button"
-      disabled={disabled}
+      accessibilityState={{ disabled: off, selected: current }}
+      disabled={off}
       onPress={onPress}
-      style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: disabled ? colors.borderStrong : color, borderCurve: "continuous", borderRadius: radii.md, borderWidth: 1, flexDirection: "row", gap: spacing.xs, justifyContent: "center", minHeight: 48, paddingHorizontal: spacing.md }}
+      style={{ borderCurve: "continuous", borderRadius: 12, flex: 1, opacity: off ? 0.45 : 1, overflow: "hidden" }}
     >
-      <Icon color={disabled ? colors.muted : color} size={18} strokeWidth={2.4} />
-      <Text style={{ color: disabled ? colors.muted : color, fontFamily: fonts.sansBold, fontSize: 15 }}>{label}</Text>
+      <LinearGradient
+        colors={MARK_GRADIENT[tone]}
+        end={{ x: 1, y: 1 }}
+        start={{ x: 0, y: 0 }}
+        style={{ alignItems: "center", flexDirection: "row", gap: 6, height: 42, justifyContent: "center", paddingHorizontal: spacing.sm }}
+      >
+        <Icon color="#FFFFFF" size={16} strokeWidth={2.8} />
+        <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 14 }}>{label}</Text>
+      </LinearGradient>
     </AnimatedPressable>
   );
 }

@@ -2,16 +2,8 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Modal, PanResponder, ScrollView, Text, TextInput, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
-import {
-  ArrowLeft,
-  Mars,
-  Search,
-  TrainFront,
-  UsersRound,
-  Venus,
-  X,
-  type LucideProps,
-} from "lucide-react-native";
+import { ArrowLeft, Mars, Search, TrainFront, UsersRound, Venus, X, type LucideProps, MapPin } from "lucide-react-native";
+import { FilledMapPinTabIcon, FilledTrainTabIcon, OutlineMapPinTabIcon, OutlineTrainTabIcon } from "@/components/filled-tab-icons";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { TabSwitcher } from "@/components/tab-switcher";
@@ -115,24 +107,10 @@ const FULL_WIDTH = { marginLeft: 0 };
 
 type FilterPageTab = "general" | "metro";
 
-// Filled in the tab's own colour, so white on the selected pill. Drawn here for
-// the hole in its head: lucide's pin only fills to a solid blob.
-function FilledMapPin({ color, size = 18 }: LucideProps) {
-  return (
-    <Svg height={size} viewBox="0 0 24 24" width={size}>
-      <Path
-        clipRule="evenodd"
-        d="M12 1a9 9 0 0 1 9 9c0 5.4-5.9 10.9-7.8 12.5a1.9 1.9 0 0 1-2.4 0C8.9 20.9 3 15.4 3 10a9 9 0 0 1 9-9zm0 5.75a3.25 3.25 0 1 0 0 6.5a3.25 3.25 0 0 0 0-6.5z"
-        fill={color}
-        fillRule="evenodd"
-      />
-    </Svg>
-  );
-}
-
-const FILTER_PAGE_TABS: { icon: LucideIcon; label: string; value: FilterPageTab }[] = [
-  { icon: FilledMapPin, label: "General search", value: "general" },
-  { icon: TrainFront, label: "Search along metro", value: "metro" },
+const FILTER_PAGE_TABS: { icon: LucideIcon; label: string; selectedIcon: LucideIcon; value: FilterPageTab }[] = [
+  // Filled while chosen, a line drawing when not (user, 2026-11-21).
+  { icon: OutlineMapPinTabIcon, label: "General search", selectedIcon: FilledMapPinTabIcon, value: "general" },
+  { icon: OutlineTrainTabIcon, label: "Search along metro", selectedIcon: FilledTrainTabIcon, value: "metro" },
 ];
 
 export function PropertyFilterModal({
@@ -232,7 +210,7 @@ export function PropertyFilterModal({
               accessibilityLabel="Back"
               accessibilityRole="button"
               onPress={handleBack}
-              style={{ alignItems: "center", borderColor: colors.border, borderRadius: 999, borderWidth: 1, height: 36, justifyContent: "center", width: 36 }}
+              style={{ alignItems: "center", borderRadius: 999, height: 36, justifyContent: "center", width: 36 }}
             >
               <ArrowLeft color={colors.ink} size={21} strokeWidth={2.75} />
             </AnimatedPressable>
@@ -766,9 +744,11 @@ function RentSlider({
       <View
         style={{
           backgroundColor: colors.surface,
-          borderColor: colors.primary,
+          // Grey all round: the shadow draws three edges, and the blue ring was
+          // left along the top alone (user, 2026-11-21).
+          borderColor: colors.borderStrong,
           borderRadius: 999,
-          borderWidth: 2,
+          borderWidth: 1,
           height: 26,
           width: 26,
           ...cardShadow(colors.shadow),

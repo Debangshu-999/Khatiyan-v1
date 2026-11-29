@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.billing.damage;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -65,6 +68,15 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class DamageRecordService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     /** A bill in one of these is past cancelling, so the record it came from is locked. */
     private static final Set<BillingCycleStatus> SETTLED = EnumSet.of(BillingCycleStatus.PAID, BillingCycleStatus.CONFIRMATION_PENDING);
@@ -354,13 +366,13 @@ public class DamageRecordService {
 
     private DamageRecordResponse fixed(UUID actorUserId, UUID propertyId, DamageRecord record,
             DamageRecordStatus outcome, DamageLevel level, RepairDamageRecordRequest request) {
-        record.repaired(outcome, level, request.photoUrls(), request.note(), actorUserId, Instant.now());
+        record.repaired(outcome, level, request.photoUrls(), request.note(), actorUserId, Instant.now(clock));
         records.save(record);
         // There is one item, so fixing it fixes every split of the damage.
         if (record.getSplitNumber() != null) {
             for (DamageRecord other : records.findByPropertyIdAndCode(propertyId, record.getCode())) {
                 if (!other.getId().equals(record.getId()) && other.getStatus() == DamageRecordStatus.OPEN) {
-                    other.repaired(outcome, level, request.photoUrls(), request.note(), actorUserId, Instant.now());
+                    other.repaired(outcome, level, request.photoUrls(), request.note(), actorUserId, Instant.now(clock));
                     records.save(other);
                 }
             }
@@ -382,16 +394,31 @@ public class DamageRecordService {
                         .filter(tenancy -> tenancy.id().equals(request.tenancyId()))
                         .findFirst()
                         .orElseThrow(() -> new ValidationException("Pick a tenant living in this room."));
+                requireChecklistSettled(List.of(tenant));
                 yield List.of(shareOf(tenant, request.costPaise(), names(List.of(tenant))));
             }
             case SPLIT -> {
                 if (inRoom.isEmpty()) {
                     throw new ValidationException("Nobody lives in this room to split it between.");
                 }
+                requireChecklistSettled(inRoom);
                 yield split(inRoom, request.costPaise());
             }
             case NONE -> throw new ValidationException("Pick who is responsible for this damage.");
         };
+    }
+
+    /**
+     * No damage against a tenant whose move-in checklist is disputed, or resolved and
+     * not yet accepted (user, 2026-11-21): what was there at move-in is still open.
+     */
+    private void requireChecklistSettled(List<TenancyResponse> tenants) {
+        for (TenancyResponse tenant : tenants) {
+            if (tenancyModule.moveInChecklistFrozen(tenant.id())) {
+                String name = tenant.tenantName() == null || tenant.tenantName().isBlank() ? "This tenant" : tenant.tenantName().trim();
+                throw new ValidationException(name + "'s move-in checklist is disputed. Record damage once the dispute is resolved and accepted.");
+            }
+        }
     }
 
     /** Equal shares, the odd paise on the first, so they always add up to the cost. */

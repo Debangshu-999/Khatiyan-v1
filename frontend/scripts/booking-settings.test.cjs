@@ -126,6 +126,8 @@ function harness(options = {}) {
       useEffect: (callback) => effects.push(callback),
     },
     "react-native": { View: "View", Text: "Text", Switch: "Switch" },
+    // The app's one switch (user, 2026-11-28).
+    "@/components/app-switch": { AppSwitch: "AppSwitch" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "../../../assets/empty-states/No-Person_512x512.png": "no-person.png",
     // Any icon is its own name. The screens choose the glyphs.
@@ -143,6 +145,9 @@ function harness(options = {}) {
     // The very rows the Enquiries screen's handler setting is made of.
     "@/features/enquiry/handler-mode-sheet": { CircleCheckbox: "CircleCheckbox", ModeRow: "ModeRow" },
     "@/features/owner/owner-ui": { ActionButton: "ActionButton", FormInput: "FormInput", IconButton: "IconButton", NoticeBar: "NoticeBar" },
+    // The cards' colour art (user, 2026-11-22).
+    "@/components/control-art": { AssignTurnsArt: "AssignTurnsArt", BedsArt: "BedsArt", FromBookingArt: "FromBookingArt", IncomeArt: "IncomeArt", PaidBillArt: "PaidBillArt", PastEmployeesArt: "PastEmployeesArt", TokenRecordArt: "TokenRecordArt" },
+    "@/features/owner/workspace-module-icons": { NoticeArt: "NoticeArt" },
     "@/components/how-it-works-sheet": { HowItWorksSheet: "HowItWorksSheet" },
     "@/components/pinned-footer": { PinnedFooter: "PinnedFooter", PINNED_FOOTER_CLEARANCE: 104 },
     "@/components/toast": { useToast: () => ({ success() {}, warning: (message) => warnings.push(message) }) },
@@ -473,14 +478,14 @@ test("who may act is said beside an information mark in the last card", () => {
 test("the blue notice shows on opening, goes once a change is saved, and is back when a setting is actually changed", async () => {
   const h = harness();
   const props = editorProps();
-  const notice = (tree) => nodes(tree, "NoticeBar").filter((node) => node.props.title === "Changes apply to new requests");
+  // A notice card now, with the notice art (user, 2026-11-22).
+  const notice = (tree) => nodes(tree, "NoticeCard").filter((node) => node.props.title === "Changes apply to new requests");
   let tree = h.render(h.Editor, props);
   assert.equal(notice(tree).length, 1);
-  assert.equal(notice(tree)[0].props.tone, "info");
-  assert.equal(notice(tree)[0].props.message, "Existing requests keep their terms.");
+  assert.equal(notice(tree)[0].props.text, "Existing requests keep their terms.");
   // At the top: the first thing under the header, above every card.
   const order = Array.from(one(tree, "ScreenScrollView").props.children.flat(Infinity).filter(Boolean).map((node) => node.type?.name ?? node.type));
-  assert.deepEqual(order.slice(0, 2), ["ScreenHeader", "NoticeBar"]);
+  assert.deepEqual(order.slice(0, 2), ["ScreenHeader", "NoticeCard"]);
   assert.equal(one(tree, "ScreenScrollView").props.children.flat(Infinity).filter(Boolean)[1].props.title, "Changes apply to new requests");
   // Saved, with nothing left changed: it has said its piece.
   one(tree, "FormInput", (node) => node.props.label === "Fixed token amount").props.onChangeText("3000");

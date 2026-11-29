@@ -16,6 +16,10 @@ import com.khatiyan.d_modules.property.model.RoomType;
 @Repository
 public interface RoomMoldRepository extends JpaRepository<RoomMold, UUID> {
 
+    /** The sharing of every active room type: what the property offers (P3.11.a, 2026-11-27). */
+    @Query("SELECT DISTINCT mold.sharingType FROM RoomMold mold WHERE mold.propertyId = :propertyId AND mold.active = true")
+    List<RoomType> findActiveSharingTypes(@Param("propertyId") UUID propertyId);
+
     List<RoomMold> findByPropertyIdOrderBySharingTypeAscConditioningAscBedCountAsc(UUID propertyId);
 
     List<RoomMold> findByPropertyIdAndActiveTrueOrderBySharingTypeAscConditioningAscBedCountAsc(UUID propertyId);

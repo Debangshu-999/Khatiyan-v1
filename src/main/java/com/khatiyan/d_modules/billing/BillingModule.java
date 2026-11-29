@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
+import com.khatiyan.d_modules.billing.api.dto.BillReceiptContactResponse;
 import com.khatiyan.d_modules.billing.api.dto.AdjustBillingLineItemRequest;
 import com.khatiyan.d_modules.billing.api.dto.BillingCycleLineItemResponse;
 import com.khatiyan.d_modules.billing.api.dto.BillingCycleResponse;
@@ -199,6 +200,16 @@ public class BillingModule {
 
     public byte[] renderReceiptPdf(UUID actorUserId, UUID billingCycleId) {
         return billingCycleService.renderReceiptPdf(actorUserId, billingCycleId);
+    }
+
+    /** The receipt letterhead's contact, for the in-app receipt: the same the PDF prints. */
+    public BillReceiptContactResponse receiptContact(UUID actorUserId, UUID billingCycleId) {
+        return billingCycleService.receiptContact(actorUserId, billingCycleId);
+    }
+
+    /** One bill by id, for the owner or a manager who can view billing. */
+    public BillingCycleResponse getViewableCycle(UUID actorUserId, UUID billingCycleId) {
+        return billingCycleService.getViewableCycleResponse(actorUserId, billingCycleId);
     }
 
     public List<ManualPaymentResponse> listManualPayments(UUID actorUserId, UUID billingCycleId) {

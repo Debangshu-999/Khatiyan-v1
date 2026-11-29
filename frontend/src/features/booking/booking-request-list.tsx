@@ -117,8 +117,8 @@ export function BookingRequestList({ propertyId, filter, owner, onOpen, loadMore
     {/* On the Bookings screen the list is one section under the cards, so its empty state stays small. On the
         history and the confirmed screens the list is the whole page, and an empty one stands in the middle of
         it (user, 2026-10-11). */}
+    {/* Full size, as the Concerns screen's empty queue (user, 2026-11-22). */}
     {empty ? <EmptyState
-      compact={!past && !confirmedOnly}
       artworkNode={<EmptyBookings size={120} />}
       title={narrowed ? "No matching bookings" : attention ? "No bookings need this action" : past ? "No past bookings yet" : mine ? "Nothing is assigned to you" : confirmedOnly ? "No confirmed bookings yet" : "No requests waiting"}
       description={narrowed
@@ -211,9 +211,11 @@ export function BookingCard({ item, showHandler = true, canOpen = true, onChat, 
     {negotiating ? <BookingInfoBand icon={Clock3}><Text style={[smallerCardText(type.description), { color: colors.muted, fontFamily: fonts.sansMedium }]}>{bookingExpiresInLabel(item.expiresAt)}</Text></BookingInfoBand> : null}
     {/* Chat beside the main button, on every card of a booking made in the app, confirmed or ended
         included (user, 2026-10-27). */}
-    {canOpen || (onChat && item.canChat) ? <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 4 }}>
-      {onChat && item.canChat ? <ActionButton icon={MessageCircle} label="Chat" onPress={onChat} variant="secondary" /> : null}
-      {canOpen ? <ActionButton label={item.status === "AWAITING_HANDLER" ? "Review request" : "View booking"} onPress={onOpen} variant={item.status === "AWAITING_HANDLER" ? "primary" : "secondary"} /> : null}
+    {/* No Chat on a cancelled booking (user, 2026-11-22): there is nothing left to talk about. */}
+    {canOpen || (onChat && item.canChat && item.status !== "CANCELLED") ? <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 4 }}>
+      {onChat && item.canChat && item.status !== "CANCELLED" ? <ActionButton icon={MessageCircle} label="Chat" onPress={onChat} variant="gradientGreen" /> : null}
+      {/* View booking in the purple gradient, on every card that has it (user, 2026-11-22). */}
+      {canOpen ? <ActionButton label={item.status === "AWAITING_HANDLER" ? "Review request" : "View booking"} onPress={onOpen} variant={item.status === "AWAITING_HANDLER" ? "primary" : "gradient"} /> : null}
     </View> : null}
   </Card>;
 }

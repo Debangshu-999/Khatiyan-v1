@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.tenancy.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import com.khatiyan.d_modules.tenancy.api.dto.RoommateResponse;
 import com.khatiyan.d_modules.property.api.dto.RoomItemConditionResponse;
 import java.time.Instant;
@@ -66,6 +69,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class TenancyService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private static final ZoneId TENANCY_ZONE = ZoneId.of("Asia/Kolkata");
 
@@ -137,7 +149,7 @@ public class TenancyService {
         if (propertyModule.hasAvailableVacancy(propertyId, roomId)) {
             return null;
         }
-        LocalDate today = LocalDate.now(TENANCY_ZONE);
+        LocalDate today = LocalDate.now(clock.withZone(TENANCY_ZONE));
         if (startDate == null || startDate.isBefore(today)) {
             throw new ValidationException("Room has no available vacancy");
         }
@@ -174,7 +186,14 @@ public class TenancyService {
     @Transactional(readOnly = true)
     public List<FutureVacancies.UpcomingVacancy> listUpcomingVacancies(UUID actorUserId, UUID propertyId) {
         tenancyAccessPolicy.ensureCanCreateTenancy(actorUserId, propertyId);
-        return futureVacancies.upcoming(propertyId, LocalDate.now(TENANCY_ZONE));
+        return futureVacancies.upcoming(propertyId, LocalDate.now(clock.withZone(TENANCY_ZONE)));
+    }
+
+    /** Beds unsigned agreements hold in each room, for the onboarding room picker. */
+    @Transactional(readOnly = true)
+    public List<TenancyRepository.HeldBeds> listHeldBeds(UUID actorUserId, UUID propertyId) {
+        tenancyAccessPolicy.ensureCanCreateTenancy(actorUserId, propertyId);
+        return tenancyRepository.countHeldBedsByRoom(propertyId);
     }
 
     @Transactional
@@ -290,7 +309,7 @@ public class TenancyService {
         // the onboarding record, not an afterthought applied to it.
         if (idCheck != null && idCheck.confirmed()) {
             tenancy.confirmIdCheck(
-                    actorUserId, Instant.now(), idCheck.documentType(), idCheck.lastFour(),
+                    actorUserId, Instant.now(clock), idCheck.documentType(), idCheck.lastFour(),
                     idCheck.gender(), idCheck.dateOfBirth());
         }
         // Before the save too: billing reads it when it starts, which on a paper
@@ -343,7 +362,13 @@ public class TenancyService {
     @Transactional(readOnly = true)
     public TenantLookupResponse lookupTenant(String tenantPhone, UUID propertyId) {
         return authModule.findByPhone(tenantPhone)
-                .map(user -> {
+                // The green badge on every answer about an account that holds it (user, 2026-11-29).
+                .map(user -> lookupExisting(user, propertyId)
+                        .withBadgeHolder(authModule.findVerifiedTenant(user.id()).isPresent()))
+                .orElseGet(() -> TenantLookupResponse.newUser("An account will be created."));
+    }
+
+    private TenantLookupResponse lookupExisting(com.khatiyan.a_auth.api.dto.UserSummaryResponse user, UUID propertyId) {
                     if (user.role() != com.khatiyan.a_auth.model.UserRole.USER) {
                         return TenantLookupResponse.existing(user.fullName(), false, false,
                                 "This phone belongs to a non-tenant account.", null);
@@ -365,10 +390,10 @@ public class TenancyService {
                     // refused lookup has no form to fill, and sending someone's
                     // address alongside "this person manages the property" would
                     // hand it over for no reason at all.
+                    // The badge, for the owner to use instead of ordering a check (2026-11-28).
                     return TenantLookupResponse.existing(user.fullName(), false, true,
-                            "Existing user - a new tenancy will be added.", prefillFor(user.id()));
-                })
-                .orElseGet(() -> TenantLookupResponse.newUser("An account will be created."));
+                            "Existing user - a new tenancy will be added.", prefillFor(user.id()))
+                            .withVerifiedTenant(authModule.findVerifiedTenant(user.id()).orElse(null));
     }
 
     /**
@@ -438,7 +463,7 @@ public class TenancyService {
         // record rather than something applied to it afterwards.
         if (idCheck != null && idCheck.confirmed()) {
             tenancy.confirmIdCheck(
-                    actorUserId, Instant.now(), idCheck.documentType(), idCheck.lastFour(),
+                    actorUserId, Instant.now(clock), idCheck.documentType(), idCheck.lastFour(),
                     idCheck.gender(), idCheck.dateOfBirth());
         }
 
@@ -557,8 +582,8 @@ public class TenancyService {
      * The first Khatiyan bill is their next rent day: today, or within the
      * month ahead. They moved in before it, and not in the future.
      */
-    private static void ensureTransitionDates(TransitionInput transition, LocalDate firstBillOn) {
-        LocalDate today = LocalDate.now(TENANCY_ZONE);
+    private void ensureTransitionDates(TransitionInput transition, LocalDate firstBillOn) {
+        LocalDate today = LocalDate.now(clock.withZone(TENANCY_ZONE));
         if (firstBillOn == null || firstBillOn.isBefore(today) || firstBillOn.isAfter(today.plusDays(31))) {
             throw new ValidationException("The first Khatiyan bill must be on a day from today to a month ahead");
         }
@@ -590,7 +615,7 @@ public class TenancyService {
         if (tenancy.getStatus() == TenancyStatus.SCHEDULED) {
             // Signing confirms the future booking now; the actual stay waits
             // for both its chosen date and the outgoing room change to execute.
-            activateScheduledIfReady(tenancy, LocalDate.now(TENANCY_ZONE));
+            activateScheduledIfReady(tenancy, LocalDate.now(clock.withZone(TENANCY_ZONE)));
             return tenancy;
         }
         authModule.markActiveTenant(tenancy.getUserId());
@@ -705,7 +730,7 @@ public class TenancyService {
 
     private void flagStartBlocked(Tenancy booking) {
         FutureVacancies.Blocker blocker = futureVacancies.blocker(booking);
-        if (blocker == null || !booking.markStartBlocked(Instant.now())) {
+        if (blocker == null || !booking.markStartBlocked(Instant.now(clock))) {
             return;
         }
         eventPublisher.publishEvent(new FutureBookingBlockedEvent(
@@ -964,7 +989,7 @@ public class TenancyService {
         // held and the hourly run starts the booking on its date.
         if (waitingBooking != null) {
             tenancyRepository.findByIdForUpdate(waitingBooking.getId())
-                    .ifPresent(booking -> activateScheduledIfReady(booking, LocalDate.now(TENANCY_ZONE)));
+                    .ifPresent(booking -> activateScheduledIfReady(booking, LocalDate.now(clock.withZone(TENANCY_ZONE))));
         }
 
         // A guest stay has no account, so there is no active-tenant flag to
@@ -1054,7 +1079,7 @@ public class TenancyService {
             throw new ValidationException("New room rent must be configured before transfer");
         }
 
-        LocalDate resolvedTransferDate = transferDate == null ? LocalDate.now() : transferDate;
+        LocalDate resolvedTransferDate = transferDate == null ? LocalDate.now(clock) : transferDate;
         if (resolvedTransferDate.isBefore(tenancy.getStartDate())) {
             throw new ValidationException("Transfer date cannot be before tenancy start date");
         }
@@ -1183,6 +1208,11 @@ public class TenancyService {
     }
 
     @Transactional(readOnly = true)
+    public boolean hasSignedOpenTenancy(UUID userId, UUID exceptTenancyId) {
+        return tenancyRepository.existsSignedOpenTenancy(userId, exceptTenancyId);
+    }
+
+    @Transactional(readOnly = true)
     public Optional<Tenancy> findActiveByUserId(UUID userId) {
         List<Tenancy> tenancies = tenancyRepository.findActiveByUserId(userId);
         if (tenancies.isEmpty()) {
@@ -1226,7 +1256,7 @@ public class TenancyService {
     public List<RoommateResponse> listMyRoommates(UUID userId) {
         Tenancy mine = findActiveByUserId(userId)
                 .orElseThrow(() -> new NotFoundException("ActiveTenancy", userId));
-        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        LocalDate today = LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Kolkata")));
         List<Tenancy> others = tenancyRepository.findByRoomIdAndActiveTrue(mine.getRoomId()).stream()
                 .filter(tenancy -> !tenancy.getId().equals(mine.getId()) && !tenancy.getUserId().equals(userId))
                 .filter(tenancy -> !tenancy.getStartDate().isAfter(today))
@@ -1389,7 +1419,7 @@ public class TenancyService {
                 .map(tenancy -> TenancyResponse.from(tenancy, users.get(tenancy.getUserId())))
                 .filter(response -> matchesTenancyQuery(response, normalizedQuery))
                 .filter(response -> matchesStatus(response.status(), status))
-                .filter(response -> matchesEnding(response, ending, LocalDate.now(TENANCY_ZONE)))
+                .filter(response -> matchesEnding(response, ending, LocalDate.now(clock.withZone(TENANCY_ZONE))))
                 .toList();
 
         return PageResponse.of(responses, page, size);

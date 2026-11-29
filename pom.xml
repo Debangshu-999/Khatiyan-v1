@@ -375,6 +375,38 @@
             <version>1.0.10</version>
         </dependency>
 
+        <!--
+            Reads the Aadhaar secure QR from an uploaded photo or e-Aadhaar PDF
+            (user, 2026-11-28). The QR is too dense for phone camera scanners,
+            Google Lens included, so the backend reads the file itself and then
+            checks UIDAI's signature.
+        -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.3</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>javase</artifactId>
+            <version>3.5.3</version>
+        </dependency>
+        <!--
+            Checks UIDAI's own digital signature on an uploaded e-Aadhaar PDF
+            (user, 2026-11-28), so the full mobile number printed in it can be
+            trusted and compared with the tenant's verified phone.
+        -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>1.84</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>1.84</version>
+        </dependency>
+
     </dependencies>
 
     <build>

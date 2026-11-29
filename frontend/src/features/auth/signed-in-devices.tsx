@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { Globe, Laptop, Monitor, Smartphone, Tablet, type LucideProps } from "lucide-react-native";
+import type { LucideProps } from "lucide-react-native";
 
 import { LoadFailedCard, loadFailure } from "@/components/load-failed";
 import { WrapTitle } from "@/components/wrap-title";
@@ -12,6 +12,7 @@ import { Divider } from "@/components/divider";
 import { AccountSessionListSkeleton } from "@/components/skeletons/account";
 import { useToast } from "@/components/toast";
 import { ConfirmDialog } from "@/features/owner/owner-ui";
+import { GlobeArt, LaptopArt, MonitorArt, PhoneArt, TabletArt } from "@/features/account/settings-art";
 import { errorMessage } from "@/features/forms/server-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { useAppSelector } from "@/store/hooks";
@@ -95,12 +96,11 @@ export function SignedInDevices() {
       {/* One card holding every active session, a line between each (user, 2026-11-08). */}
       {sessions.length > 0 ? (
         <Card>
-          <Text style={[type.caption, { color: colors.muted }]}>
-            {sessions.length === 1 ? "1 active session" : `${sessions.length} active sessions`}
-          </Text>
+          {/* The count sits beside the heading now, as a pill (user, 2026-11-28). */}
           {sessions.map((session, index) => (
             <View key={session.id} style={{ gap: spacing.md }}>
-              {index > 0 ? <Divider /> : null}
+              {/* Under the text, not the icon, as the settings rows (user, 2026-11-27). */}
+              {index > 0 ? <Divider style={{ marginLeft: DEVICE_ART + spacing.md }} /> : null}
               <DeviceRow
                 busy={revokeState.isLoading}
                 onSignOut={() => setPending(session)}
@@ -144,7 +144,7 @@ function DeviceRow({
   return (
     <View>
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-        <DeviceIcon color={colors.ink} size={20} strokeWidth={2.2} />
+        <DeviceIcon size={DEVICE_ART} />
 
         <View style={{ flex: 1, gap: 2 }}>
           <WrapTitle style={[type.bodyStrong, { color: colors.ink }]}>
@@ -155,11 +155,8 @@ function DeviceRow({
           </Text>
         </View>
 
-        {session.current ? (
-          <Text style={[type.action, { color: colors.jade }]}>
-            This Device
-          </Text>
-        ) : (
+        {/* Nothing on this device's row (user, 2026-11-27): "Active now" says it. */}
+        {session.current ? null : (
           <AnimatedPressable
             accessibilityLabel={`Sign out ${session.deviceLabel ?? "this device"}`}
             accessibilityRole="button"
@@ -197,20 +194,22 @@ function DeviceRow({
 function iconFor(platform: string | null): ComponentType<LucideProps> {
   switch (platform) {
     case "web":
-      return Globe;
+      return GlobeArt;
     case "tablet":
-      return Tablet;
+      return TabletArt;
     case "desktop":
-      return Monitor;
     case "tv":
-      return Monitor;
+      return MonitorArt;
     case "macos":
     case "windows":
-      return Laptop;
+      return LaptopArt;
     default:
-      return Smartphone;
+      return PhoneArt;
   }
 }
+
+/** The colour device art's size, the same as the settings rows' icons. */
+const DEVICE_ART = 36;
 
 
 function formatRelative(iso: string) {
@@ -227,4 +226,22 @@ function formatRelative(iso: string) {
   }
   return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" })
     .format(new Date(iso));
+}
+
+/**
+ * How many sessions are active, as a small outlined pill beside the Active
+ * sessions heading (user, 2026-11-28). Reads the same cached list as the card.
+ */
+export function SessionCountPill() {
+  const { colors, fonts } = useTheme();
+  const { data } = useListSessionsQuery(undefined);
+  const count = data?.length ?? 0;
+  if (count === 0) return null;
+  return (
+    <View style={{ backgroundColor: colors.surfaceSunken, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 }}>
+      <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 11.5 }}>
+        {count === 1 ? "1 active session" : `${count} active sessions`}
+      </Text>
+    </View>
+  );
 }

@@ -16,12 +16,13 @@ test("the profile reads the record, and the dummy rows are gone", () => {
 
 test("nobody verified them is said plainly, and only once the record has loaded", () => {
   assert.match(section, /checks && checks\.ekycChecks\.length === 0 && !checks\.manualCheck && !checks\.verifiedBeforeKhatiyan/);
-  assert.match(section, /nothingOnRecord \? \(\s+<CheckCard\s+icon=\{ShieldX\}\s+subtitle="No identity check is on record for this stay\."\s+title="Not verified"/);
+  assert.match(section, /nothingOnRecord \? \(\s+<CheckCard\s+art=\{<StatusDisc icon=\{ShieldX\} tone="bad" \/>\}\s+status="NOT VERIFIED"\s+subtitle="No identity check is on record for this stay\."\s+title="Not verified"/);
   assert.match(section, /!checks && query\.isError \? <LoadFailedCard/);
 });
 
 test("an e-KYC pass shows what the check established", () => {
-  for (const fact of ["Name on Aadhaar", "Aadhaar number", "Name match", "Face check", "Age check", "Aadhaar mobile", "Verified on"]) {
+  // Redesigned 2026-11-28 (user): the results as ticked chips.
+  for (const fact of ["Name on Aadhaar", "Aadhaar ending", "Face check passed", "18+", "Verified on"]) {
     assert.ok(section.includes(fact), fact);
   }
 });
@@ -32,9 +33,11 @@ test("a check that has not passed never reads as verified", () => {
   assert.match(section, /<AttemptsMeter granted=\{check\.attemptsGranted\} remaining=\{check\.attemptsRemaining\} \/>/);
 });
 
-test("a different Aadhaar mobile is a note, not a failure", () => {
-  assert.match(section, /check\.phoneMatched \? "passed" : "noted"/);
-});
+// 2026-11-28 (user): no name-matched or mobile-matched chips, and the badge behind a pill.
+test("no name or mobile chips, and the View badge pill for a verified tenant", () => {
+  assert.ok(!section.includes("Name matched") && !section.includes("Mobile matched"));
+  assert.match(section, /checks\?\.verifiedTenant \? <ViewBadgePill badge=\{checks\.verifiedTenant\} \/> : null/);
+})
 
 test("a manual check names the document and who made it", () => {
   for (const fact of ["Manual ID check", "DOCUMENT_NAMES", "Checked by", "Checked on"]) {
@@ -42,10 +45,27 @@ test("a manual check names the document and who made it", () => {
   }
 });
 
-test("no status chip on the card: the disc and the line under the title say it", () => {
-  assert.doesNotMatch(section, /pill/i);
+// 2026-11-28 (user): the status as a solid chip, green fill and white text when verified.
+test("the status is a solid chip with white text", () => {
+  assert.match(section, /<View style=\{\{ backgroundColor: fill, borderRadius: 999/);
+  assert.match(section, /color: "#FFFFFF", fontFamily: fonts\.sansBold, fontSize: 10\.5/);
+  assert.match(section, /status="VERIFIED"/);
+});
+
+test("a manual check: checked by on its own row, then age, document ending and gender", () => {
+  assert.match(section, /<DetailTile icon=\{PersonArt\} label="Checked by" value=\{checker\} \/>/);
+  assert.match(section, /label="Age" value=\{check\.ageChecked \? "18\+" : "-"\}/);
+  assert.match(section, /label=\{`\$\{documentName\} ending`\}/);
+  assert.match(section, /<ManualVerifiedArt size=\{44\} \/>/);
 });
 
 test("no semicolons in the copy", () => {
   assert.doesNotMatch(section, /(subtitle|title)="[^"]*;[^"]*"/);
 });
+
+// 2026-11-28 (user): the Aadhaar check is the offline e-Aadhaar/QR one, and a
+// matching Aadhaar mobile reads Matched.
+test("the Aadhaar card is named for the offline check", () => {
+  assert.ok(section.includes('AADHAAR: "Aadhaar verification",'));
+  assert.ok(!section.includes("Aadhaar App e-KYC"));
+})

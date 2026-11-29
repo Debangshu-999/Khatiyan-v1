@@ -78,8 +78,9 @@ function TenantBookingListCard({ item, onChat, onOpen }: { item: BookingRequestL
     {item.status === "AWAITING_HANDLER" || item.status === "AWAITING_TENANT" ? <BookingInfoBand icon={Clock3}><Text style={[smallerCardText(type.description), { color: colors.muted }]}>{bookingExpiresInLabel(item.expiresAt)}</Text></BookingInfoBand> : null}
     {/* Chat with the property beside it, at every stage of the booking (user, 2026-10-27). */}
     <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 4 }}>
-      {item.canChat ? <ActionButton icon={MessageCircle} label="Chat" onPress={onChat} variant="secondary" /> : null}
-      <ActionButton label={label} onPress={onOpen} />
+      {item.canChat ? <ActionButton icon={MessageCircle} label="Chat" onPress={onChat} variant="gradientGreen" /> : null}
+      {/* View booking in the purple gradient (user, 2026-11-22). */}
+      <ActionButton label={label} onPress={onOpen} variant={label === "View booking" ? "gradient" : "primary"} />
     </View>
   </Card>;
 }

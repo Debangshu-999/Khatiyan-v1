@@ -76,7 +76,8 @@ test("dishes are four collapsible cards under the heading, with a dropdown, no g
 
 test("Generate AI analysis is a gradient button in the fixed footer, with no section of its own", () => {
   assert.doesNotMatch(screen, /title="AI analysis"/);
-  assert.match(screen, /<PinnedFooter onLayout=\{[^\n]+\}>\s+<GenerateAnalysisButton/);
+  // The note on what the readings came from sits over the button, with a cross (user, 2026-11-22).
+  assert.match(screen, /<PinnedFooter onLayout=\{[^\n]+\}>[\s\S]{0,200}<AnalysisNote onClose=\{\(\) => setNoteClosed\(true\)\}[\s\S]{0,80}<GenerateAnalysisButton/);
   // It stays once used, faded and unpressable, saying when it comes back.
   assert.match(screen, /disabled=\{isLoading \|\| !canPress\}/);
   assert.match(screen, /canPress=\{!!analysisQuery\.data\?\.canGenerate\}/);
@@ -140,7 +141,7 @@ test("AI review mode comes on with the button, has a gradient switch by the titl
   assert.match(screen, /useState\(false\)/);
   assert.match(screen, /trailing=\{analysis && !generating\.isLoading \? <AiModeToggle accessibilityLabel="AI review" enabled=\{aiMode\} onChange=\{setAiMode\} \/> : undefined\}/);
   const toggle = aiStyle.slice(aiStyle.indexOf("function AiModeToggle"));
-  assert.match(toggle, /enabled \? <AiGradient \/> : null/);
+  assert.match(toggle, /onFill=\{<AiGradient \/>\}/);
   assert.match(screen, /aiMode \? null : hasAny \? \(/);
   assert.match(screen, /aiMode\s+\? plan\.ratingThisWeek \?\? plan\.ratingLastWeek/);
   assert.match(screen, /aiMode \? dish\.thisWeek\.rating \?\? dish\.lastWeek/);
@@ -245,7 +246,8 @@ test("the overall rating is a smaller n/5 with the change from last week beside 
   assert.match(section, /shownChange === 0 \? "±0\.0" : signed\(shownChange\)\} from last week/);
   assert.match(section, /shownChange > 0 \? colors\.jade : shownChange < 0 \? colors\.danger : colors\.muted/);
   assert.match(section, /axisWidth=\{32\}/);
-  assert.match(read("src/components/charts/line-chart.tsx"), /const left = axisWidth/);
+  // The axis is as wide as its longest label, never wider than axisWidth (user, 2026-11-22).
+  assert.match(read("src/components/charts/line-chart.tsx"), /const left = Math\.min\(axisWidth, Math\.ceil\(longestTick \* 6\.6\) \+ 8\);/);
 });
 
 test("the words for a rating: delightful, good, average and poor, on the screen as on the server", () => {

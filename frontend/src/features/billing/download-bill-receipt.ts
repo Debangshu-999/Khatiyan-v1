@@ -3,6 +3,7 @@ import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
 import { normalizeApiBaseUrl } from "@/config/api";
+import { saveToDevice } from "@/lib/device-files";
 
 /**
  * Downloads a bill's receipt PDF.
@@ -53,22 +54,50 @@ export async function downloadBillReceipt({
     return safeName;
   }
 
-  // Written to the cache under its proper name, then handed to the share sheet
-  // — which is how a file reaches storage on Android without asking for
-  // permissions the app has no other use for.
-  const target = new File(Paths.cache, safeName);
+  // Written to the cache under its proper name, then saved to the phone's
+  // download folder (user, 2026-11-29: a real Download, not the share sheet).
+  const cached = writeToCache(safeName, new Uint8Array(await response.arrayBuffer()));
+  await saveToDevice({ mimeType: "application/pdf", name: safeName, uri: cached });
+  return safeName;
+}
+
+/**
+ * Shares the receipt PDF itself (user, 2026-11-29): Share on WhatsApp sends the
+ * file, not the bill's details as text. The phone's share sheet opens with the
+ * PDF attached, WhatsApp among the apps.
+ */
+export async function shareBillReceipt({
+  apiBaseUrl,
+  billingCycleId,
+  fileName,
+  token,
+}: {
+  apiBaseUrl: string;
+  billingCycleId: string;
+  fileName: string;
+  token: string | null;
+}) {
+  const baseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  const url = `${baseUrl}/api/v1/billing/cycles/${billingCycleId}/receipt.pdf`;
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const response = await fetch(url, { headers });
+  if (!response.ok) {
+    throw new Error(`Receipt download failed (${response.status})`);
+  }
+  const safeName = `${fileName.replace(/[^A-Za-z0-9._-]/g, "-")}.pdf`;
+  const cached = writeToCache(safeName, new Uint8Array(await response.arrayBuffer()));
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error("Sharing is not available on this device");
+  }
+  await Sharing.shareAsync(cached, { UTI: "com.adobe.pdf", dialogTitle: safeName, mimeType: "application/pdf" });
+}
+
+function writeToCache(name: string, bytes: Uint8Array) {
+  const target = new File(Paths.cache, name);
   if (target.exists) {
     target.delete();
   }
   target.create();
-  target.write(new Uint8Array(await response.arrayBuffer()));
-
-  if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(target.uri, {
-      UTI: "com.adobe.pdf",
-      dialogTitle: safeName,
-      mimeType: "application/pdf",
-    });
-  }
-  return safeName;
+  target.write(bytes);
+  return target.uri;
 }

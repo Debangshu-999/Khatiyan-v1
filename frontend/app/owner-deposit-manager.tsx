@@ -236,7 +236,7 @@ export default function OwnerDepositManagerScreen() {
           artworkNode={<EmptyDeposit size={120} />}
 
           title="Choose a property first"
-          description="Open the workspace tab on the home screen and select the property you want to manage deposits for."
+          description="Open the Overview tab on Home and select the property you want to manage deposits for."
         />
       ) : (
         <>

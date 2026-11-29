@@ -24,7 +24,6 @@ function istToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 }
 
-const ON_DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC", year: "numeric" });
 
 /**
  * Move-ins today: the stays that start today (user, 2026-10-18).
@@ -46,7 +45,8 @@ export default function OwnerMoveInsTodayScreen() {
 
   const today = istToday();
   const startingToday = useMemo(
-    () => (tenanciesQuery.data ?? []).filter((tenancy) => tenancy.startDate === today),
+    // Not an unsigned agreement: not a tenant until they accept it (user, 2026-11-21).
+    () => (tenanciesQuery.data ?? []).filter((tenancy) => tenancy.startDate === today && tenancy.status !== "PENDING_ACCEPTANCE"),
     [tenanciesQuery.data, today],
   );
   const roomLabels = useMemo(() => {
@@ -90,15 +90,11 @@ export default function OwnerMoveInsTodayScreen() {
 
 function MoveInCard({ roomLabel, tenancy }: { roomLabel: string | null; tenancy: TenancySummary }) {
   const { colors, fonts, type } = useTheme();
-  const term = tenancy.billingType === "DAILY"
-    ? "Daily stay"
-    : tenancy.plannedEndDate
-      ? `Fixed term to ${ON_DATE.format(new Date(`${tenancy.plannedEndDate}T00:00:00Z`))}`
-      : "Monthly";
   const rentPaise = tenancy.billingType === "DAILY" ? tenancy.dailyRatePaise : tenancy.rentAmountPaise;
   const rent = rentPaise == null
     ? null
-    : `${tenancy.billingType === "DAILY" ? "Rate" : "Rent"} ${formatMoneyPaise(rentPaise)}${tenancy.billingType === "DAILY" ? " a day" : ""}`;
+    // The rent alone, no agreement type (user, 2026-11-29).
+    : `${tenancy.billingType === "DAILY" ? "Rate" : "Rent"} ${formatMoneyPaise(rentPaise)}${tenancy.billingType === "DAILY" ? "/day" : "/mo"}`;
 
   return (
     <Card>
@@ -112,9 +108,11 @@ function MoveInCard({ roomLabel, tenancy }: { roomLabel: string | null; tenancy:
           <Text style={[type.caption, { color: colors.muted }]}>
             {[roomLabel, tenancy.referenceCode].filter(Boolean).join(" · ")}
           </Text>
-          <Text style={[type.caption, { color: colors.muted, marginTop: spacing.xxs }]}>
-            {[term, rent].filter(Boolean).join(" · ")}
-          </Text>
+          {rent ? (
+            <Text style={[type.caption, { color: colors.muted, marginTop: spacing.xxs }]}>
+              {rent}
+            </Text>
+          ) : null}
         </View>
       </View>
     </Card>

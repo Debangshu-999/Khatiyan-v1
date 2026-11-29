@@ -34,7 +34,7 @@ export async function requestNotificationDeviceRegistration(): Promise<RegisterD
     throw new Error("Push notifications need a physical device.");
   }
 
-  const Notifications = await import("expo-notifications");
+  const Notifications = loadNotifications();
   const currentPermission = await Notifications.getPermissionsAsync();
   let permissionStatus = currentPermission.status;
 
@@ -47,12 +47,7 @@ export async function requestNotificationDeviceRegistration(): Promise<RegisterD
     throw new Error("Notification permission was not granted.");
   }
 
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("default", {
-      importance: Notifications.AndroidImportance.DEFAULT,
-      name: "Khatiyan alerts",
-    });
-  }
+  await ensureAlertChannel();
 
   const nativeToken = await Notifications.getDevicePushTokenAsync();
   const token = nativeToken.data;
@@ -65,6 +60,76 @@ export async function requestNotificationDeviceRegistration(): Promise<RegisterD
     provider: Platform.OS === "android" ? "FIREBASE" : "LOG",
     providerToken: token,
   };
+}
+
+/**
+ * expo-notifications, evaluated on first use.
+ *
+ * <p>A plain `require`, never `import()` (2026-11-26). On a dev build Metro
+ * turns an `import()` into a second bundle fetched from the dev server at run
+ * time, so turning push on waited on Metro and, with Metro slow, never even
+ * asked for permission. A `require` ships inside the main bundle and still only
+ * runs when called, so Expo Go and the web never load it.
+ */
+export function loadNotifications(): typeof import("expo-notifications") {
+  return require("expo-notifications");
+}
+
+/**
+ * The Android channel every push lands on. The backend names the same id in
+ * each message, and app.json makes it Firebase's default.
+ *
+ * <p>A new id, not the old "default": Android freezes a channel's importance
+ * the first time it is created, and the older builds made "default" quiet.
+ * HIGH lets a booking or a due rent show as a banner.
+ */
+export const ALERT_CHANNEL_ID = "khatiyan-alerts";
+
+export async function ensureAlertChannel() {
+  if (Platform.OS !== "android") {
+    return;
+  }
+  const Notifications = loadNotifications();
+  await Notifications.setNotificationChannelAsync(ALERT_CHANNEL_ID, {
+    importance: Notifications.AndroidImportance.HIGH,
+    name: "Khatiyan alerts",
+  });
+}
+
+/**
+ * Whether this build can receive pushes at all. Expo Go on Android cannot
+ * (since SDK 53), nor can an emulator or the web.
+ */
+export function pushSupported() {
+  if (Platform.OS !== "android" && Platform.OS !== "ios") {
+    return false;
+  }
+  if (Constants.appOwnership === "expo" && Platform.OS === "android") {
+    return false;
+  }
+  return Device.isDevice;
+}
+
+/**
+ * This phone's push token, without asking for anything: null when push is not
+ * supported or the person has not allowed notifications. Used at sign-out and
+ * for quiet refreshes, never to prompt.
+ */
+export async function currentDevicePushToken(): Promise<string | null> {
+  if (!pushSupported() || Platform.OS !== "android") {
+    return null;
+  }
+  try {
+    const Notifications = loadNotifications();
+    const permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== "granted") {
+      return null;
+    }
+    const nativeToken = await Notifications.getDevicePushTokenAsync();
+    return typeof nativeToken.data === "string" && nativeToken.data ? nativeToken.data : null;
+  } catch {
+    return null;
+  }
 }
 
 async function getWebDevelopmentToken() {

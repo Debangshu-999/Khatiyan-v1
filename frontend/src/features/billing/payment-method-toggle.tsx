@@ -61,8 +61,8 @@ export function PaymentMethodToggle({
 }: {
   checked: boolean;
   method: TenderMethod;
-  /** Opens how this method works, from the ? beside its name. */
-  onHelp: () => void;
+  /** Opens how this method works, from the ? beside its name. None: no ? (Card and Cheque, user, 2026-11-22). */
+  onHelp?: () => void;
   onToggle: () => void;
 }) {
   const { colors, fonts } = useTheme();
@@ -73,17 +73,19 @@ export function PaymentMethodToggle({
     <PaymentMethodBand>
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 32 }}>
       <MaterialCommunityIcons color={colors.ink} name={METHOD_ICON[method]} size={20} />
-      <Text style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.display, fontSize: 18 }}>{SETUP_LABEL[method]}</Text>
-      <AnimatedPressable
-        accessibilityLabel={`How ${SETUP_LABEL[method]} works`}
-        accessibilityRole="button"
-        hitSlop={8}
-        onPress={onHelp}
-        style={{ alignItems: "center", height: 26, justifyContent: "center", width: 26 }}
-        tapLockMs={0}
-      >
-        <CircleHelp color={colors.kicker} size={17} strokeWidth={2.4} />
-      </AnimatedPressable>
+      <Text style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.display, fontSize: 20 }}>{SETUP_LABEL[method]}</Text>
+      {onHelp ? (
+        <AnimatedPressable
+          accessibilityLabel={`How ${SETUP_LABEL[method]} works`}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onHelp}
+          style={{ alignItems: "center", height: 26, justifyContent: "center", width: 26 }}
+          tapLockMs={0}
+        >
+          <CircleHelp color={colors.kicker} size={17} strokeWidth={2.4} />
+        </AnimatedPressable>
+      ) : null}
       <View style={{ flex: 1 }} />
       <AnimatedPressable
         accessibilityLabel={`${SETUP_LABEL[method]}, ${checked ? "taken" : "not taken"}`}

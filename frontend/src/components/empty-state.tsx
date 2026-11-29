@@ -1,10 +1,26 @@
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
+import { cloneElement, isValidElement, type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { EMPTY_ART_FOR_PICTURE, EMPTY_TONE, type EmptyArt } from "@/components/empty-art";
 import { Dimensions, Image, Text, View, type ImageSourcePropType } from "react-native";
 import type { LucideProps } from "lucide-react-native";
 
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
+
+/**
+ * Every empty state's mark and title a size down (user, 2026-11-21, app-wide):
+ * the pictures and drawings at 104 (were 132), a screen's own drawing at 80
+ * percent of the size it asks for, the glyph at 38 (was 46), the title at 18 (was 21).
+ */
+const ART_SIZE = 104;
+const NODE_SCALE = 0.8;
+const ICON_SIZE = 38;
+const TITLE_SIZE = 18;
+
+/** A drawing passed in with its own `size`, at the smaller scale. */
+function scaledNode(node: ReactNode): ReactNode {
+  if (!isValidElement<{ size?: unknown }>(node) || typeof node.props.size !== "number") return node;
+  return cloneElement(node, { size: Math.round(node.props.size * NODE_SCALE) });
+}
 
 type EmptyStateProps = {
   /**
@@ -106,10 +122,13 @@ export function EmptyState({ action, artwork, artworkNode, artworkTextGap = spac
         // A drawn mark rather than a file — an inline SVG, say. Rendered in the
         // artwork slot, not the icon slot: `icon` is sized for a 46pt lucide
         // glyph, and an illustration at that size is a speck above a heading.
-        artworkNode
+        scaledNode(artworkNode)
       ) : artwork && EMPTY_ART_FOR_PICTURE.has(artwork) ? (
         // The old picture's vector redraw, in the one empty-state tone (user, 2026-11-14).
-        <View style={{ marginBottom: artworkTextGap - spacing.md - 18, marginTop: -10 }}>
+        // The drawing's own frame already brings the title up to it. No second pull
+        // here: it put the title on the low "none" badge (user, 2026-11-15). A screen
+        // may widen the gap, never close it.
+        <View style={{ marginBottom: Math.max(0, artworkTextGap - spacing.sm), marginTop: -10 }}>
           {renderEmptyArt(EMPTY_ART_FOR_PICTURE.get(artwork)!)}
         </View>
       ) : artwork ? (
@@ -117,11 +136,12 @@ export function EmptyState({ action, artwork, artworkNode, artworkTextGap = spac
           accessibilityIgnoresInvertColors
           resizeMode="contain"
           source={artwork}
-          style={{ height: 132, marginBottom: artworkTextGap - spacing.md, width: 132 }}
+          // Never closer than the picture's own margin allows (user, 2026-11-15).
+          style={{ height: ART_SIZE, marginBottom: Math.max(-spacing.sm, artworkTextGap - spacing.md), width: ART_SIZE }}
         />
       ) : Icon ? (
         <View style={{ alignItems: "center", justifyContent: "center", marginBottom: -spacing.xs }}>
-          <Icon color={EMPTY_TONE.deep} size={46} strokeWidth={1.6} />
+          <Icon color={EMPTY_TONE.deep} size={ICON_SIZE} strokeWidth={1.6} />
         </View>
       ) : null}
 
@@ -130,7 +150,7 @@ export function EmptyState({ action, artwork, artworkNode, artworkTextGap = spac
             right until the title wraps — then the second line sets the box to
             full width and the words align left inside it. "No matching deposit
             accounts" wraps on a phone, which is where this showed. */}
-        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 21, textAlign: "center" }}>
+        <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: TITLE_SIZE, textAlign: "center" }}>
           {title}
         </Text>
       </View>
@@ -142,5 +162,5 @@ export function EmptyState({ action, artwork, artworkNode, artworkTextGap = spac
 
 /** Draws a redraw at the picture slot's size. */
 function renderEmptyArt(Art: EmptyArt) {
-  return <Art size={132} />;
+  return <Art size={ART_SIZE} />;
 }

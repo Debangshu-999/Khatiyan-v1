@@ -1,4 +1,5 @@
 import { api, ifMatch } from "@/store/api";
+import { idempotent } from "@/lib/press-key";
 import type { MoveInChecklistInput } from "@/store/services/tenancy-api";
 import type { TenancySummary } from "@/store/services/tenancy-api";
 import type { VerificationGrant } from "@/store/services/verification-api";
@@ -11,6 +12,7 @@ export type TenantManualCheck = {
   ageChecked: boolean;
   checkedAt: string | null;
   checkedByName: string | null;
+  checkedByRole?: "OWNER" | "MANAGER" | null;
 };
 
 /** How a stay's tenant was verified. All empty means nobody verified them. */
@@ -18,6 +20,8 @@ export type TenantIdentityChecks = {
   ekycChecks: VerificationGrant[];
   manualCheck: TenantManualCheck | null;
   verifiedBeforeKhatiyan: boolean;
+  /** The tenant's Verified tenant badge, whatever this stay used (2026-11-28). Null without one. */
+  verifiedTenant: import("@/store/services/auth-api").VerifiedTenantBadge | null;
 };
 
 export type AgreementStatus = "DRAFT" | "PENDING_ACCEPTANCE" | "ACCEPTED" | "CANCELLED";
@@ -262,7 +266,10 @@ export type OnboardWithAgreementPayload = {
    * their Service balance will not carry it. That refusal is the only point at
    * which a paid check can be refused at all.
    */
-  verification?: { serviceCode: string; attempts: number }[] | null;
+  /** attempts left out for Aadhaar, which has no limit on tries (2026-11-28). */
+  verification?: { serviceCode: string; attempts?: number }[] | null;
+  /** Onboard on the tenant's Verified tenant badge: no check, no ID declaration (2026-11-28). */
+  useVerifiedTenantBadge?: boolean;
   device: {
     appVersion: string | null;
     brand: string | null;
@@ -316,6 +323,7 @@ export type OnboardExistingTenantPayload = {
   idCheck?: OnboardWithAgreementPayload["idCheck"];
   idCheckStatementText?: string | null;
   verification?: OnboardWithAgreementPayload["verification"];
+  useVerifiedTenantBadge?: boolean;
   /** The owner declares their identity was verified before Khatiyan, instead of either check. */
   verifiedBefore?: boolean | null;
   /** EXISTING_TENANT_VERIFIED_DECLARATION as shown, when `verifiedBefore`. */
@@ -564,7 +572,7 @@ export const complianceApi = api.injectEndpoints({
      * changed while it was being read.
      */
     startAgreementSigning: builder.mutation<AgreementSigningChallenge, { version: number }>({
-      query: ({ version }) => ({ headers: ifMatch(version), method: "POST", url: "/api/v1/compliance/me/agreement/signing-code" }),
+      query: ({ version }) => ({ headers: { ...ifMatch(version), ...idempotent("agreement-signing") }, method: "POST", url: "/api/v1/compliance/me/agreement/signing-code" }),
     }),
 
     acceptMyAgreement: builder.mutation<TenancyAgreement, AcceptAgreementBody & { version: number }>({
@@ -648,15 +656,16 @@ export const {
   useGetMyAgreementQuery,
   useGetOnboardingReadinessQuery,
   useGetPendingAgreementDeadlinesQuery,
-  useGetPendingStayChecksQuery,
   useGetPropertyAgreementSettingsQuery,
   useGetTenancyAgreementQuery,
   useListMiscClausesQuery,
   useOnboardTenantWithAgreementMutation,
   useOnboardExistingTenantMutation,
   usePreviewTenancyAgreementQuery,
+  useGetPendingStayChecksQuery,
   useGetTenantIdentityChecksQuery,
-  useProvideVerificationAttemptsMutation,
+  useLazyGetTenantIdentityChecksQuery,
   useUpdatePropertyAgreementSettingsMutation,
   useUpdateTenancyAgreementTemplateMutation,
+  useProvideVerificationAttemptsMutation,
 } = complianceApi;

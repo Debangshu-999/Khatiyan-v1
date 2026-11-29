@@ -13,7 +13,12 @@ import type { ManagerAccessLevel, ManagerResource } from "@/store/services/prope
  * A module with one unnamed section is the simple case and renders flat.
  */
 export type AccessScreen = {
-  description: string;
+  /** What the item covers, one point each (user, 2026-11-27: a paragraph was hard to read). */
+  covers: string[];
+  /** What View & Manage adds on top. */
+  manage?: string[];
+  /** A line under the points, when something needs saying. */
+  note?: string;
   label: string;
   // Some screens have no meaningful view-only state — creating a tenancy is the
   // clear case, since there is nothing to read on a form you cannot submit.
@@ -25,6 +30,9 @@ export type AccessScreen = {
   // toggle already says "none of this". Offering Blocked as well would be a
   // second off switch for the same thing.
   noBlocked?: boolean;
+  // Read-only screens (the Dashboard divisions, 2026-11-27): Blocked or View
+  // only, since there is nothing on them to manage.
+  noManage?: boolean;
   // Set when the level is owned by ANOTHER module. The row then shows the
   // current level as a fact and points at where to change it, instead of
   // offering a second control for the same grant — two switches for one value
@@ -57,6 +65,51 @@ export type AccessModule = {
 
 export const ACCESS_MODULES: AccessModule[] = [
   {
+    // One permission per division (user, 2026-11-27): an owner can show concern
+    // insights and hide billing ones, whatever the manager may do in Billing.
+    key: "dashboard",
+    label: "Dashboard",
+    description: "Items in Home Dashboard tab.",
+    manageable: true,
+    sections: [
+      {
+        blockedBehaviour: "toast",
+        screens: [
+          {
+            resource: "DASHBOARD_BILLING",
+            label: "Billing insights",
+            covers: ["Collections and dues", "Overdue bills by how late they are", "Bill status and bill types", "How tenants pay, and when", "Late fees and discounts"],
+            noManage: true,
+          },
+          {
+            resource: "DASHBOARD_FINANCE",
+            label: "Finance insights",
+            covers: ["Income against expenses, and profit margin", "Per-bed figures", "Expense categories and budgets", "Top payees and other income", "Deposits held"],
+            noManage: true,
+          },
+          {
+            resource: "DASHBOARD_TENANCY",
+            label: "Tenancy insights",
+            covers: ["Occupancy and vacant rooms", "Move-ins, move-outs and tenure", "Tenant profiles and ID checks", "Agreements and terms ending", "Meal preferences and food subscriptions"],
+            noManage: true,
+          },
+          {
+            resource: "DASHBOARD_CONCERNS",
+            label: "Concern insights",
+            covers: ["Open concerns by age", "Raised against resolved", "Response and resolution times", "Concern categories", "Escalations and reopens"],
+            noManage: true,
+          },
+          {
+            resource: "DASHBOARD_LEADS",
+            label: "Leads insights",
+            covers: ["Listing views and contact taps", "Enquiries, visits and bookings", "Move-ins from leads", "How quickly leads are answered"],
+            noManage: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
     key: "food",
     label: "Meal management",
     description: "Food items, profiles, weekly menus, subscribers and cooking forecasts.",
@@ -68,7 +121,7 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "FOOD",
             label: "Food management",
-            description: "View food service setup. Manage also allows changing items, profiles, menus and module status.",
+            covers: ["Food items and meal profiles", "Weekly menus and meal timings", "Subscribers and cooking forecasts", "Meal attendance and the meal pass scanner"], manage: ["Add and change items, menus and timings", "Switch food on or off"],
           },
         ],
       },
@@ -86,7 +139,7 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "CONCERNS",
             label: "Concern queue",
-            description: "Raised issues, assignment, status and resolution.",
+            covers: ["Every concern tenants raise", "Its photos and timeline"], manage: ["Take a concern up and assign it", "Change its status and resolve it"],
           },
         ],
       },
@@ -105,11 +158,11 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "TENANCY_CREATE",
             label: "Create tenancy",
-            description: "Onboarding a new tenant.",
+            covers: ["Onboarding a new tenant", "Bringing on an existing tenant", "Adding a guest stay", "Turning a confirmed booking into a stay", "The agreement each one starts"],
             noViewOnly: true,
           },
-          { resource: "EXIT_REQUESTS", label: "Exit requests", description: "Reviewing and deciding move-outs." },
-          { resource: "ROOM_CHANGES", label: "Room change", description: "Reviewing and deciding room-change requests." },
+          { resource: "EXIT_REQUESTS", label: "Exit requests", covers: ["Exit requests from tenants", "Requests to withdraw an approved exit"], manage: ["Approve or reject them"] },
+          { resource: "ROOM_CHANGES", label: "Room change", covers: ["Room change requests from tenants", "Scheduled moves"], manage: ["Approve or reject a request", "Schedule a move"] },
         ],
       },
       {
@@ -119,7 +172,7 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "TENANCY_RULES",
             label: "Agreement & exit policies",
-            description: "Whether an agreement is required, its terms, the damage schedule and the move-out checklist.",
+            covers: ["Agreement settings and terms", "Lock-in and exit policies", "The damage schedule and amenity damage levels", "The move-out checklist", "Roll call settings"], manage: ["Change any of these"],
           },
         ],
       },
@@ -130,7 +183,7 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "TENANCIES",
             label: "Active & past tenancies",
-            description: "The stay list and a tenant's profile. Manage also allows ending a stay.",
+            covers: ["The stay list and each tenant's profile", "Move-in checklists and their disputes", "Stay outs and roll call", "Damage records and room conditions"], manage: ["Resolve checklist disputes", "Record damage", "Take roll call", "End a stay"],
           },
         ],
       },
@@ -148,14 +201,12 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "BILLING_CYCLES",
             label: "Bills, payments & billing tools",
-            description:
-              "Billing cycles plus every billing tool — payment history, tenant bills, upcoming cycles and the monthly report. Manage also allows recording payment, one-off bills and line items.",
+            covers: ["Rent cycles, one-off bills and electricity bills", "Payment history and payment claims", "Receipts", "Upcoming cycles and the monthly report"], manage: ["Mark bills paid and send cash codes", "Answer payment claims", "Add discounts and extra charges", "Raise and cancel one-off bills", "Run electricity billing"],
           },
           {
             resource: "DEPOSITS",
             label: "Deposits & deposit manager",
-            description:
-              "The deposit manager and deposit history: ledger, balances and movements. Manage also allows corrections and settling a deposit. Ending a stay never needs this — the deposit is left pending settlement.",
+            covers: ["The deposit manager and deposit history", "Balances, movements and settlements"], manage: ["Correct a deposit", "Settle it after exit"],
           },
         ],
       },
@@ -173,26 +224,26 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "EXPENSES",
             label: "Expenses & budget",
-            description: "Expense ledger, categories, budget and recurring spend.",
+            covers: ["The expense ledger and categories", "Budgets and raises", "Recurring expenses", "Adding, editing and reversing entries"],
             noViewOnly: true,
           },
           {
             resource: "PNL",
             label: "Profit & loss",
-            description: "Income against expenses, and the trend.",
+            covers: ["Income against expenses for each month", "The trend over time"],
             noViewOnly: true,
           },
           {
             resource: "VACANCY_FINDER",
             label: "Vacancy finder",
-            description: "Matching free beds to requirements. Controls whether the tool appears, not what it can read — the rooms and stays behind it follow their own permissions.",
+            covers: ["Matching free beds to what someone needs"], note: "This decides whether the tool appears. The rooms and stays it reads follow their own permissions.",
             noViewOnly: true,
           },
           {
             derivedFrom: "Billing",
             resource: "DEPOSITS",
             label: "Deposit manager",
-            description: "Follows the Deposits permission in Billing, because it is the same screen reached another way.",
+            covers: ["The deposit manager"], note: "Follows Deposits in Billing. It is the same screen reached another way.",
           },
         ],
       },
@@ -210,26 +261,25 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "PROPERTY_SETTINGS",
             label: "Property & listing",
-            description:
-              "Property details and the public listing. View-only greys out Edit property and the listing controls; manage allows both.",
+            covers: ["Property details", "Visiting hours", "The public listing, its photos and contact details"], manage: ["Edit any of these"],
             noBlocked: true,
           },
           {
             resource: "ROOMS",
             label: "Rooms & beds",
-            description: "Room inventory and occupancy. View-only greys out Add room and Add in bulk.",
+            covers: ["Rooms, beds and room types", "Their photos and occupancy"], manage: ["Add rooms one at a time or in bulk", "Edit rooms and change room status", "Set up room types"],
             noBlocked: true,
           },
           {
             resource: "PROPERTY_BOARD",
             label: "Property board",
-            description: "The board tenants browse. View-only greys out adding, editing and removing items.",
+            covers: ["The board tenants browse"], manage: ["Add, edit and remove items"],
             noBlocked: true,
           },
           {
             resource: "NEARBY_PLACES",
             label: "Nearby places",
-            description: "Curated landmarks and services. View-only greys out managing places.",
+            covers: ["Nearby places on the listing and for tenants"], manage: ["Add, edit and remove places"],
             noBlocked: true,
           },
         ],
@@ -248,8 +298,7 @@ export const ACCESS_MODULES: AccessModule[] = [
           {
             resource: "NOTICES",
             label: "Notices",
-            description:
-              "One-off and recurring notices. View-only reads the list and archive; manage adds publishing, editing and scheduling.",
+            covers: ["One-off and recurring notices", "Upcoming notices and the archive"], manage: ["Publish, edit, schedule and delay notices"],
           },
         ],
       },
@@ -313,7 +362,7 @@ export function fullAccessLevels(): Partial<Record<ManagerResource, ManagerAcces
   const levels: Partial<Record<ManagerResource, ManagerAccessLevel>> = {};
   for (const module of MANAGEABLE_MODULES) {
     for (const screen of moduleScreens(module)) {
-      levels[screen.resource] = "MANAGE";
+      levels[screen.resource] = screen.noManage ? "VIEW" : "MANAGE";
     }
   }
   return levels;

@@ -1,6 +1,8 @@
 import { PriorityChip } from "@/features/notice/notice-ui";
+import { WALLET_ENABLED } from "@/config/features";
+import { UnsignedAgreementHome } from "@/features/tenancy/unsigned-agreement-home";
 import { RollCallHomeCard } from "@/features/roll-call/roll-call-home-card";
-import { BookingsArt, DepositSafeArt, ExpensesArt, ExpenseTrackerArt, LeadsArt, PaymentClaimsArt, ProfitLossArt, ServiceBalanceArt, VacancyFinderArt, VisitorDeskArt } from "@/features/owner/home-tool-art";
+import { BillingDivisionArt, BookingsArt, DepositSafeArt, ElectricityArt, FinanceDivisionArt, ToolboxArt, ExpensesArt, ExpenseTrackerArt, LeadsArt, PaymentClaimsArt, ProfitLossArt, ServiceBalanceArt, VacancyFinderArt, VisitorDeskArt } from "@/features/owner/home-tool-art";
 import { NoticeArt, type ModuleArt } from "@/features/owner/workspace-module-icons";
 import { LoadFailed, loadFailure } from "@/components/load-failed";
 import { WrapTitle } from "@/components/wrap-title";
@@ -26,6 +28,7 @@ import { MealRatingButton } from "@/features/food/meal-rating";
 import { useFocusEffect } from "expo-router";
 import { useDoubleBackToExit } from "@/navigation/use-double-back-to-exit";
 import { Activity, AlertCircle, ChartPie, AlertTriangle, Ban, Banknote, BedDouble, Bell, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardList, Compass, FileText, Home, Info, KeyRound, LayoutGrid, LocateFixed, Lock, LogOut, Clock3, type LucideProps, MapPin, Megaphone, MessageSquareWarning, Navigation, Pin, ReceiptText, RefreshCw, RotateCcw, Search, Settings, ShieldCheck, UserMinus, UserPlus, UserRound, Users, Waves, Wrench, LockOpen, X } from "lucide-react-native";
+import { splitPinCodeTail } from "@/features/geo/address-pin-tail";
 import { BookingsIcon } from "@/features/property/property-control-icons";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -92,13 +95,15 @@ import { useScreenAccessGuard } from "@/features/owner/use-screen-access-guard";
 import { stayOutDay } from "@/features/tenancy/stay-out-ui";
 import { CardCarousel } from "@/components/card-carousel";
 import { StayOutIcon } from "@/components/stay-out-icon";
+import { OccupiedBedArt, RollCallArt } from "@/components/control-art";
+import { DamagesIcon } from "@/features/property/property-control-icons";
 import { DigestConcernsColorIcon, DigestMoveInsColorIcon, DigestMoveOutsColorIcon, DigestPaymentsColorIcon } from "@/components/digest-color-icons";
 import { useGetStayOutBoardQuery } from "@/store/services/stay-out-api";
 import { DIVISIONS } from "@/features/analytics/divisions";
 import type { AnalyticsDivision } from "@/features/analytics/types";
 import { useRouteGate } from "@/features/owner/route-gates";
 import { workingDaysInCurrentMonth } from "@/features/owner/working-days";
-import { type MealType, type OwnerProperty } from "@/store/services/property-api";
+import { type MealType, type OwnerProperty, useListMyPropertiesQuery } from "@/store/services/property-api";
 import { useListManagerEmploymentQuery, useListStaffCategoriesQuery, useListStaffMembersQuery } from "@/store/services/staff-api";
 import { useGetMyActiveTenancyQuery, type TenantActiveTenancy } from "@/store/services/tenancy-api";
 import { accountLabel, useAvailableAccounts } from "@/features/account/accounts";
@@ -108,8 +113,7 @@ import { clearSession } from "@/store/slices/auth-slice";
 import { setSelectedOwnerPropertyId } from "@/store/slices/owner-workspace-slice";
 import type { PaymentIntentDigest } from "@/store/services/payment-intent-api";
 import { useGetServiceBalanceQuery } from "@/store/services/service-balance-api";
-import { useGetLeadInsightsQuery, useGetPropertyLeadCountsQuery } from "@/store/services/lead-api";
-import { leadsInPlay } from "@/features/lead/lead-display";
+import { useGetLeadInsightsQuery } from "@/store/services/lead-api";
 import {
   useGetMyFoodAvailabilityQuery,
   useGetMyFoodSubscriptionQuery,
@@ -127,8 +131,9 @@ import { metricFontSize } from "@/theme/metric-size";
 import { useTheme } from "@/theme/use-theme";
 
 /** The tools' coloured vector drawings (user, 2026-11-14), the same subjects as the old pictures. */
-const HOME_TOOL_ARTWORK: Record<"bookings" | "deposit" | "expenses" | "pnl" | "vacancy" | "visits", ModuleArt> = {
+const HOME_TOOL_ARTWORK: Record<"bookings" | "deposit" | "electricity" | "expenses" | "pnl" | "vacancy" | "visits", ModuleArt> = {
   bookings: BookingsArt,
+  electricity: ElectricityArt,
   deposit: DepositSafeArt,
   expenses: ExpensesArt,
   pnl: ProfitLossArt,
@@ -204,6 +209,10 @@ export default function HomeScreen() {
 
   const isManagerAccount = activeAccount === "manager";
   const isWorkspace = activeAccount === "owner" || isManagerAccount;
+  // A tenant whose agreement is unsigned sees a locked Home that does not scroll
+  // (user, 2026-11-28). Shares TenantHome's cached read, so nothing extra is fetched.
+  const tenantStayQuery = useGetMyActiveTenancyQuery(undefined, { skip: activeAccount !== "tenant" });
+  const tenantLocked = activeAccount === "tenant" && tenantStayQuery.data?.tenancy.status === "PENDING_ACCEPTANCE";
   const isTenantAccount = activeAccount === "tenant";
   const hasBlueHomeHeader = isWorkspace || isTenantAccount;
   const ownerHeaderSecondary = isDark ? "rgba(5, 5, 5, 0.70)" : "rgba(255, 255, 255, 0.82)";
@@ -263,12 +272,16 @@ export default function HomeScreen() {
         paddingTop: 0,
       }}
       scrollOnlyWhenNeeded={isWorkspace && ownerSelectorOpen}
+      // Spread only when locked: an undefined scrollEnabled would override the view's own.
+      {...(tenantLocked ? { scrollEnabled: false } : {})}
       // No top safe area: the glass strip below sits over the status bar
       // instead. A safe area would stop the page at the clock and leave a strip
       // that has to be recoloured as the page scrolls; glass takes its colour
       // from whatever passes beneath it, so it never needs to.
-      refreshOffset={safeAreaInsets.top}
-      safeAreaEdges={["bottom"]}
+      refreshOffset={isWorkspace ? safeAreaInsets.top : 0}
+      // Only the workspace's blue band runs under the status bar (user, 2026-11-21):
+      // a tenant's Home starts below it, with no glass strip over the clock.
+      safeAreaEdges={isWorkspace ? ["bottom"] : ["top", "bottom"]}
     >
       {/* Left column stacks the location bar and the greeting so the greeting
           hugs the location; the profile + live-events stay pinned top-right. */}
@@ -288,7 +301,7 @@ export default function HomeScreen() {
       ) : isTenantAccount ? (
         // No blue band, greeting or description for a tenant (user, 2026-11-10):
         // the location on top with a yellow bell, then the launcher's status bar.
-        <View style={{ gap: spacing.md, paddingTop: safeAreaInsets.top + spacing.sm }}>
+        <View style={{ gap: spacing.md, paddingTop: spacing.sm }}>
           <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <HomeLocationBar compact location={location} onRefresh={() => void dispatch(fetchCurrentLocation())} />
@@ -322,7 +335,7 @@ export default function HomeScreen() {
           // The other Home modes pad by the inset too, now that no mode takes
           // a top safe area: their header starts below the clock, and what
           // scrolls up passes under it.
-          paddingTop: safeAreaInsets.top + (hasBlueHomeHeader ? spacing.sm : 0),
+          paddingTop: isWorkspace ? safeAreaInsets.top + spacing.sm : 0,
         }}
       >
         <View style={{ flex: 1, gap: spacing.sm }}>
@@ -463,6 +476,7 @@ export default function HomeScreen() {
           Android, but a clipped parent always does. No outline: the tint alone
           sets the glass apart from the band beneath it, and a bottom-only
           border faded out before the corners, which made the edge look rough. */}
+      {isWorkspace ? (
       <View
         pointerEvents="none"
         style={{
@@ -484,6 +498,7 @@ export default function HomeScreen() {
           tint={isDark ? "dark" : "default"}
         />
       </View>
+      ) : null}
     </View>
   );
 }
@@ -568,10 +583,28 @@ function HomeLocationBar({
           <RefreshCw color={secondaryColor} size={compact ? 12 : 14} strokeWidth={2.4} />
         )}
       </View>
-      <FitText numberOfLines={1} style={[type.caption, { color: secondaryColor, fontSize: compact ? 10 : 11 }]}>
-        {locationAddress(location)}
-      </FitText>
+      {/* A long address is cut with "…" rather than shrunk until it cannot be
+          read, and the pin code stays at the end (user, 2026-11-27). */}
+      <LocationAddressLine color={secondaryColor} fontSize={compact ? 11 : 12} text={locationAddress(location)} />
     </AnimatedPressable>
+  );
+}
+
+const ADDRESS_LINE_MAX_WIDTH = 205;
+
+function LocationAddressLine({ color, fontSize, text }: { color: string; fontSize: number; text: string }) {
+  const { type } = useTheme();
+  const { body, pinCode } = splitPinCodeTail(text);
+  const style = [type.caption, { color, fontSize, lineHeight: fontSize + 4 }];
+  return (
+    // Stops where the user marked on the phone (2026-11-27), well short of the
+    // action centre and the bell, rather than running on under them.
+    <View style={{ flexDirection: "row", maxWidth: ADDRESS_LINE_MAX_WIDTH, minWidth: 0 }}>
+      <Text ellipsizeMode="tail" numberOfLines={1} style={[style, { flexShrink: 1 }]}>
+        {body}
+      </Text>
+      {pinCode ? <Text numberOfLines={1} style={[style, { flexShrink: 0 }]}>{` ${pinCode}`}</Text> : null}
+    </View>
   );
 }
 
@@ -864,23 +897,6 @@ function HomeTile({
  * going cold. Owner and managers alike: leads are open to everyone who
  * manages the property, by the owner's decision.
  */
-
-function PropertyLeadsCard({ onPress, propertyId }: { onPress: () => void; propertyId: string }) {
-  const { colors } = useTheme();
-  const countsQuery = useGetPropertyLeadCountsQuery(propertyId, { refetchOnFocus: true });
-  const counts = countsQuery.currentData;
-  const inPlay = leadsInPlay(counts);
-  return (
-    // The "Property Leads" header stays off (user, 2026-10-27): the tile's label says Leads.
-    <HomeTile
-      accessibilityLabel="Property Leads"
-      artwork={<LeadsArt size={42} />}
-      label="Leads workspace"
-      note={inPlay == null ? "—" : `${inPlay} active ${inPlay === 1 ? "lead" : "leads"}`}
-      onPress={onPress}
-    />
-  );
-}
 
 /**
  * Bookings to onboard today (user, 2026-10-27): confirmed, moving in today,
@@ -1406,6 +1422,17 @@ function TenantHome({
     );
   }
 
+  // Unsigned: nothing of the stay, only the agreement to sign and what it opens (user, 2026-11-21).
+  if (awaitingSignature) {
+    return (
+      <UnsignedAgreementHome
+        activeTenancy={activeTenancy}
+        foodAvailable={Boolean(foodQuery.data?.foodAvailableInProperty)}
+        onSign={() => onNavigate("/tenancy")}
+      />
+    );
+  }
+
   return (
     <>
       {/* No property card at the top of a tenant's Home (user, 2026-11-09). */}
@@ -1624,7 +1651,10 @@ type OwnerRoute =
   | "/owner-bookings"
   | "/owner-booking-onboarding"
   | "/owner-leads"
-  | "/owner-visits";
+  | "/owner-visits"
+  | "/owner-electricity"
+  | "/owner-roll-call"
+  | "/owner-record-damage";
 
 const OWNER_CONCERNS_ROUTE: OwnerRoute = "/owner-concerns";
 
@@ -1849,7 +1879,9 @@ function OwnerTabBar({ onChange, tab }: { onChange: (tab: OwnerTab) => void; tab
   const { width: windowWidth } = useWindowDimensions();
   const [tabBarSize, setTabBarSize] = useState(() => ({ height: 56, width: Math.max(0, windowWidth - spacing.lg * 2) }));
   const options: { icon: ComponentType<LucideProps>; label: string; value: OwnerTab }[] = [
-    { icon: LayoutGrid, label: "Workspace", value: "workspace" },
+    // "Overview", not "Workspace" (user, 2026-11-25): the owner workspace is its own
+    // screen under Manage. The value stays "workspace" in code.
+    { icon: LayoutGrid, label: "Overview", value: "workspace" },
     { icon: DashboardGlyph, label: "Dashboard", value: "dashboard" },
   ];
   const iconSize = 20;
@@ -1927,78 +1959,55 @@ function OwnerTabBar({ onChange, tab }: { onChange: (tab: OwnerTab) => void; tab
 
 function DashboardTab({ dashboard }: { dashboard: OwnerDashboard }) {
   const router = useGuardedRouter();
-  const { concerns, money, occupancy } = dashboard;
   const { dialog: accessDialog, guardAny } = useScreenAccessGuard(dashboard.property.propertyId);
 
-  const pnlPropertyId = dashboard.property.propertyId;
-  const pnlStatement = useGetPnlStatementQuery(
-    { month: istMonthStart(), propertyId: pnlPropertyId },
-    { skip: !pnlPropertyId },
-  ).data;
-
-  // Each row opens its division's analytics screen. The figure on it is a
-  // teaser from data this tab already loads, so the rows cost no request. A
-  // manager with none of a division's permissions is told why instead of
-  // landing on an empty screen.
+  // Each row opens its division's analytics screen. No figures on the rows (user,
+  // 2026-11-22): the caption says what the screen holds. A manager with none of a
+  // division's permissions is told why instead of landing on an empty screen.
   const openDivision = (division: AnalyticsDivision) => {
     guardAny(DIVISIONS[division].resources, `${DIVISIONS[division].tileLabel} insights`, () =>
       router.push({ params: { division }, pathname: "/owner-analytics/[division]" }),
     );
   };
-  const openConcerns = concerns.open + concerns.underReview + concerns.inProgress;
-  const netLoss = Boolean(pnlStatement && pnlStatement.netPaise < 0);
-  // The same request the insights screen opens on, so it is already loaded there.
-  const leadInsights = useGetLeadInsightsQuery(
-    { period: "THIS_MONTH", propertyId: pnlPropertyId },
-    { skip: !pnlPropertyId },
-  ).data;
 
   return (
     <>
       {/* No heading over the cards (user, 2026-11-08): the tab itself says
           what they are. */}
       <View style={{ gap: spacing.sm + 2 }}>
-          {/* Collected OVER billed. On its own the collected figure reads as ₹0
-              for most of the month — true, but it hides whether that is nothing
-              owed or nothing paid yet. */}
           <AnalyticsRowCard
-            caption="Collected of billed this month"
-            icon={RupeeBanknoteIcon}
+            caption="Collections, dues and overdue bills"
+            art={BillingDivisionArt}
             label="Billing"
             onPress={() => openDivision("billing")}
-            value={`${compactMoneyPaise(money.collectedThisMonthPaise)} / ${compactMoneyPaise(money.billedThisMonthPaise)}`}
           />
           <AnalyticsRowCard
-            caption={netLoss ? "Net loss this month" : "Net profit this month"}
-            icon={ChartPie}
+            caption="Income, expenses and profit"
+            art={FinanceDivisionArt}
             label="Finance"
             onPress={() => openDivision("finance")}
-            tone={netLoss ? "danger" : "primary"}
-            value={pnlStatement ? signedCompactPaise(pnlStatement.netPaise) : "-"}
           />
           <AnalyticsRowCard
-            caption="Beds occupied right now"
-            icon={Users}
+            caption="Occupancy, move-ins and exits"
+            art={OccupiedBedArt}
             label="Tenancy"
             onPress={() => openDivision("tenants")}
-            value={`${occupancy.occupiedBeds} / ${occupancy.totalBeds}`}
           />
           {/* Every lead figure in one place (user, 2026-10-18): the listing
               funnel from the profile events and the pipeline read. Under
               Tenancy, by the demo the user approved. */}
           <AnalyticsRowCard
-            caption="Moved in from listing views this month"
-            icon={LeadsInsightsIcon}
+            caption="From listing views to move-ins"
+            art={LeadsArt}
             label="Leads"
-            onPress={() => router.push("/owner-leads-insights")}
-            value={leadInsights ? `${leadInsights.steps[5]?.people ?? 0} / ${leadInsights.steps[0]?.people ?? 0}` : "-"}
+            // Its own Dashboard permission (user, 2026-11-27).
+            onPress={() => guardAny(["DASHBOARD_LEADS"], "Leads insights", () => router.push("/owner-leads-insights"))}
           />
           <AnalyticsRowCard
-            caption="Open concerns right now"
-            icon={MessageSquareWarning}
+            caption="Open concerns and how they were handled"
+            art={DigestConcernsColorIcon}
             label="Concerns"
             onPress={() => openDivision("concerns")}
-            value={String(openConcerns)}
           />
       </View>
       {accessDialog}
@@ -2014,26 +2023,22 @@ function DashboardTab({ dashboard }: { dashboard: OwnerDashboard }) {
  * feedback is the pressable's own, nothing stays marked after a tap.
  */
 function AnalyticsRowCard({
+  art: Art,
   caption,
-  icon: Icon,
   label,
   onPress,
-  tone = "primary",
-  value,
 }: {
+  /** The division's colour drawing (user, 2026-11-22), in an outlined square. */
+  art: ComponentType<{ size: number }>;
   caption: string;
-  icon: ComponentType<LucideProps>;
   label: string;
   onPress: () => void;
-  tone?: "danger" | "primary";
-  value: string;
 }) {
   const { colors, fonts, type } = useTheme();
-  const accent = tone === "danger" ? colors.danger : colors.primary;
   return (
     <AnimatedPressable
       accessibilityHint={`Opens ${label} insights`}
-      accessibilityLabel={`${label}, ${value}, ${caption}`}
+      accessibilityLabel={`${label}, ${caption}`}
       accessibilityRole="button"
       onPress={onPress}
       style={{
@@ -2063,7 +2068,7 @@ function AnalyticsRowCard({
           width: 48,
         }}
       >
-        <Icon color={accent} size={26} strokeWidth={2} />
+        <Art size={36} />
       </View>
       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
         <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 16 }}>
@@ -2073,28 +2078,9 @@ function AnalyticsRowCard({
           {caption}
         </FitText>
       </View>
-      {/* Measured, not adjustsFontSizeToFit: that prop does nothing on web. A
-          money ratio like ₹1.2L / ₹1.5L is far wider than 5 / 28. */}
-      <FitText
-        numberOfLines={1}
-        style={{
-          color: tone === "danger" ? colors.danger : colors.ink,
-          fontFamily: fonts.display,
-          fontSize: metricFontSize(value, 20),
-          fontVariant: ["tabular-nums"],
-          letterSpacing: -0.3,
-          maxWidth: "38%",
-        }}
-      >
-        {value}
-      </FitText>
-      <ChevronRight color={colors.muted} size={18} strokeWidth={2.2} style={{ marginLeft: -spacing.xs }} />
+      <ChevronRight color={colors.muted} size={18} strokeWidth={2.2} />
     </AnimatedPressable>
   );
-}
-
-function signedCompactPaise(paise: number) {
-  return `${paise < 0 ? "−" : ""}${compactMoneyPaise(Math.abs(paise))}`;
 }
 
 /** The panel's own inset and frame. */
@@ -2218,11 +2204,6 @@ function FrequentlyVisited({
         <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>
           Pinned Services
         </Text>
-        {modules.length > 0 ? (
-          <Text style={[type.caption, { color: colors.muted, fontFamily: fonts.sansBold }]}>
-            {modules.length}
-          </Text>
-        ) : null}
         {/* Swapped, never rotated: a transform on a lucide icon does not reach
             the SVG, so a rotated chevron keeps pointing down. */}
         {open ? (
@@ -2396,7 +2377,7 @@ function WorkspaceTab({
   const actionCenterCount = attentionCount(dashboard);
   return (
     <>
-      {/* No "Workspace" heading. The tab directly above already says it, and
+      {/* No "Overview" heading. The tab directly above already says it, and
           the pinned services dropdown carries its own header. */}
       <View style={{ gap: spacing.md }}>
         {dashboard.property?.propertyId ? <MealScanHomeCard propertyId={dashboard.property.propertyId} /> : null}
@@ -2404,11 +2385,9 @@ function WorkspaceTab({
         <HomeQuickActions key={dashboard.property.propertyId} dashboard={dashboard} />
         {/* Side by side, a pair of tiles (user, 2026-11-07). A manager has Leads alone, full width. */}
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        {workspaceRole === "Owner" ? (
+        {/* The wallet is parked (user, 2026-11-28): WALLET_ENABLED turns its tile back on. */}
+        {WALLET_ENABLED && workspaceRole === "Owner" ? (
           <ServiceBalanceCard onPress={() => onNavigate("/owner-service-balance")} />
-        ) : null}
-        {dashboard.property?.propertyId ? (
-          <PropertyLeadsCard onPress={() => onNavigate("/owner-leads")} propertyId={dashboard.property.propertyId} />
         ) : null}
         </View>
         {/* Under Property Leads, only while someone is due in today (user, 2026-10-27). */}
@@ -2421,43 +2400,9 @@ function WorkspaceTab({
         ) : null}
       </View>
 
-      <Section title="Property Tools">
-        {/* Every tool stays on screen whatever the manager holds. Tapping a
-            blocked one refuses with a toast that names it, via the shared route
-            gate — unlike a workspace MODULE, which is removed outright. The
-            difference is deliberate: a missing module is a section they were
-            never given, while a missing tool from a fixed four-square grid just
-            looks broken, and leaves the survivors stretched across the row. */}
-        <View style={{ gap: spacing.sm }}>
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.vacancy} label="Vacancy finder" onPress={() => onNavigate("/owner-vacancy-finder")} />
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.expenses} label="Expenses" onPress={() => onNavigate("/owner-expenses")} />
-          </View>
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <HomeToolBox
-              badge={attention.pendingDepositSettlements ?? 0}
-              artwork={HOME_TOOL_ARTWORK.deposit}
-              label="Deposit manager"
-              onPress={() => onNavigate("/owner-deposit-manager")}
-            />
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.pnl} label="Profit & loss" onPress={() => onNavigate("/owner-pnl")} />
-          </View>
-          {/* Bookings sits beside VMS in both loading and loaded layouts. */}
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <HomeToolBox
-              artwork={HOME_TOOL_ARTWORK.visits}
-              // A scene, not a single object, so it is drawn a little larger
-              // than the other tools to read at this size (user, 2026-10-04).
-              artworkSize={60}
-              // The Visitor Management System, by its initials: the full
-              // name does not fit a tool box (user, 2026-10-04).
-              label="VMS"
-              onPress={() => onNavigate("/owner-visits")}
-            />
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.bookings} artworkSize={60} label="Bookings" onPress={() => onNavigate("/owner-bookings")} />
-          </View>
-        </View>
-      </Section>
+      {/* One card of tools, four to a row, like Pinned Services (user, 2026-11-22). Every tool stays on
+          screen whatever the manager holds: a blocked one refuses with a toast that names it. */}
+      <PropertyToolsCard depositBadge={attention.pendingDepositSettlements ?? 0} onNavigate={onNavigate} />
 
       {/* Shown to managers too. Consistent with the billing ruling: dashboard
           figures stay visible to everyone and only the way IN to a module is
@@ -2562,104 +2507,149 @@ function WorkspaceTabLoading({
         <HomeQuickActions key={propertyId} />
         {/* Side by side, a pair of tiles (user, 2026-11-07). A manager has Leads alone, full width. */}
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        {workspaceRole === "Owner" ? (
+        {/* The wallet is parked (user, 2026-11-28): WALLET_ENABLED turns its tile back on. */}
+        {WALLET_ENABLED && workspaceRole === "Owner" ? (
           <ServiceBalanceCard onPress={() => onNavigate("/owner-service-balance")} />
         ) : null}
-        <PropertyLeadsCard onPress={() => onNavigate("/owner-leads")} propertyId={propertyId} />
         </View>
       </View>
 
-      <Section title="Property Tools">
-        <View style={{ gap: spacing.sm }}>
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.vacancy} label="Vacancy finder" onPress={() => onNavigate("/owner-vacancy-finder")} />
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.expenses} label="Expenses" onPress={() => onNavigate("/owner-expenses")} />
-          </View>
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.deposit} label="Deposit manager" onPress={() => onNavigate("/owner-deposit-manager")} />
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.pnl} label="Profit & loss" onPress={() => onNavigate("/owner-pnl")} />
-          </View>
-          {/* Bookings sits beside VMS in both loading and loaded layouts. */}
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <HomeToolBox
-              artwork={HOME_TOOL_ARTWORK.visits}
-              // A scene, not a single object, so it is drawn a little larger
-              // than the other tools to read at this size (user, 2026-10-04).
-              artworkSize={60}
-              // The Visitor Management System, by its initials: the full
-              // name does not fit a tool box (user, 2026-10-04).
-              label="VMS"
-              onPress={() => onNavigate("/owner-visits")}
-            />
-            <HomeToolBox artwork={HOME_TOOL_ARTWORK.bookings} artworkSize={60} label="Bookings" onPress={() => onNavigate("/owner-bookings")} />
-          </View>
-        </View>
-      </Section>
+      {/* One card of tools, four to a row, like Pinned Services (user, 2026-11-22). Every tool stays on
+          screen whatever the manager holds: a blocked one refuses with a toast that names it. */}
+      <PropertyToolsCard depositBadge={0} onNavigate={onNavigate} />
 
       <OwnerLiveDigestSkeleton />
     </>
   );
 }
 
-function HomeToolBox({
-  artwork: Art,
-  artworkSize = 48,
-  badge,
-  label,
-  onPress,
-}: {
+/** The tools on Home, in the order they sit in the card. */
+const PROPERTY_TOOLS: { artwork: ModuleArt; artworkSize?: number; badge?: "deposit"; label: string; pgOnly?: boolean; route: OwnerRoute }[] = [
+  { artwork: HOME_TOOL_ARTWORK.vacancy, label: "Vacancy", route: "/owner-vacancy-finder" },
+  { artwork: HOME_TOOL_ARTWORK.expenses, label: "Expenses", route: "/owner-expenses" },
+  { artwork: HOME_TOOL_ARTWORK.deposit, badge: "deposit", label: "Deposit", route: "/owner-deposit-manager" },
+  // Short, to fit its tile (user, 2026-11-22).
+  { artwork: HOME_TOOL_ARTWORK.pnl, label: "P&L", route: "/owner-pnl" },
+  // A scene, not a single object, so drawn a little larger (user, 2026-10-04). VMS: the
+  // Visitor Management System, by its initials.
+  { artwork: HOME_TOOL_ARTWORK.visits, artworkSize: 50, label: "VMS", route: "/owner-visits" },
+  { artwork: HOME_TOOL_ARTWORK.bookings, artworkSize: 50, label: "Bookings", route: "/owner-bookings" },
+  { artwork: HOME_TOOL_ARTWORK.electricity, label: "Electricity", route: "/owner-electricity" },
+  // Tonight's roll call (user, 2026-11-22), also on the Tenancy screen. PGs and hostels only, as there.
+  { artwork: RollCallArt as ModuleArt, label: "Attendance", pgOnly: true, route: "/owner-roll-call" },
+  // The ninth (user, 2026-11-22): the Record damage form as its own screen.
+  { artwork: DamagesIcon as ModuleArt, label: "Damage", route: "/owner-record-damage" },
+];
+
+// Three to a row (user, 2026-11-22).
+const TOOLS_PER_ROW = 3;
+
+/**
+ * Property tools in one card (user, 2026-11-22): the Pinned Services frame, its
+ * title row, then the tools four to a row in square tiles. A short last row is
+ * filled with blanks so every tile keeps the same size.
+ */
+function PropertyToolsCard({ depositBadge, onNavigate }: { depositBadge: number; onNavigate: (href: OwnerRoute) => void }) {
+  const { colors, fonts } = useTheme();
+  const selectedPropertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId);
+  const property = resolveSelectedProperty(useListMyPropertiesQuery().data ?? [], selectedPropertyId);
+  const runsRollCall = property?.type === "PG" || property?.type === "HOSTEL";
+  const tools = PROPERTY_TOOLS.filter((tool) => !tool.pgOnly || runsRollCall);
+  const rows = Array.from({ length: Math.ceil(tools.length / TOOLS_PER_ROW) }, (_, index) =>
+    tools.slice(index * TOOLS_PER_ROW, (index + 1) * TOOLS_PER_ROW),
+  );
+  return (
+    <View
+      style={{
+        backgroundColor: colors.surface,
+        borderColor: colors.borderStrong,
+        borderCurve: "continuous",
+        borderRadius: radii.card,
+        borderWidth: PINNED_BOX_BORDER,
+        overflow: "hidden",
+        ...cardShadow(colors.shadow),
+      }}
+    >
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.md }}>
+        {/* A colour drawing, like the cards around it (user, 2026-11-22). */}
+        <ToolboxArt size={22} />
+        <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 15 }}>Property Tools</Text>
+      </View>
+      <View style={{ borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, padding: PINNED_BOX_PADDING }}>
+        {rows.map((row, rowIndex) => (
+          <View key={rowIndex} style={{ flexDirection: "row", gap: spacing.sm }}>
+            {row.map((tool) => (
+              <PropertyToolTile
+                artwork={tool.artwork}
+                artworkSize={tool.artworkSize}
+                badge={tool.badge === "deposit" ? depositBadge : 0}
+                key={tool.route}
+                label={tool.label}
+                onPress={() => onNavigate(tool.route)}
+              />
+            ))}
+            {Array.from({ length: TOOLS_PER_ROW - row.length }, (_, blank) => (
+              <View key={`blank-${blank}`} style={{ flex: 1, minWidth: 0 }} />
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** One tool: a square tile with its drawing and name, as a pinned service is drawn. */
+function PropertyToolTile({ artwork: Art, artworkSize = 44, badge = 0, label, onPress }: {
   artwork: ModuleArt;
-  /** The artwork's side. 48 unless a tool's picture needs more room to read. */
   artworkSize?: number;
   badge?: number;
   label: string;
   onPress: () => void;
 }) {
   const { colors, fonts } = useTheme();
+  // Each tile in a cell of its own a quarter of the row wide, as Pinned Services sizes
+  // its tiles: the pressable's own flex never reached the row, so a short row ran wider.
   return (
+    <View style={{ flex: 1, minWidth: 0 }}>
     <AnimatedPressable
+      accessibilityLabel={badge > 0 ? `${label}, ${badge} pending` : label}
       accessibilityRole="button"
       onPress={onPress}
       style={{
         alignItems: "center",
+        aspectRatio: 1,
         backgroundColor: colors.surface,
         borderColor: colors.border,
-        borderCurve: "continuous",
-        borderRadius: 16,
         borderWidth: 1,
-        flex: 1,
-        gap: spacing.xs,
+        gap: 4,
         justifyContent: "center",
-        minHeight: 112,
-        paddingHorizontal: spacing.xs,
-        paddingVertical: spacing.md,
-        ...cardShadow(colors.shadow),
+        paddingHorizontal: 2,
+        width: "100%",
       }}
     >
-      {badge && badge > 0 ? (
+      {badge > 0 ? (
         <View
           style={{
             alignItems: "center",
             backgroundColor: colors.danger,
             borderRadius: 999,
             justifyContent: "center",
-            minWidth: 20,
-            paddingHorizontal: 5,
+            minWidth: 18,
+            paddingHorizontal: 4,
             position: "absolute",
-            right: spacing.sm,
-            top: spacing.sm,
+            right: 4,
+            top: 4,
           }}
         >
-          <Text style={{ color: colors.onPrimary, fontFamily: fonts.sansBold, fontSize: 11 }}>
-            {badge}
-          </Text>
+          <Text style={{ color: colors.onPrimary, fontFamily: fonts.sansBold, fontSize: 10.5 }}>{badge}</Text>
         </View>
       ) : null}
       <Art size={artworkSize} />
-      <MarqueeText style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 12, lineHeight: 15, textAlign: "center" }}>
+      <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 11.5, lineHeight: 14, textAlign: "center" }}>
         {label}
-      </MarqueeText>
+      </FitText>
     </AnimatedPressable>
+    </View>
   );
 }
 

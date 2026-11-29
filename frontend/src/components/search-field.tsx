@@ -6,7 +6,7 @@ import { Search, SlidersHorizontal, X } from "lucide-react-native";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { cardShadow, softShadow } from "@/theme/shadows";
 import { spacing } from "@/theme/spacing";
-import { useTheme } from "@/theme/use-theme";
+import { useTheme } from "@/theme/use-theme";
 
 /** The search bar's height: thin and compact (user, 2026-11-13). */
 export const SEARCH_BAR_HEIGHT = 38;
@@ -17,13 +17,14 @@ export const SEARCH_BAR_HEIGHT_COMPACT = 34;
  * edge floating on a soft shadow, the search glyph bare inside on the left.
  * Hand-built bars (Home quick actions, Nearby, pickers) take it too.
  */
-export function searchBarFrame(colors: { ink: string; primary: string; shadow: string; surface: string }, { compact = false, focused = false }: { compact?: boolean; focused?: boolean } = {}): ViewStyle {
+export function searchBarFrame(colors: { ink: string; primary: string; shadow: string; surface: string }, { compact = false }: { compact?: boolean; /** Kept for callers; focus no longer changes the frame. */ focused?: boolean } = {}): ViewStyle {
   return {
     alignItems: "center",
     backgroundColor: colors.surface,
-    borderColor: focused ? colors.primary : `${colors.ink}40`,
+    // No blue edge when focused (user, 2026-11-22): the bar looks the same either way.
+    borderColor: `${colors.ink}40`,
     borderRadius: 999,
-    borderWidth: focused ? 1.5 : 1,
+    borderWidth: 1,
     flexDirection: "row",
     gap: 6,
     minHeight: compact ? SEARCH_BAR_HEIGHT_COMPACT : SEARCH_BAR_HEIGHT,
@@ -53,20 +54,27 @@ export function SearchFilterButton({ accessibilityLabel, active, count = 0, insi
       accessibilityState={{ selected: active }}
       hitSlop={inside ? 8 : 4}
       onPress={onPress}
-      style={{
-        alignItems: "center",
-        // Never a grey disc, inside the bar or beside it: white with the bar's edge (user, 2026-11-14).
-        backgroundColor: active ? colors.primary : colors.surface,
-        borderColor: active ? colors.primary : `${colors.ink}40`,
-        borderRadius: 999,
-        borderWidth: 1,
-        height: size,
-        justifyContent: "center",
-        width: size,
-        ...(inside ? {} : cardShadow(colors.shadow)),
-      }}
+      style={inside
+        // Inside the bar: the bare glyph, no circle round it (user, 2026-11-21). Blue while a filter is on.
+        ? { alignItems: "center", height: size, justifyContent: "center", width: 22 }
+        : {
+            alignItems: "center",
+            // Beside the bar: white with the bar's edge (user, 2026-11-14).
+            backgroundColor: active ? colors.primary : colors.surface,
+            borderColor: active ? colors.primary : `${colors.ink}40`,
+            borderRadius: 999,
+            borderWidth: 1,
+            height: size,
+            justifyContent: "center",
+            width: size,
+            ...cardShadow(colors.shadow),
+          }}
     >
-      <SlidersHorizontal color={active ? colors.onPrimary : colors.ink} size={inside ? 15 : 16} strokeWidth={2.3} />
+      <SlidersHorizontal
+        color={inside ? (active ? colors.primary : colors.ink) : active ? colors.onPrimary : colors.ink}
+        size={16}
+        strokeWidth={inside && active ? 2.6 : 2.3}
+      />
       {count > 0 ? (
         <View style={{ alignItems: "center", backgroundColor: colors.danger, borderColor: colors.surface, borderRadius: 999, borderWidth: 1.5, height: 16, justifyContent: "center", minWidth: 16, paddingHorizontal: 3, position: "absolute", right: -4, top: -4 }}>
           <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 9.5, lineHeight: 12 }}>{count}</Text>
@@ -150,7 +158,8 @@ export function SearchField({
           {/* Inset top and bottom rather than a full-height edge, so the rule
               reads as a separator inside one control instead of the seam
               between two. */}
-          <View style={{ alignSelf: "stretch", backgroundColor: colors.border, marginVertical: 8, width: 1 }} />
+          {/* Close to the filter, away from the words (user, 2026-11-21). */}
+          <View style={{ alignSelf: "stretch", backgroundColor: colors.border, marginLeft: spacing.xs, marginRight: -2, marginVertical: 8, width: 1 }} />
           {trailing}
         </>
       ) : null}

@@ -24,15 +24,18 @@ import com.khatiyan.d_modules.verification.model.VerificationGrant;
  * @param verifiedGender   from the Aadhaar App only. Null for the OTP check,
  *                         whose record carries no gender.
  * @param faceMatched      the Aadhaar App's face check. Null when none ran.
+ * @param limitedTries     false for Aadhaar, which has no limit on tries
+ *                         (2026-11-28). Then attemptsGranted and
+ *                         attemptsRemaining are null.
  */
 public record VerificationGrantResponse(
         UUID id,
         UUID tenancyId,
         String serviceCode,
         String status,
-        int attemptsGranted,
+        Integer attemptsGranted,
         int attemptsUsed,
-        int attemptsRemaining,
+        Integer attemptsRemaining,
         Instant verifiedAt,
         String verifiedName,
         String maskedIdLastFour,
@@ -40,7 +43,10 @@ public record VerificationGrantResponse(
         Boolean phoneMatched,
         Boolean adultAtVerification,
         String verifiedGender,
-        Boolean faceMatched) {
+        Boolean faceMatched,
+        boolean limitedTries,
+        /** Taken from the tenant's Verified tenant badge (2026-11-28). */
+        boolean fromBadge) {
 
     public static VerificationGrantResponse from(VerificationGrant grant) {
         return new VerificationGrantResponse(
@@ -48,9 +54,9 @@ public record VerificationGrantResponse(
                 grant.getTenancyId(),
                 grant.getServiceCode().name(),
                 grant.getStatus().name(),
-                grant.getAttemptsGranted(),
+                grant.hasLimitedTries() ? grant.getAttemptsGranted() : null,
                 grant.getAttemptsUsed(),
-                grant.attemptsRemaining(),
+                grant.hasLimitedTries() ? grant.attemptsRemaining() : null,
                 grant.getVerifiedAt(),
                 grant.getVerifiedName(),
                 grant.getMaskedIdLastFour(),
@@ -58,6 +64,8 @@ public record VerificationGrantResponse(
                 grant.getPhoneMatched(),
                 grant.getAdultAtVerification(),
                 grant.getVerifiedGender() == null ? null : grant.getVerifiedGender().name(),
-                grant.getFaceMatched());
+                grant.getFaceMatched(),
+                grant.hasLimitedTries(),
+                grant.isFromBadge());
     }
 }

@@ -3,7 +3,8 @@ import { BillingArt, ConcernArt, MealsArt, type ModuleArt, NoticeArt, PropertyAr
 import type { ImageSourcePropType } from "react-native";
 
 import type { ManagerResource } from "@/store/services/property-api";
-import { AlertCircle, Banknote, BriefcaseBusiness, Megaphone, UsersRound, type LucideProps } from "lucide-react-native";
+import { AlertCircle, Banknote, BriefcaseBusiness, Megaphone, Target, UsersRound, type LucideProps } from "lucide-react-native";
+import { LeadsArt } from "@/features/owner/home-tool-art";
 
 import { PropertyIcon } from "@/components/property-icon";
 import { foodIcon } from "@/features/food/food-ui";
@@ -15,7 +16,8 @@ export type OwnerModuleKey =
   | "food"
   | "notice"
   | "concern"
-  | "staff";
+  | "staff"
+  | "leads";
 
 export type OwnerModuleRoute = string | { pathname: string; params: Record<string, string> };
 
@@ -147,6 +149,17 @@ export const OWNER_MODULES: OwnerModule[] = [
     ownerOnly: true,
     route: "/owner-staff",
     title: "Staff",
+  },
+  {
+    // Moved here from its tile on Home (user, 2026-11-28), under Property & people.
+    // Open to every manager, as the Home tile was.
+    art: LeadsArt,
+    description: "Everyone who asked about the place, from the first enquiry to the visit and the booking. See who is still in play.",
+    summary: "Manage your property leads.",
+    icon: Target,
+    key: "leads",
+    route: "/owner-leads",
+    title: "Leads",
   },
 ];
 

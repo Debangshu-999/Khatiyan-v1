@@ -67,6 +67,13 @@ public enum NotificationSubtype {
     TENANCY_ROOM_CHANGE_REJECTED,
     TENANCY_ROOM_CHANGE_EXECUTED,
     TENANCY_ROOM_CHANGE_EXECUTION_FAILED,
+    // A tenant disputed items on their move-in checklist, and management's answer (2026-11-21).
+    MOVE_IN_CHECKLIST_DISPUTED,
+    MOVE_IN_CHECKLIST_RESOLVED,
+    // Management reminded of an unanswered dispute every 8 hours, and the checklist
+    // confirmed with the tenant's version when 48 hours pass unanswered (2026-11-27).
+    MOVE_IN_CHECKLIST_DISPUTE_REMINDER,
+    MOVE_IN_CHECKLIST_LAPSED,
     TENANCY_EXIT_EXECUTED,
     // Scheduled exits were removed on 2026-09-12. Nothing sends this any more,
     // but notifications already stored with it must still load.
@@ -85,6 +92,8 @@ public enum NotificationSubtype {
     CONCERN_RELEASED,
     CONCERN_RESOLVED,
     CONCERN_REOPENED,
+    // Escalated, taken up and not resolved: three times a day (2026-11-27).
+    CONCERN_ESCALATION_REMINDER,
 
     // Notice publication.
     NOTICE_PUBLISHED,

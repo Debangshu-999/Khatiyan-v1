@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { Pencil, Receipt, ReceiptText } from "lucide-react-native";
 
 import { AlertModal } from "@/components/alert-modal";
@@ -225,17 +225,28 @@ export function DamageRecordDetailSheet({
   );
 }
 
-/** Read-only note, with the same boundary label treatment as the app's notched fields. */
-function DamageNote({ minHeight, note }: { minHeight?: number; note: string }) {
+/** The tallest a note box grows with no photo beside it before its words scroll. */
+const NOTE_MAX_HEIGHT = 160;
+
+/**
+ * Read-only note, with the same boundary label treatment as the app's notched fields.
+ * A long note scrolls inside the box (user, 2026-11-22): beside a photo the box keeps
+ * the photo's height, alone it stops at NOTE_MAX_HEIGHT.
+ */
+export function DamageNote({ label = "Damage note", minHeight, note, white = false }: { label?: string; minHeight?: number; note: string; /** A white box, for the tenant's reason (user, 2026-11-22). */ white?: boolean }) {
   const { colors, fonts, type } = useTheme();
-  return <View style={{ backgroundColor: colors.surfaceSunken, borderColor: colors.border, borderRadius: 8,
-    borderWidth: 1.5, minHeight, padding: spacing.md }}>
+  const fill = white ? colors.surface : colors.surfaceSunken;
+  return <View style={{ backgroundColor: fill, borderColor: colors.border, borderRadius: 8,
+    borderWidth: 1.5, height: minHeight, maxHeight: minHeight ?? NOTE_MAX_HEIGHT }}>
+    <ScrollView contentContainerStyle={{ padding: spacing.md }} nestedScrollEnabled showsVerticalScrollIndicator>
+      <Text selectable={false} style={[type.description, { color: colors.inkSoft }]}>{note}</Text>
+    </ScrollView>
+    {/* The label over the top edge, outside the scrolling words. */}
     <View pointerEvents="none" style={{ left: 10, position: "absolute", top: -9 }}>
       <View style={{ backgroundColor: colors.surface, height: 8.25, left: 0, position: "absolute", right: 0, top: 0 }} />
-      <View style={{ backgroundColor: colors.surfaceSunken, bottom: 0, left: 0, position: "absolute", right: 0, top: 8.25 }} />
-      <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 11, letterSpacing: 0.3, lineHeight: 16, paddingHorizontal: 5 }}>Damage note</Text>
+      <View style={{ backgroundColor: fill, bottom: 0, left: 0, position: "absolute", right: 0, top: 8.25 }} />
+      <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 11, letterSpacing: 0.3, lineHeight: 16, paddingHorizontal: 5 }}>{label}</Text>
     </View>
-    <Text selectable={false} style={[type.description, { color: colors.inkSoft }]}>{note}</Text>
   </View>;
 }
 

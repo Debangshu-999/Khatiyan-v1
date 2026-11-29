@@ -60,7 +60,25 @@ export type RollCallSettings = {
   radiusMeters: number;
   wifi: { id: string; bssid: string; ssid: string | null; addedAt: string }[];
   version: number;
+  /**
+   * The night a saved window change starts on, null when the saved window already
+   * runs (user, 2026-11-15): a change made once tonight's window opened waits a night.
+   */
+  windowStartsOn?: string | null;
+  /** The window that still runs tonight while a change waits. */
+  tonightStartMinute?: number | null;
+  tonightEndMinute?: number | null;
 };
+
+/** "tomorrow" for the next night in India, else "Mon 17 Nov". */
+export function windowStartsOnLabel(day: string) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  if (tomorrow.toISOString().slice(0, 10) === day) return "tomorrow";
+  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC", weekday: "short" })
+    .format(new Date(`${day}T00:00:00Z`));
+}
 
 export type SaveRollCallSettings = {
   enabled: boolean;

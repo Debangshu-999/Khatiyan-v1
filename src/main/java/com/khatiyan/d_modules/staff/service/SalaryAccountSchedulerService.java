@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.staff.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -28,6 +31,15 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class SalaryAccountSchedulerService {
 
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+
     private final SalaryAccountService salaryAccountService;
 
     public SalaryAccountSchedulerService(SalaryAccountService salaryAccountService) {
@@ -51,7 +63,7 @@ public class SalaryAccountSchedulerService {
             zone = "${app.salary.month-open-zone:Asia/Kolkata}")
     @SchedulerLock(name = "salary-openDueSalaryMonths", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void openDueSalaryMonths() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         int openedCount = salaryAccountService.openDueSalaryMonths(today);
 
         if (openedCount == 0) {

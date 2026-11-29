@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SectionHeading } from "@/components/section-heading";
 import { Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { ArrowLeftRight, ChevronDown, ChevronRight, Inbox } from "lucide-react-native";
@@ -149,7 +150,8 @@ export default function TenancyRequestDeskScreen() {
       )}
 
       {/* A bold line, not a section header (user, 2026-11-11). */}
-      <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>Active requests</Text>
+      {/* The shared subheading (user, 2026-11-28). */}
+      <SectionHeading title="Active requests" />
 
       {/* The search with the kind dropdown beside it, a small grey pill (user, 2026-11-10). */}
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>

@@ -24,9 +24,9 @@ test("details sit on a grey panel, label and value apart", () => {
   assert.doesNotMatch(row, /\{detail\.label\}: /);
 });
 
-test("unread is a pale blue fill with a blue border", () => {
+test("unread is a pale blue fill with no blue outline", () => {
   assert.match(row, /backgroundColor: isUnread \? colors\.primarySoft : colors\.surface/);
-  assert.match(row, /borderColor: isUnread \? colors\.primary : colors\.borderStrong/);
+  assert.match(row, /borderColor: isUnread \? colors\.primarySoft : colors\.borderStrong/);
 });
 
 test("the property sits left and the time right of one row, both bold", () => {

@@ -1,5 +1,8 @@
 package com.khatiyan.a_auth.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -38,6 +41,15 @@ import com.khatiyan.c_shared.exception.TooManyRequestsException;
  */
 @Component
 public class OtpSendSchedule {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     /** The schedule counts the codes sent over this window. */
     static final Duration COUNT_WINDOW = Duration.ofDays(1);
@@ -112,6 +124,6 @@ public class OtpSendSchedule {
     /** Records older than the window are never read again: a day's grace, then gone. */
     @Scheduled(cron = "0 17 3 * * *", zone = "Asia/Kolkata")
     public void purgeOldRecords() {
-        log.purgeBefore(Instant.now().minus(COUNT_WINDOW.multipliedBy(2)));
+        log.purgeBefore(Instant.now(clock).minus(COUNT_WINDOW.multipliedBy(2)));
     }
 }

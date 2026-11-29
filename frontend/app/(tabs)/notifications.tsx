@@ -11,7 +11,7 @@ import { ScreenHeader } from "@/components/screen-header";
 
 import { PullUpSleeve } from "@/features/notifications/pull-up-sleeve";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
-import { SkeletonCard } from "@/components/skeleton";
+import { ListLoading } from "@/components/ring-spinner";
 import {
   countByTopic,
   notificationSource,
@@ -196,8 +196,9 @@ export default function NotificationsScreen() {
       <ScreenScrollView
         contentContainerStyle={{
           // Clears the pinned sleeve, so the last notification can still be
-          // scrolled out from under it.
-          paddingBottom: olderCount > 0 ? SLEEVE_CLEARANCE : undefined,
+          // scrolled out from under it. Not while the queue is empty: there is
+          // nothing to uncover, and the room made an empty screen scroll (user, 2026-11-21).
+          paddingBottom: olderCount > 0 && queueItems.length > 0 ? SLEEVE_CLEARANCE : undefined,
           paddingTop: spacing.md,
         }}
         onScroll={handleScroll}
@@ -224,7 +225,8 @@ export default function NotificationsScreen() {
         }
       />
 
-      {loading ? <SkeletonCard /> : null}
+      {/* A spinner, not a skeleton (user, 2026-11-27). */}
+      {loading ? <ListLoading /> : null}
 
       {recentQuery.isError ? (
         <LoadFailed error={recentQuery.error} onReload={() => void recentQuery.refetch()} />

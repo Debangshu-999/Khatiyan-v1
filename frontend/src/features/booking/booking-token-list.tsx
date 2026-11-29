@@ -195,7 +195,8 @@ export function BookingTokenCard({ token, onDecide, onOpenBooking }: { token: Bo
       <ActionButton label="Refund token" onPress={() => onDecide(true)} />
     </View> : null}
     <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: token.canDecide ? 0 : 4 }}>
-      <ActionButton label="View booking" onPress={onOpenBooking} variant="secondary" />
+      {/* The purple gradient, as View booking is on every card (user, 2026-11-22). */}
+      <ActionButton label="View booking" onPress={onOpenBooking} variant="gradient" />
     </View>
   </Card>;
 }

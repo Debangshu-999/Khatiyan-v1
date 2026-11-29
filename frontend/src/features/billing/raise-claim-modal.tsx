@@ -111,7 +111,7 @@ export function PaymentProofHeading({
         </AnimatedPressable>
       ) : null}
       <MaterialCommunityIcons color={colors.ink} name={icon} size={20} />
-      <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 18 }}>{label}</Text>
+      <Text style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 20 }}>{label}</Text>
     </View>
   );
 }

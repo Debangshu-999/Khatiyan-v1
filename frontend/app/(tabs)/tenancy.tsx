@@ -180,7 +180,11 @@ export default function TenancyScreen() {
             checklist={moveInQuery.isLoading ? null : (
               <MoveInChecklistCard
                 onPress={() => router.push({ pathname: "/move-in-checklist", params: { role: "tenant", tenancyId: activeTenancy.tenancy.id } })}
-                status={moveInQuery.data?.canRespond ? "WAITING" : moveInQuery.data?.status === "NOTED" ? "NOTED" : "ACCEPTED"}
+                status={moveInQuery.data?.status === "DISPUTED"
+                  ? "DISPUTED"
+                  : moveInQuery.data?.status === "RESOLVED" && moveInQuery.data.canRespond
+                    ? "RESOLVED"
+                    : moveInQuery.data?.canRespond ? "WAITING" : moveInQuery.data?.status === "NOTED" ? "NOTED" : "ACCEPTED"}
               />
             )}
             onViewAgreement={() => router.push("/tenancy-agreement-view")}

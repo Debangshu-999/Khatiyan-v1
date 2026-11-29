@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, View, type ViewStyle } from "react-native";
+import { Text, View } from "react-native";
 import { CalendarDays, ChevronDown, ChevronUp } from "lucide-react-native";
 
 import { CalendarPicker } from "@/components/calendar-picker";
@@ -47,7 +47,7 @@ function RangeDateField({ label, max, min, onChange, value }: { label: string; m
   );
 }
 
-/** The seven periods, each with its real dates, and a custom range that expands in place. */
+/** Select a Period (user, 2026-11-22): the seven periods as cards, each with its real dates, and a custom range that opens in its card. */
 export function PeriodPickerSheet({ current, dataSince, onApply, onClose }: { current: Picked; dataSince: string | null; onApply: (picked: Picked) => void; onClose: () => void }) {
   const { colors, fonts } = useTheme();
   const today = istToday();
@@ -63,69 +63,103 @@ export function PeriodPickerSheet({ current, dataSince, onApply, onClose }: { cu
     onApply({ from, preset: "CUSTOM", to });
   }
 
-  // The picked period is a grey row, not a tick: the fill says "this one" at a
-  // glance. Grey, never pale blue, and the row loses its divider while filled.
-  const rowStyle = (selected: boolean, divider: boolean): ViewStyle => ({
-    alignItems: "center",
-    backgroundColor: selected ? colors.surfaceSunken : "transparent",
-    borderBottomColor: divider && !selected ? colors.border : "transparent",
-    borderBottomWidth: divider ? 1 : 0,
-    borderRadius: selected ? radii.md : 0,
-    flexDirection: "row",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-  });
-
   return (
-    <SheetShell dismissOnDrag onClose={onClose} title="Period">
-      <View>
-        {PRESET_ORDER.filter((preset) => preset !== "CUSTOM").map((preset) => {
-          const selected = current.preset === preset;
-          return (
-            <AnimatedPressable
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              key={preset}
-              onPress={() => onApply({ preset })}
-              style={rowStyle(selected, true)}
-            >
-              {/* The period's dates sit to the side, so each row is one line. */}
-              <Text style={{ color: colors.ink, flex: 1, fontFamily: selected ? fonts.sansBold : fonts.sans, fontSize: 15 }}>{PRESET_LABELS[preset]}</Text>
-              <FitText numberOfLines={2} style={{ color: colors.muted, flexShrink: 1, fontFamily: fonts.sans, fontSize: 12, maxWidth: "60%", textAlign: "right" }}>
-                {presetSubtitle(preset, today, dataSince)}
-              </FitText>
-            </AnimatedPressable>
-          );
-        })}
-        <AnimatedPressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: customOpen, selected: current.preset === "CUSTOM" }}
+    <SheetShell dismissOnDrag onClose={onClose} title="Select a Period">
+      {/* Each period a card of its own (user, 2026-11-22): a radio, the name, its dates beneath. */}
+      <View style={{ gap: spacing.sm }}>
+        {PRESET_ORDER.filter((preset) => preset !== "CUSTOM").map((preset) => (
+          <PeriodOption
+            detail={presetSubtitle(preset, today, dataSince)}
+            key={preset}
+            label={PRESET_LABELS[preset]}
+            onPress={() => onApply({ preset })}
+            selected={current.preset === preset}
+          />
+        ))}
+        <PeriodOption
+          detail={presetSubtitle("CUSTOM", today, dataSince)}
+          expanded={customOpen}
+          label={PRESET_LABELS.CUSTOM}
           onPress={() => setCustomOpen((open) => !open)}
-          style={rowStyle(current.preset === "CUSTOM", false)}
+          selected={current.preset === "CUSTOM"}
         >
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.ink, fontFamily: current.preset === "CUSTOM" ? fonts.sansBold : fonts.sans, fontSize: 15 }}>{PRESET_LABELS.CUSTOM}</Text>
-            <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 12 }}>{presetSubtitle("CUSTOM", today, dataSince)}</Text>
-          </View>
-          {customOpen ? <ChevronUp color={colors.muted} size={18} /> : <ChevronDown color={colors.muted} size={18} />}
-        </AnimatedPressable>
-        {customOpen ? (
-          <View style={{ gap: spacing.sm, paddingBottom: spacing.sm }}>
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <View style={{ flex: 1, gap: spacing.xxs }}>
-                <RangeDateField label="From" max={today} min={dataSince} onChange={setFrom} value={from} />
-                {submitted ? <FieldError message={errors.from} /> : null}
+          {customOpen ? (
+            <View style={{ borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, paddingTop: spacing.sm }}>
+              <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                <View style={{ flex: 1, gap: spacing.xxs }}>
+                  <RangeDateField label="From" max={today} min={dataSince} onChange={setFrom} value={from} />
+                  {submitted ? <FieldError message={errors.from} /> : null}
+                </View>
+                <View style={{ flex: 1, gap: spacing.xxs }}>
+                  <RangeDateField label="To" max={today} min={dataSince} onChange={setTo} value={to} />
+                  {submitted ? <FieldError message={errors.to} /> : null}
+                </View>
               </View>
-              <View style={{ flex: 1, gap: spacing.xxs }}>
-                <RangeDateField label="To" max={today} min={dataSince} onChange={setTo} value={to} />
-                {submitted ? <FieldError message={errors.to} /> : null}
+              <View style={{ flexDirection: "row" }}>
+                <ActionButton disabled={submitted && Boolean(errors.from || errors.to)} label="Apply range" onPress={applyCustom} variant="gradient" />
               </View>
             </View>
-            <ActionButton label="Apply range" onPress={applyCustom} />
-          </View>
-        ) : null}
+          ) : null}
+        </PeriodOption>
       </View>
     </SheetShell>
+  );
+}
+
+/**
+ * One period: a card with a radio at the left, the name in bold and its real
+ * dates beneath. The chosen one has a blue edge and a filled radio, never a
+ * coloured fill. The custom range carries its date fields inside the card.
+ */
+function PeriodOption({ children, detail, expanded, label, onPress, selected }: {
+  children?: React.ReactNode;
+  detail: string;
+  /** Only the custom range opens: a chevron in place of nothing. */
+  expanded?: boolean;
+  label: string;
+  onPress: () => void;
+  selected: boolean;
+}) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View
+      style={{
+        backgroundColor: colors.surface,
+        borderColor: selected ? colors.primary : colors.border,
+        borderCurve: "continuous",
+        borderRadius: 14,
+        borderWidth: selected ? 1.5 : 1,
+        gap: spacing.sm,
+        paddingHorizontal: spacing.md,
+        paddingVertical: 12,
+      }}
+    >
+      <AnimatedPressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded, selected }}
+        onPress={onPress}
+        style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}
+      >
+        <View
+          style={{
+            alignItems: "center",
+            borderColor: selected ? colors.primary : colors.borderStrong,
+            borderRadius: 999,
+            borderWidth: 2,
+            height: 20,
+            justifyContent: "center",
+            width: 20,
+          }}
+        >
+          {selected ? <View style={{ backgroundColor: colors.primary, borderRadius: 999, height: 10, width: 10 }} /> : null}
+        </View>
+        <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+          <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14.5 }}>{label}</Text>
+          <FitText numberOfLines={1} style={{ color: colors.muted, fontFamily: fonts.sansMedium, fontSize: 12 }}>{detail}</FitText>
+        </View>
+        {expanded == null ? null : expanded ? <ChevronUp color={colors.muted} size={18} /> : <ChevronDown color={colors.muted} size={18} />}
+      </AnimatedPressable>
+      {children}
+    </View>
   );
 }

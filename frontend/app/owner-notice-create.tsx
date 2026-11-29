@@ -4,7 +4,8 @@ import { CalendarPicker } from "@/components/calendar-picker";
 import { PriorityMark } from "@/features/notice/notice-ui";
 import { LoadFailedScreen, loadFailure } from "@/components/load-failed";
 import { useQuickActionIntent } from "@/features/quick-actions/quick-action-intent";
-import { Switch, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import Svg, { Circle } from "react-native-svg";
 import { useLocalSearchParams } from "expo-router";
@@ -442,13 +443,7 @@ export default function OwnerNoticeCreateScreen() {
                       : "Shows once, between the times below."}
                   </Text>
                 </View>
-                <Switch
-                  accessibilityLabel="Make it recurring"
-                  onValueChange={setRecurring}
-                  thumbColor={colors.surface}
-                  trackColor={{ false: colors.borderStrong, true: colors.primary }}
-                  value={recurring}
-                />
+                <AppSwitch accessibilityLabel="Make it recurring" onChange={setRecurring} value={recurring} />
               </View>
 
               {recurring ? (

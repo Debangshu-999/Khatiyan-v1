@@ -51,6 +51,8 @@ export type ConcernSummary = {
   reopenReason: string | null;
   reopenedAt: string | null;
   reopenResolvedAt?: string | null;
+  /** Last pick-up, reopen or status update: the stalled clock (2026-11-27). */
+  lastActivityAt?: string | null;
   createdAt: string;
   updatedAt: string;
   photos: ConcernPhoto[];
@@ -131,8 +133,12 @@ export const concernApi = api.injectEndpoints({
       providesTags: ["Concern"],
     }),
 
-    listPropertyConcernHistory: builder.query<Page<ConcernSummary>, { propertyId: string; page?: number; size?: number }>({
-      query: ({ page = 0, propertyId, size = 20 }) => ({ params: { page, size }, url: `/api/v1/properties/${propertyId}/concerns/history` }),
+    // Paged and searched on the server since 2026-11-27: search matches any part of the concern ID.
+    listPropertyConcernHistory: builder.query<Page<ConcernSummary>, { propertyId: string; page?: number; size?: number; search?: string }>({
+      query: ({ page = 0, propertyId, search, size = 20 }) => ({
+        params: search?.trim() ? { page, search: search.trim(), size } : { page, size },
+        url: `/api/v1/properties/${propertyId}/concerns/history`,
+      }),
       providesTags: ["Concern"],
     }),
     listPropertyEscalatedConcerns: builder.query<ConcernSummary[], string>({

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
-import { ChevronDown, ChevronUp, Sparkles } from "lucide-react-native";
+import { ChevronDown, ChevronUp, Sparkles, X } from "lucide-react-native";
 
 import { AlertModal } from "@/components/alert-modal";
 import { AiGradient, AiModeToggle, AiReviewCard } from "@/components/ai-style";
@@ -35,6 +35,7 @@ import { useChartPalette } from "@/theme/chart-colors";
 import { cardShadow, useSoftShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
+import { MealEmpty } from "@/features/food/meal-empty";
 
 const one = (value: number) => value.toFixed(1);
 
@@ -105,11 +106,16 @@ export default function OwnerMealRatingsScreen() {
   const propertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId) ?? "";
   const summaryQuery = useGetMealRatingsSummaryQuery(propertyId, { skip: !propertyId });
   const analysisQuery = useGetMealReviewAnalysisQuery(propertyId, { skip: !propertyId });
-  const [generate, generating] = useGenerateMealReviewAnalysisMutation();
+  // Kept in the app's cache under a fixed key, so a reading from a week with nothing written
+  // (never stored by the server) is still here, with its toggle, after leaving and coming back
+  // (user, 2026-11-22). It lasts until the app is closed.
+  const [generate, generating] = useGenerateMealReviewAnalysisMutation({ fixedCacheKey: `meal-review-analysis-${propertyId}` });
   const [refusal, setRefusal] = useState<string | null>(null);
   // On when the button is pressed, and the title's switch takes it off and on again (user, 2026-11-02).
   const [aiMode, setAiMode] = useState(false);
   const [footerHeight, setFooterHeight] = useState(0);
+  // The line on what the readings came from, closed with its cross for this visit (user, 2026-11-22).
+  const [noteClosed, setNoteClosed] = useState(false);
 
   const failure = loadFailure(summaryQuery, analysisQuery);
   if (failure) {
@@ -171,6 +177,8 @@ export default function OwnerMealRatingsScreen() {
     </ScreenScrollView>
     {showButton ? (
       <PinnedFooter onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}>
+        {/* Above the button, with a cross to close it (user, 2026-11-22). */}
+        {aiMode && analysis && !noteClosed ? <AnalysisNote onClose={() => setNoteClosed(true)} text={analysisLine(analysis)} /> : null}
         <GenerateAnalysisButton
           availableOn={analysisQuery.data?.current?.expiresOn ?? null}
           // Faded and dated once used, everywhere. Only production also stops the press: on dev the server allows another run.
@@ -306,7 +314,7 @@ function PlanCard({ aiMode, columns, mode, plan, reading }: { aiMode: boolean; c
           </View>
         </>
       ) : (
-        <Text style={{ color: colors.muted, fontFamily: fonts.sans, fontSize: 13 }}>No ratings at this time.</Text>
+        <MealEmpty line="Shows here once tenants on this plan rate a meal." title="No ratings yet" />
       )}
       {aiMode && rating != null ? <ReadingBlock reading={readingOrRatingLine({ id: plan.profileId, name: plan.name }, rating, "plan", reading)} /> : null}
     </View>
@@ -367,11 +375,25 @@ function GenerateAnalysisButton({ availableOn, canPress, isLoading, onPress }: {
   );
 }
 
+/** What the AI readings came from, in the footer over the button, closed with its cross. */
+function AnalysisNote({ onClose, text }: { onClose: () => void; text: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    // Plain words over the button, no box, the cross in a grey circle centred on them (user, 2026-11-22).
+    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, marginBottom: spacing.sm }}>
+      <Text style={{ color: colors.inkSoft, flex: 1, fontFamily: fonts.sansMedium, fontSize: 12.5, lineHeight: 18 }}>{text}</Text>
+      <AnimatedPressable accessibilityLabel="Close this note" accessibilityRole="button" hitSlop={8} onPress={onClose} style={{ alignItems: "center", backgroundColor: colors.neutralSoft, borderRadius: 999, height: 26, justifyContent: "center", width: 26 }}>
+        <X color={colors.ink} size={14} strokeWidth={2.8} />
+      </AnimatedPressable>
+    </View>
+  );
+}
+
 /** Once it has run, one line says what the readings under the dishes came from. */
 function analysisLine(analysis: MealReviewAnalysis) {
   return analysis.stored && analysis.generatedOn && analysis.expiresOn
     ? `AI analysis from ${analysis.reviewsRead} ${analysis.reviewsRead === 1 ? "review" : "reviews"}, ${shortDate(analysis.generatedOn)}.`
-    : "Nobody wrote a review this week, so these lines come from the ratings. This week's turn was not used.";
+    : "Nobody wrote a review this week. This week's turn was not used.";
 }
 
 /** A collapsible card per kind of dish, directly under the section's heading (user, 2026-11-02). */
@@ -381,7 +403,6 @@ function DishesSection({ aiMode, analysis, groups, readings }: { aiMode: boolean
   const [open, setOpen] = useState<FoodDishType[]>(groups.length > 0 ? [groups[0].type] : []);
   return (
     <Section title="Dishes" trailing={aiMode ? undefined : <GhostPill height={28} width={88}><ChartDropdown accessibilityLabel="Dishes show" onChange={setMode} options={GRAPH_MODES} value={mode} /></GhostPill>}>
-      {aiMode && analysis ? <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 12.5, lineHeight: 18 }}>{analysisLine(analysis)}</Text> : null}
       {groups.map((group) => (
         <DishGroupCard
           aiMode={aiMode}

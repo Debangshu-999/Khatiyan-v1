@@ -3,7 +3,8 @@ import { Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { ChevronDown } from "lucide-react-native";
 
-import { InPageDropdown, useInPageDropdown } from "@/components/anchored-dropdown";
+import { useInPageDropdown } from "@/components/anchored-dropdown";
+import { SheetShell } from "@/components/sheet-shell";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { PILL_CHOICE_MAX_WIDTH, pillChoice } from "@/components/filtered-queue";
 import { LoadFailed, loadFailure } from "@/components/load-failed";
@@ -33,8 +34,8 @@ export default function TenancyDamagesScreen() {
   // and failed to open once scrolled (user, 2026-11-14).
   const dropdown = useInPageDropdown();
   const chosen = DAMAGE_LEVEL_OPTIONS.find((option) => option.value === level) ?? DAMAGE_LEVEL_OPTIONS[0];
-  // Where the search row rests, and whether a scroll has pinned it: pinned, the level is a
-  // plain pill with nothing to open (user, 2026-11-14).
+  // Where the search row rests, and whether a scroll has pinned it. Pinned, the pill keeps its
+  // chevron and opens as ever (user, 2026-11-22, reverting the plain pill of 2026-11-14).
   const searchRestY = useRef(0);
   const [pinned, setPinned] = useState(false);
 
@@ -69,8 +70,7 @@ export default function TenancyDamagesScreen() {
               accessibilityLabel={`Damage level: ${chosen.label}`}
               accessibilityRole="button"
               accessibilityState={{ expanded: Boolean(dropdown.trigger) }}
-              disabled={pinned}
-              onPress={pinned ? undefined : dropdown.open}
+                            onPress={dropdown.open}
               style={{
                 alignItems: "center",
                 backgroundColor: colors.surface,
@@ -87,7 +87,7 @@ export default function TenancyDamagesScreen() {
               <Text ellipsizeMode="tail" numberOfLines={1} style={{ color: colors.ink, flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 12.5, maxWidth: PILL_CHOICE_MAX_WIDTH }}>
                 {pillChoice(chosen.short)}
               </Text>
-              {pinned ? null : <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />}
+              <ChevronDown color={colors.ink} size={15} strokeWidth={2.4} />
             </AnimatedPressable>
           </View>
         </View>
@@ -100,8 +100,10 @@ export default function TenancyDamagesScreen() {
       ) : null}
 
     </ScreenScrollView>
-      {dropdown.trigger && !pinned ? (
-        <InPageDropdown onClose={dropdown.close} trigger={dropdown.trigger} width={180}>
+      {dropdown.trigger ? (
+        // A bottom sheet, not a dropdown under the pill (user, 2026-11-22): on a phone the list
+        // landed in the wrong place once the search row was pinned.
+        <SheetShell onClose={dropdown.close} size="content" title="Choose level">
           {DAMAGE_LEVEL_OPTIONS.map((option) => (
             <AnimatedPressable
               accessibilityRole="button"
@@ -111,14 +113,14 @@ export default function TenancyDamagesScreen() {
                 setLevel(option.value);
                 dropdown.close();
               }}
-              style={{ backgroundColor: option.value === level ? colors.surfaceSunken : colors.surface, padding: spacing.md }}
+              style={{ backgroundColor: option.value === level ? colors.surfaceSunken : colors.surface, borderRadius: 12, padding: spacing.md }}
             >
               <Text style={{ color: colors.ink, fontFamily: option.value === level ? fonts.sansBold : fonts.sansMedium, fontSize: 14 }}>
                 {option.label}
               </Text>
             </AnimatedPressable>
           ))}
-        </InPageDropdown>
+        </SheetShell>
       ) : null}
     </View>
   );

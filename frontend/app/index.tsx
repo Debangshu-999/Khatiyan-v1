@@ -7,13 +7,14 @@ import { useAppSelector } from "@/store/hooks";
 
 export default function IndexRoute() {
   const auth = useAppSelector((state) => state.auth);
+  // A fresh install opens on sign-up, one that has signed up or in on sign-in (user, 2026-11-28).
   const [onboarding, setOnboarding] = useState<"loading" | "seen" | "new">("loading");
 
   useEffect(() => {
     let mounted = true;
     void loadAppSettings().then((settings) => {
       if (mounted) {
-        setOnboarding(settings.hasSeenGetStarted ? "seen" : "new");
+        setOnboarding(settings.hasSignedIn || settings.hasSeenGetStarted ? "seen" : "new");
       }
     });
     return () => {
@@ -29,5 +30,5 @@ export default function IndexRoute() {
     return <Redirect href="/(tabs)" />;
   }
 
-  return <Redirect href={onboarding === "new" ? "/get-started" : "/auth"} />;
+  return <Redirect href={onboarding === "new" ? "/auth?mode=signup" : "/auth"} />;
 }

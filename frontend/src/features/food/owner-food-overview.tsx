@@ -1,3 +1,4 @@
+import { ChefHatArt, FoodItemsArt, FoodProfilesArt, NotServingArt, SubscriptionsArt } from "@/features/food/food-art";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Text, View } from "react-native";
 import type { LucideProps } from "lucide-react-native";
@@ -60,9 +61,8 @@ export function ManageFoodCard({
     // No bowl on this one (user, 2026-11-07).
     <HighlightCard motif={false} variant="warm" style={{ padding: spacing.lg }}>
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-          <View style={{ alignItems: "center", backgroundColor: "rgba(255, 255, 255, 0.7)", borderRadius: radii.pill, height: 42, justifyContent: "center", width: 42 }}>
-            <MaterialCommunityIcons color={highlightPalette.warm.ink} name="chef-hat" size={24} />
-          </View>
+          {/* A colour chef's hat (user, 2026-11-22), no circle behind it. */}
+          <ChefHatArt size={40} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: highlightPalette.warm.ink, fontFamily: fonts.sansBold, fontSize: 15.5, lineHeight: 20 }}>
               Manage Meals
@@ -442,17 +442,15 @@ function useNotServingToday(propertyId: string, date: string | undefined, meals:
   return served.reduce((total, meal) => total + (byMeal[meal].data?.unavailableItems.length ?? 0), 0);
 }
 
-// Black (user, 2026-11-01), and a size under the rail's 38pt default (user, 2026-10-02).
-const FOOD_STAT_ICON_SIZE = 30;
-function foodStatIcon(name: React.ComponentProps<typeof MaterialCommunityIcons>["name"]) {
+// Colour drawings (user, 2026-11-22), at the size the black glyphs had.
+const FOOD_STAT_ICON_SIZE = 34;
+function foodStatArt(Art: (props: { size: number }) => React.ReactNode) {
   return function FoodStatIcon(_props: LucideProps) {
-    const { colors } = useTheme();
-    return <MaterialCommunityIcons name={name} color={colors.ink} size={FOOD_STAT_ICON_SIZE} />;
+    return <Art size={FOOD_STAT_ICON_SIZE} />;
   };
 }
 
-// A dish cover (cloche), the profile being a set menu (user, 2026-10-02).
-const FoodProfilesIcon = foodStatIcon("room-service-outline");
-const FoodItemsIcon = foodStatIcon("silverware-fork-knife");
-const SubscriptionsIcon = foodStatIcon("account-group-outline");
-const NotServingIcon = foodStatIcon("food-off-outline");
+const FoodProfilesIcon = foodStatArt(FoodProfilesArt);
+const FoodItemsIcon = foodStatArt(FoodItemsArt);
+const SubscriptionsIcon = foodStatArt(SubscriptionsArt);
+const NotServingIcon = foodStatArt(NotServingArt);

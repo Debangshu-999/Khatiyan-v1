@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Switch, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { AppSwitch } from "@/components/app-switch";
 import { CircleCheck } from "lucide-react-native";
 
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
@@ -14,6 +15,11 @@ import { useToast } from "@/components/toast";
 import { errorMessage } from "@/features/forms/server-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { ActionButton, FormInput } from "@/features/owner/owner-ui";
+import { FieldError } from "@/components/field-error";
+import { ScannedUpiAddress } from "@/features/billing/payout-fields";
+import { DeskTab } from "@/features/billing/pay-bill-sheet";
+import { PhoneCodeArt } from "@/components/control-art";
+import { PinnedFooter, PINNED_FOOTER_CLEARANCE } from "@/components/pinned-footer";
 import { UpiQrField } from "@/features/billing/upi-qr-field";
 import { PaymentMethodToggle } from "@/features/billing/payment-method-toggle";
 import { METHOD_LABEL, METHOD_ORDER, type TenderMethod } from "@/features/billing/payment-methods";
@@ -42,25 +48,23 @@ const IFSC_NOT_FOUND = "No bank branch uses this IFSC. Check your cheque book or
 const ACCOUNT_MISMATCH = "Account numbers do not match.";
 
 /** Each method's How it works: its title, then what happens in order. */
-const METHOD_HELP: Record<TenderMethod, { steps: string[]; title: string }> = {
+// No How it works for Card and Cheque (user, 2026-11-22): their desk card says it.
+const METHOD_HELP: Partial<Record<TenderMethod, { steps: string[]; title: string }>> = {
   BANK_TRANSFER: {
     steps: ["Tenants transfer to this account quoting the bill reference.", "They then raise a claim, and you confirm it."],
     title: "How bank transfer works",
-  },
-  CARD: {
-    steps: ["Tenants pay by card at your desk.", "They then raise a claim with the slip's approval code or a photo."],
-    title: "How card works",
   },
   CASH: {
     steps: ["Tenants hand over cash at your desk.", "No claim is raised, you mark the bill paid."],
     title: "How cash works",
   },
-  CHEQUE: {
-    steps: ["Tenants hand over a cheque.", "They then raise a claim with its number or a photo."],
-    title: "How cheque works",
-  },
   UPI: {
-    steps: ["Tenants pay from their UPI app.", "They then raise a claim, and you confirm it."],
+    steps: [
+      // The QR is the source of the address (user, 2026-11-22).
+      "Upload your UPI payment QR. Your UPI address is read from it.",
+      "Tenants pay from their UPI app.",
+      "They then raise a claim, and you confirm it.",
+    ],
     title: "How UPI works",
   },
 };
@@ -79,7 +83,7 @@ const METHOD_HELP: Record<TenderMethod, { steps: string[]; title: string }> = {
  * their tenants are simply never offered a Pay button.
  */
 export default function OwnerPaymentDetailsScreen() {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
   const toast = useToast();
   const propertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId);
   const hydrated = useAppSelector((state) => state.auth.hydrated);
@@ -214,9 +218,15 @@ export default function OwnerPaymentDetailsScreen() {
     const takesBank = accepted.has("BANK_TRANSFER");
     const incomplete = takesUpi ? "Needed to take UPI." : "Add this too, or clear the other UPI details.";
     const needUpi = anyUpi || takesUpi;
+    // No scanned QR: said in a dialog, not on the UPI card (user, 2026-11-22). The
+    // address is read from the QR, so without one there is nothing to save.
+    if (needUpi && (!upiFilled.upiQr || !upiFilled.upiVpa)) {
+      form.failFromServer(upiFilled.upiQr
+        ? "Upload your UPI QR again. The UPI address is read from it, and this one has not been read yet."
+        : "Upload your UPI QR before saving. The UPI address is read from it.");
+      return;
+    }
     const cleared = form.validate({
-      ...(needUpi && !upiFilled.upiQr ? { upiQr: incomplete } : {}),
-      ...(needUpi && !upiFilled.upiVpa ? { upiVpa: incomplete } : {}),
       ...(needUpi && !upiFilled.upiPhone ? { upiPhone: incomplete } : {}),
       ...(needUpi && !upiFilled.payeeName ? { payeeName: incomplete } : {}),
       ...(takesBank && !account ? { bankAccountNumber: "Needed to take bank transfers." } : {}),
@@ -292,8 +302,12 @@ export default function OwnerPaymentDetailsScreen() {
     );
   }
 
+  const showSave = !detailsQuery.isLoading;
   return (
+    <View style={{ backgroundColor: colors.surface, flex: 1 }}>
     <ScreenScrollView
+      bottomPaddingCovered={showSave}
+      contentContainerStyle={{ paddingBottom: (showSave ? PINNED_FOOTER_CLEARANCE : 0) + spacing.lg }}
       safeAreaEdges={["top", "bottom"]}
       surface={colors.surface}
     >
@@ -328,19 +342,13 @@ export default function OwnerPaymentDetailsScreen() {
               }}
             >
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+                {/* The phone-and-code art, as the signing code uses (user, 2026-11-22). */}
+                <PhoneCodeArt size={38} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={[type.bodyStrong, { color: colors.ink }]}>Verify cash with OTP</Text>
-                  <Text style={[type.description, { color: colors.muted }]}>
-                    The tenant reads out a code sent to their phone before you mark the bill paid.
-                  </Text>
+                  <Text style={[type.description, { color: colors.muted }]}>The tenant shares a code sent to their phone before you mark the bill paid.</Text>
                 </View>
-                <Switch
-                  accessibilityLabel="Verify cash with OTP"
-                  onValueChange={setCashOtp}
-                  thumbColor={colors.surface}
-                  trackColor={{ false: colors.neutralSoft, true: colors.primary }}
-                  value={cashOtp}
-                />
+                <AppSwitch accessibilityLabel="Verify cash with OTP" onChange={setCashOtp} value={cashOtp} />
               </View>
             </View>
           </MethodBlock>
@@ -358,28 +366,33 @@ export default function OwnerPaymentDetailsScreen() {
                 error={form.errors.upiQr}
                 onChange={(value) => {
                   setUpiQrImageUrl(value);
+                  // Clearing the QR clears the address read from it (user, 2026-11-22).
+                  if (!value) setUpiVpa("");
                   clearUpiErrors();
                 }}
+                // The UPI address comes from the QR alone (user, 2026-11-22), and its
+                // name when the QR carries one; the owner can still edit the name.
+                onScanned={(found, url) => {
+                  setUpiQrImageUrl(url);
+                  setUpiVpa(found.vpa);
+                  if (found.name) setPayeeName(found.name);
+                  clearUpiErrors();
+                }}
+                payeeName={payeeName}
                 required={anyUpi}
+                // No label over the QR here (user, 2026-11-22): How it works says what it is for.
+                showLabel={false}
                 url={upiQrImageUrl}
+                vpa={upiVpa}
               />
 
-              <FormInput
-                autoCapitalize="none"
-                error={form.errors.upiVpa}
-                label="UPI address"
-                onChangeText={(text) => {
-                  setUpiVpa(text);
-                  clearUpiErrors();
-                }}
-                placeholder="name@bank"
-                radius={FIELD_RADIUS}
-                // Only once any UPI detail is filled. A property collecting by
-                // bank transfer alone needs none of them, and a permanent
-                // asterisk would be a lie on that form.
-                required={anyUpi}
-                value={upiVpa}
-              />
+              {/* Read from the QR (user, 2026-11-22): shown, never typed, with the bank its
+                  handle belongs to. Phone and name are always there; Save needs the scan. */}
+              {upiVpa.trim() ? (
+                <ScannedUpiAddress error={form.errors.upiVpa} vpa={upiVpa.trim()} />
+              ) : form.errors.upiVpa ? (
+                <FieldError message="Add your UPI QR above. The UPI address is read from it." />
+              ) : null}
               <FormInput
                 error={form.errors.upiPhone}
                 keyboardType="number-pad"
@@ -476,19 +489,39 @@ export default function OwnerPaymentDetailsScreen() {
             </Card>
           </MethodBlock>
 
+          {/* The same card tenants see in Pay for these two (user, 2026-11-22). */}
           <MethodBlock
             checked={accepted.has("CARD")}
             method="CARD"
             onToggle={() => toggleMethod("CARD")}
-          />
+          >
+            <DeskTab message="Pay by card at the desk, then raise a claim so the property can confirm it." method="CARD" />
+          </MethodBlock>
 
           <MethodBlock
             checked={accepted.has("CHEQUE")}
             method="CHEQUE"
             onToggle={() => toggleMethod("CHEQUE")}
-          />
+          >
+            <DeskTab message="Hand over a cheque at the desk, then raise a claim so the property can confirm it." method="CHEQUE" />
+          </MethodBlock>
 
-          {/* Bank transfer is never saved against an IFSC with no branch
+        </>
+      )}
+
+      {form.serverError ? <AlertModal message={form.serverError} onClose={form.dismissServerError} /> : null}
+      {lastMethod ? (
+        <AlertModal
+          message={`${METHOD_LABEL[lastMethod]} is the only way tenants can pay right now. Tick another method before turning it off.`}
+          onClose={() => setLastMethod(null)}
+          tone="warning"
+        />
+      ) : null}
+    </ScreenScrollView>
+    {/* Save fixed at the foot (user, 2026-11-22). */}
+    {showSave ? (
+      <PinnedFooter>
+        {/* Bank transfer is never saved against an IFSC with no branch
               (user, 2026-09-28), nor while the check is still out. */}
           <ActionButton
             disabled={
@@ -502,18 +535,9 @@ export default function OwnerPaymentDetailsScreen() {
             label={saveState.isLoading ? "Saving…" : "Save payment setup"}
             onPress={() => void submit()}
           />
-        </>
-      )}
-
-      {form.serverError ? <AlertModal message={form.serverError} onClose={form.dismissServerError} /> : null}
-      {lastMethod ? (
-        <AlertModal
-          message={`${METHOD_LABEL[lastMethod]} is the only way tenants can pay right now. Tick another method before turning it off.`}
-          onClose={() => setLastMethod(null)}
-          tone="warning"
-        />
-      ) : null}
-    </ScreenScrollView>
+      </PinnedFooter>
+    ) : null}
+    </View>
   );
 }
 
@@ -539,9 +563,9 @@ function MethodBlock({
 
   return (
     <View style={{ gap: spacing.sm }}>
-      <PaymentMethodToggle checked={checked} method={method} onHelp={() => setHelpOpen(true)} onToggle={onToggle} />
+      <PaymentMethodToggle checked={checked} method={method} onHelp={help ? () => setHelpOpen(true) : undefined} onToggle={onToggle} />
       {children}
-      {helpOpen ? (
+      {helpOpen && help ? (
         <HowItWorksSheet
           eyebrow="Payment setup"
           onClose={() => setHelpOpen(false)}

@@ -24,7 +24,8 @@ export function computeFilterMatches(filters: PropertyFilterState, property: Pro
 
   if (filters.pgFor && filters.pgFor !== "ANYONE") {
     active += 1;
-    if (property.pgFor === filters.pgFor || property.pgFor === "ANYONE") {
+    // Exactly that audience, as the server filters (user, 2026-11-21).
+    if (property.pgFor === filters.pgFor) {
       tags.push(`PG for ${humanizeToken(filters.pgFor)}`);
     }
   }

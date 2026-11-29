@@ -1,3 +1,4 @@
+import type { VerifiedTenantBadge } from "@/store/services/auth-api";
 import { api, ifMatch } from "@/store/api";
 import type { Gender } from "@/store/services/auth-api";
 import type { Page } from "@/store/pagination";
@@ -116,6 +117,8 @@ export type TenancySummary = {
   tenantPhone: string | null;
   /** The tenant's profile photo (2026-11-01). Null without one, or on a guest stay. */
   tenantPhotoUrl: string | null;
+  /** The tenant holds the Verified tenant badge (2026-11-28). */
+  tenantVerified?: boolean;
   tenantPhoneVerified: boolean;
   tenantProfileCompleted: boolean;
   propertyId: string;
@@ -219,6 +222,15 @@ export type TenantRoomSummary = {
 };
 
 export type TenantActiveTenancy = {
+  /** The tenant's own account, sent with the stay: their profile reads name, phone and photo from it. */
+  user?: {
+    id: string;
+    phone: string | null;
+    fullName: string | null;
+    profilePhotoUrl: string | null;
+    phoneVerified: boolean;
+    profileCompleted: boolean;
+  };
   tenancy: TenancySummary;
   property: TenantPropertySummary;
   room: TenantRoomSummary;
@@ -445,6 +457,10 @@ export type TenantLookup = {
   message: string;
   /** Null for a phone with no account — everything is entered fresh. */
   prefill: TenantPrefill | null;
+  /** The tenant's Verified tenant badge, for the owner to use instead of a check (2026-11-28). */
+  verifiedTenant: VerifiedTenantBadge | null;
+  /** The account holds the badge, whatever the answer (2026-11-29). Absent from a server before then. */
+  badgeHolder?: boolean;
 };
 
 /**
@@ -513,18 +529,43 @@ export type MoveInSection = "ROOM" | "AMENITY" | "BATHROOM";
 
 export type MoveInChecklist = {
   tenancyId: string;
-  items: { name: string; damageLevel?: DamageLevel | null; condition: ItemCondition; note: string | null; custom: boolean; photoUrls: string[]; section: MoveInSection }[];
+  items: MoveInChecklistItem[];
   keysHandedOver: number | null;
   recordedAt: string;
   /** 48 hours after it was recorded. */
   respondBy: string;
-  status: "PENDING" | "ACCEPTED" | "NOTED" | "ACCEPTED_BY_DEFAULT";
+  /** DISPUTED and RESOLVED since 2026-11-21: a dispute waits on management, then on the tenant. */
+  /** LAPSED (2026-11-27): the property left the dispute unanswered 48 hours, so the tenant's version stands. */
+  status: "PENDING" | "ACCEPTED" | "NOTED" | "ACCEPTED_BY_DEFAULT" | "DISPUTED" | "RESOLVED" | "LAPSED";
   tenantNote: string | null;
   respondedAt: string | null;
-  /** True for the stay's tenant while they may still answer. */
+  /** True for the stay's tenant while they may still answer (accept). */
   canRespond: boolean;
+  /** True for the tenant while they may still dispute: one round, before any answer. */
+  canDispute?: boolean;
+  /** True for management while a dispute waits on them. */
+  canResolve?: boolean;
+  disputedAt?: string | null;
+  resolvedAt?: string | null;
   /** NA to D3 and what each means at the stay's property. */
   levels: { level: DamageLevel; description: string }[];
+};
+
+/** One item on a move-in checklist, with its dispute and how it was answered (2026-11-21). */
+export type MoveInChecklistItem = {
+  name: string;
+  damageLevel?: DamageLevel | null;
+  condition: ItemCondition;
+  note: string | null;
+  custom: boolean;
+  photoUrls: string[];
+  section: MoveInSection;
+  disputeReason?: string | null;
+  disputePhotoUrl?: string | null;
+  resolution?: "CORRECTED" | "KEPT" | "LAPSED" | null;
+  resolutionNote?: string | null;
+  originalCondition?: ItemCondition | null;
+  originalPhotoUrls?: string[] | null;
 };
 
 /** Someone sharing the tenant's room (2026-11-11): a first name and initial, and since when. */
@@ -560,6 +601,19 @@ export const tenancyApi = api.injectEndpoints({
         method: "POST",
         url: `/api/v1/tenancies/${tenancyId}/move-in-checklist/response`,
       }),
+      invalidatesTags: ["Tenancy"],
+    }),
+    // The tenant disputes items, a reason each (2026-11-21).
+    disputeMoveInChecklist: builder.mutation<MoveInChecklist, { tenancyId: string; items: { index: number; reason: string; photoUrl: string | null }[] }>({
+      query: ({ items, tenancyId }) => ({ body: { items }, method: "POST", url: `/api/v1/tenancies/${tenancyId}/move-in-checklist/dispute` }),
+      invalidatesTags: ["Tenancy"],
+    }),
+    // Management answers every disputed item.
+    resolveMoveInChecklist: builder.mutation<MoveInChecklist, {
+      tenancyId: string;
+      items: { index: number; condition: ItemCondition; photoUrls: string[] | null; note: string | null }[];
+    }>({
+      query: ({ items, tenancyId }) => ({ body: { items }, method: "POST", url: `/api/v1/tenancies/${tenancyId}/move-in-checklist/resolve` }),
       invalidatesTags: ["Tenancy"],
     }),
     lookupTenant: builder.query<TenantLookup, { phone: string; propertyId?: string }>({
@@ -705,6 +759,15 @@ export const tenancyApi = api.injectEndpoints({
       providesTags: ["Tenancy"],
     }),
 
+    /**
+     * Beds unsigned agreements hold, per room. The room's own reserved count
+     * covers bookings and room changes; these sit in its occupied count instead.
+     */
+    listPropertyHeldBeds: builder.query<{ beds: number; roomId: string }[], string>({
+      query: (propertyId) => `/api/v1/tenancies/properties/${propertyId}/held-beds`,
+      providesTags: ["Tenancy", "Property"],
+    }),
+
     listPropertyUpcomingVacancies: builder.query<UpcomingVacancy[], string>({
       query: (propertyId) => `/api/v1/tenancies/properties/${propertyId}/upcoming-vacancies`,
       providesTags: ["Tenancy"],
@@ -800,6 +863,8 @@ export const tenancyApi = api.injectEndpoints({
 export const {
   useGetMoveInChecklistQuery,
   useRespondMoveInChecklistMutation,
+  useDisputeMoveInChecklistMutation,
+  useResolveMoveInChecklistMutation,
   useApproveExitRequestMutation,
   useApproveRoomChangeRequestMutation,
   useEndTenancyMutation,
@@ -818,6 +883,7 @@ export const {
   useListMyTenanciesQuery,
   useListPropertyExitRequestsQuery,
   useListPropertyRoomChangeRequestsQuery,
+  useListPropertyHeldBedsQuery,
   useListPropertyUpcomingVacanciesQuery,
   useListActivePropertyTenanciesQuery,
   useListPastPropertyTenanciesQuery,

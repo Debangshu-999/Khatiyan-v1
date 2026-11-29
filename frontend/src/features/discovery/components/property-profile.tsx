@@ -2,8 +2,9 @@ import { formatIndianPhone } from "@/features/owner/phone-display";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { SavedBookmarkIcon } from "./saved-bookmark-icon";
-import { AirVent } from "lucide-react-native";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 
 import { AlertModal } from "@/components/alert-modal";
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -21,6 +22,11 @@ import { formatDepositPaise, formatMoneyPaise, humanizeToken } from "../discover
 import { PropertyMediaCarousel } from "./property-media-carousel";
 import { RoomTypeShowcase } from "./room-type-showcase";
 import { FitText } from "@/components/fit-text";
+import { roomForIndianScript } from "@/features/translation/indian-script";
+import { MapPinArt } from "@/features/account/settings-art";
+import { PropertyBuildingArt } from "@/components/control-art";
+import { TranslateButton } from "@/features/translation/translate-controls";
+import { useTranslation } from "@/features/translation/use-translation";
 
 type MaterialIconName = ComponentProps<typeof MaterialCommunityIcons>["name"];
 
@@ -62,10 +68,15 @@ export function PropertyProfile({
   const contacts = property.contacts ?? [];
   const ownerContact = contacts.find((contact) => contact.owner) ?? null;
   const managerContacts = contacts.filter((contact) => !contact.owner);
+  // The headline is shown in its own right above this now (user, 2026-11-28),
+  // so it no longer stands in for a missing description.
   const description =
     property.description ||
-    property.headline ||
     `Comfortable ${humanizeToken(property.type)} stay in ${property.area || property.city} with essential amenities and easy city access.`;
+
+  const captions = (property.images ?? []).map((image) => image.caption);
+  // One Translate for the whole profile (user, 2026-11-25).
+  const translation = useTranslation([property.name, addressLine, property.headline, description, ...captions]);
 
   const propertyKind = humanizeToken(property.type);
   const pgForHighlight =
@@ -88,26 +99,40 @@ export function PropertyProfile({
     <View style={{ gap: spacing.xl }}>
 
       <PropertyMediaCarousel
-        captions={(property.images ?? []).map((image) => image.caption)}
+        captions={captions.map((caption) => (caption ? translation.shown(caption) : caption))}
         imageUrls={imageUrls}
         propertyName={property.name}
       />
 
-      <View style={{ gap: spacing.sm }}>
-        <Text style={{ color: colors.text, fontFamily: fonts.display, fontSize: 29, letterSpacing: -0.7, lineHeight: 35 }}>
-          {property.name}
-        </Text>
-        {/* Sizes swapped (user, 2026-10-02): the description reads at body
-            size, the address at the smaller caption size under the name. */}
-        <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.xs }}>
-          <MaterialCommunityIcons color={colors.inkSoft} name="map-marker-outline" size={16} />
-          <Text style={{ color: colors.muted, flex: 1, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16 }}>
-            {addressLine}
-          </Text>
+      {/* The name and where it is, then what the place says about itself
+          (user, 2026-11-28: headline and description in a card of their own). */}
+      <View style={{ gap: spacing.md }}>
+        <View style={{ gap: spacing.sm }}>
+          {/* The building and the pin in one column, the name and the address in
+              another, so the address starts right under the name (user, 2026-11-28). */}
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+            <View style={{ alignItems: "center", width: ICON_COLUMN }}>
+              <PropertyBuildingArt size={30} />
+            </View>
+            <Text style={{ color: colors.text, flex: 1, fontFamily: fonts.display, fontSize: 24, letterSpacing: -0.5, lineHeight: roomForIndianScript(translation.shown(property.name), 30) }}>
+              {translation.shown(property.name)}
+            </Text>
+          </View>
+          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
+            <View style={{ alignItems: "center", width: ICON_COLUMN }}>
+              <MapPinArt size={20} />
+            </View>
+            <Text style={{ color: colors.inkSoft, flex: 1, fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: roomForIndianScript(translation.shown(addressLine), 18), marginTop: 1 }}>
+              {translation.shown(addressLine)}
+            </Text>
+          </View>
         </View>
-        <Text style={[type.body, { color: colors.muted, lineHeight: 21, marginTop: spacing.xxs }]}>
-          {description}
-        </Text>
+
+        <AboutCard
+          description={translation.shown(description)}
+          headline={property.headline ? translation.shown(property.headline) : null}
+          translate={<TranslateButton bare translation={translation} />}
+        />
       </View>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
@@ -235,7 +260,7 @@ export function PropertyProfile({
         <RoomTypeShowcase roomTypes={property.roomTypes ?? []} />
       </ProfileSection>
 
-      <ProfileSection tagline="Real people, one call away." title="Contacts" tone={SECTION_TONES.contacts}>
+      <ProfileSection tagline="Get in touch with property team" title="Contacts" tone={SECTION_TONES.contacts}>
         <View style={{ gap: spacing.sm }}>
           {ownerContact?.phone ? (
             <ContactCard
@@ -268,6 +293,100 @@ export function PropertyProfile({
  * A section of the profile (user, 2026-11-14): bold lines in the section's
  * colour before the title (two for Next steps), a short tagline under it.
  */
+/**
+ * What the place says about itself (user, 2026-11-28): a warm gradient header
+ * with a coloured opening quote and the headline, then the description on white
+ * (four lines, then Read more) and a footer with Translate. Bordered all round,
+ * the top edge included. The headline was never shown before.
+ */
+function AboutCard({ description, headline, translate }: { description: string; headline: string | null; translate: ReactNode }) {
+  const { colors, fonts, type } = useTheme();
+  const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    // The shadow on the outside, the clip on the inside: a clipped view drops its own shadow.
+    <View style={{ borderCurve: "continuous", borderRadius: radii.card, ...cardShadow(colors.shadow) }}>
+      <View
+        style={{
+          backgroundColor: colors.surface,
+          borderColor: colors.borderStrong,
+          borderCurve: "continuous",
+          borderRadius: radii.card,
+          borderWidth: 1,
+          overflow: "hidden",
+        }}
+      >
+        {headline ? (
+          <LinearGradient
+            colors={ABOUT_WELCOME}
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={{
+              borderBottomColor: colors.border,
+              borderBottomWidth: 1,
+              paddingBottom: spacing.md,
+              paddingHorizontal: spacing.lg,
+              paddingTop: spacing.sm,
+            }}
+          >
+            <Text
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              style={{ color: ABOUT_QUOTE, fontFamily: fonts.display, fontSize: 44, height: 30, lineHeight: 48 }}
+            >
+              {"“"}
+            </Text>
+            <Text
+              accessibilityRole="header"
+              style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 17, letterSpacing: -0.2, lineHeight: roomForIndianScript(headline, 22) }}
+            >
+              {headline}
+            </Text>
+          </LinearGradient>
+        ) : null}
+        <View style={{ paddingBottom: spacing.sm + 2, paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
+          <Text
+            numberOfLines={long && !expanded ? 4 : undefined}
+            onTextLayout={(event) => {
+              // Measured once, unclamped: longer than four lines gets Read more.
+              if (!long && !expanded && event.nativeEvent.lines.length > 4) setLong(true);
+            }}
+            style={[type.body, { color: colors.inkSoft, fontSize: 13.5, lineHeight: roomForIndianScript(description, 20) }]}
+          >
+            {description}
+          </Text>
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              justifyContent: "space-between",
+              marginTop: spacing.sm,
+              minHeight: 20,
+            }}
+          >
+            {translate}
+            {long ? (
+              <AnimatedPressable accessibilityRole="button" hitSlop={8} onPress={() => setExpanded((open) => !open)} style={{ marginLeft: "auto" }}>
+                <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 12.5 }}>
+                  {expanded ? "Show less" : "Read more"}
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** The width the building and the pin share, so the name and the address line up. */
+const ICON_COLUMN = 32;
+
+/** A warm, welcoming wash behind the headline: peach into soft rose (user, 2026-11-28). */
+const ABOUT_WELCOME = ["#FFF1E2", "#FFE6EE"] as const;
+/** The opening quote, in the same warmth, deeper. */
+const ABOUT_QUOTE = "#F97316";
+
 export function ProfileSection({
   children,
   lines = 1,
@@ -492,16 +611,18 @@ function DetailCard({ icon, label, tone, value }: { icon: MaterialIconName; labe
         borderWidth: 1,
         flexDirection: "row",
         gap: spacing.sm,
-        minHeight: 92,
-        padding: spacing.sm,
-        width: "48%",
+        // Compact (user, 2026-11-28): the label and value hug the icon, no tall box.
+        minHeight: 64,
+        paddingHorizontal: spacing.sm + 2,
+        paddingVertical: spacing.sm,
+        width: "48.5%",
         ...cardShadow(colors.shadow),
       }}
     >
-      <PropertyDetailIcon color={tone} icon={icon} size={25} />
-      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-        <Text style={[type.caption, { color: colors.muted }]}>{label}</Text>
-        <Text style={{ color: colors.text, fontFamily: fonts.sansBold, fontSize: 15, lineHeight: 20 }}>
+      <PropertyDetailIcon color={tone} icon={icon} size={21} />
+      <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={[type.caption, { color: colors.muted, fontSize: 11.5 }]}>{label}</Text>
+        <Text style={{ color: colors.text, fontFamily: fonts.sansBold, fontSize: 14, lineHeight: 18 }}>
           {value}
         </Text>
       </View>
@@ -511,7 +632,10 @@ function DetailCard({ icon, label, tone, value }: { icon: MaterialIconName; labe
 
 function PropertyDetailIcon({ color, icon, size }: { color: string; icon: MaterialIconName; size: number }) {
   if (icon === "air-conditioner") {
-    return <AirVent color={color} size={size} strokeWidth={1.9} />;
+    return <AcIcon color={color} size={size} strokeWidth={1.9} />;
+  }
+  if (icon === "fan") {
+    return <FanIcon color={color} size={size} strokeWidth={1.9} />;
   }
   if (icon === "sack-outline") {
     // A money bag with a rupee on it, for the deposit (user, 2026-11-02). The icon set has none.
@@ -585,27 +709,18 @@ function FacilitiesGrid({ facilities, tone }: { facilities: string[]; tone: stri
         ))}
       </View>
       {canExpand ? (
+        // A small line in the middle of the box's foot, no card round it (user, 2026-11-28).
         <AnimatedPressable
-          accessibilityLabel={expanded ? "Show fewer facilities" : `See all ${facilities.length} facilities`}
+          accessibilityLabel={expanded ? "Show fewer facilities" : `View all ${facilities.length} facilities`}
           accessibilityRole="button"
+          hitSlop={8}
           onPress={() => setExpanded((current) => !current)}
-          style={{
-            alignItems: "center",
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderCurve: "continuous",
-            borderRadius: radii.card,
-            borderWidth: 1,
-            flexDirection: "row",
-            justifyContent: "space-between",
-            minHeight: 50,
-            paddingHorizontal: spacing.md,
-          }}
+          style={{ alignItems: "center", alignSelf: "center", flexDirection: "row", gap: 2, paddingVertical: 2 }}
         >
-          <Text style={{ color: colors.text, fontFamily: fonts.sansBold, fontSize: 14 }}>
-            {expanded ? "See less" : `See all ${facilities.length} facilities`}
+          <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 12.5 }}>
+            {expanded ? "Show less" : `View all ${facilities.length} facilities`}
           </Text>
-          <MaterialCommunityIcons color={colors.muted} name={expanded ? "chevron-up" : "chevron-right"} size={22} />
+          <MaterialCommunityIcons color={colors.primary} name={expanded ? "chevron-up" : "chevron-down"} size={16} />
         </AnimatedPressable>
       ) : null}
     </View>

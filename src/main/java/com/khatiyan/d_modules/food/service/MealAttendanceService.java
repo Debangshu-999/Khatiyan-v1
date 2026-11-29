@@ -393,7 +393,12 @@ public class MealAttendanceService {
         List<PlanMealCount> month = store.planMeals(propertyId, monthFrom, today, Grain.WEEK, notOver);
         List<PlanMealCount> year = store.planMeals(propertyId, yearFrom, today, Grain.MONTH, notOver);
 
-        Set<UUID> planIds = Stream.of(week, month, year).flatMap(List::stream).map(PlanMealCount::profileId).collect(Collectors.toSet());
+        // Every active plan of the property, attendance or not (user, 2026-11-22): a plan that
+        // nobody has eaten under yet still shows, empty, beside any older plan with records.
+        Set<UUID> planIds = Stream.of(week, month, year).flatMap(List::stream).map(PlanMealCount::profileId)
+                .collect(Collectors.toCollection(HashSet::new));
+        profileRepository.findByPropertyIdAndActiveTrueOrderByDisplayOrderAscNameAsc(propertyId)
+                .forEach(profile -> planIds.add(profile.getId()));
         Map<UUID, String> names = profileRepository.findAllById(planIds).stream()
                 .collect(Collectors.toMap(FoodProfile::getId, FoodProfile::getName));
         List<MealAttendanceAnalyticsResponse.Plan> plans = planIds.stream()

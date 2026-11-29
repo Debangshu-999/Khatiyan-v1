@@ -32,6 +32,7 @@ import type { PropertyFilterState } from "./property-filter-modal";
 import { formatMoneyPaise } from "../discovery-format";
 import { SavedBookmarkIcon } from "./saved-bookmark-icon";
 import { FitText } from "@/components/fit-text";
+import { roomForIndianScript } from "@/features/translation/indian-script";
 
 type PropertyListingCardProps = {
   property: PropertyDiscoveryCard;
@@ -172,7 +173,7 @@ export function PropertyListingCard({
               fontFamily: fonts.sansBold,
               fontSize: propertyNameFontSize,
               letterSpacing: -0.5,
-              lineHeight: propertyNameLineHeight,
+              lineHeight: roomForIndianScript(property.name, propertyNameLineHeight),
             }}
           >
             {property.name}

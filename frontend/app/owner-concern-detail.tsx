@@ -3,28 +3,34 @@ import { SheetCloseButton } from "@/components/help-modal-header";
 import { ModalTitleRule } from "@/components/modal-title-rule";
 import { ModalTitle } from "@/components/modal-title";
 import { formatIndianPhone } from "@/features/owner/phone-display";
-import { CenterModal } from "@/components/center-modal";
-import { useEffect, useMemo, useState } from "react";
+import { SheetShell } from "@/components/sheet-shell";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { useKeyboardRoom, useRevealInputScroll } from "@/components/use-keyboard-inset";
 import { useLocalSearchParams } from "expo-router";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
-import { CheckCircle2, Clock3, ImageOff, Images, RotateCcw, ShieldAlert, UserRoundPlus, X } from "lucide-react-native";
+import { CheckCircle2, ChevronRight, Clock3, ImageOff, Images, Phone, ShieldAlert, Undo2, UserRoundPlus, X } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { cardShadow } from "@/theme/shadows";
+import { FitText } from "@/components/fit-text";
+import { cardName } from "@/lib/person-name";
+import { InitialsAvatar } from "@/features/owner/staff-sheet-parts";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { BottomSheetModal } from "@/components/bottom-sheet-modal";
 import { Card } from "@/components/card";
 import { ConcernDataCard, NoteCard } from "@/components/concern-detail-cards";
+import { EscalationCallout } from "@/features/concerns/escalation-banner";
 import { ImageCarousel } from "@/components/image-carousel";
 import { EmptyState } from "@/components/empty-state";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
+import { PINNED_FOOTER_CLEARANCE, PinnedFooter } from "@/components/pinned-footer";
 import { AlertModal } from "@/components/alert-modal";
 import { OwnerConcernDetailSkeleton, OwnerStaffListSkeleton } from "@/components/skeletons/owner";
 import { classifyToast } from "@/components/toast";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { useToast } from "@/components/toast";
-import { ActionButton, FormInput, IconButton, humanizeToken, ViewOnlyChip } from "@/features/owner/owner-ui";
+import { ActionButton, ConfirmDialog, FormInput, IconButton, humanizeToken, ViewOnlyChip } from "@/features/owner/owner-ui";
 import { usePropertyPermissions } from "@/features/owner/use-property-permissions";
 import {
   type ConcernStatus,
@@ -69,11 +75,12 @@ export default function OwnerConcernDetailScreen() {
   const [assignConcern, assignState] = useAssignConcernMutation();
   const [resolveConcern, resolveState] = useResolveConcernMutation();
   const [statusNote, setStatusNote] = useState("");
+  // The note with its Save button, kept above the keyboard as one block (user, 2026-11-27).
+  const noteBlock = useRef<View>(null);
+  const [footerHeight, setFooterHeight] = useState(PINNED_FOOTER_CLEARANCE);
   const [resolutionNote, setResolutionNote] = useState("");
   const [resolveOpen, setResolveOpen] = useState(false);
-  const { room: keyboardRoom } = useKeyboardRoom();
-  // The list scrolls to the focused input with the keyboard up (user, 2026-11-08).
-  const revealInput = useRevealInputScroll();
+  const [releaseConfirm, setReleaseConfirm] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   // Action results route to the global toast; failures/validation read as errors.
   // Failures raised anywhere on this screen; no field owns them.
@@ -193,8 +200,19 @@ export default function OwnerConcernDetailScreen() {
     return <LoadFailedScreen failure={loadFailed} />;
   }
 
+  // The status actions sit in a pinned footer (user, 2026-11-27).
+  const showActions = Boolean(concern) && canAct && mode !== "history" && concern?.status !== "RESOLVED" && concern?.status !== "CLOSED";
+
   return (
-    <ScreenScrollView safeAreaEdges={["top", "bottom"]}>
+    <View style={{ flex: 1 }}>
+    <ScreenScrollView
+      // A little higher on the screen (user, 2026-11-27).
+      contentContainerStyle={{ paddingBottom: showActions ? footerHeight + spacing.lg : undefined, paddingTop: spacing.xs }}
+      // The status note makes room from the moment it is tapped (user, 2026-11-27).
+      keyboardEarly
+      keyboardRevealRef={noteBlock}
+      safeAreaEdges={showActions ? ["top"] : ["top", "bottom"]}
+    >
       <ScreenHeader
         badge={!canAct ? <ViewOnlyChip /> : null}
         title="Concern"
@@ -207,6 +225,9 @@ export default function OwnerConcernDetailScreen() {
 
       {concern ? (
         <>
+          {/* First thing on the screen when it has escalated (user, 2026-11-27). */}
+          <EscalationCallout concern={concern} />
+
           <ConcernMediaCarousel concern={concern} />
 
           {/* What the concern IS, before how it is being handled. */}
@@ -218,8 +239,8 @@ export default function OwnerConcernDetailScreen() {
 
           {canAct && mode !== "history" && concern.status !== "RESOLVED" && concern.status !== "CLOSED" ? (
             <>
-              <Card>
-                <View style={{ gap: spacing.md }}>
+              {/* On the screen itself, not boxed in a card (user, 2026-11-27). */}
+              <View ref={noteBlock} style={{ gap: spacing.md }}>
                   <FormInput
                     label="Status note (shared with tenant)"
                     multiline
@@ -230,58 +251,26 @@ export default function OwnerConcernDetailScreen() {
                   {mode !== "property" ? (
                     <ActionButton disabled={updateState.isLoading || !noteDirty} icon={CheckCircle2} label="Save" onPress={saveStatusNote} />
                   ) : null}
-                </View>
-              </Card>
-              {mode === "property" ? (
-                <View style={{ gap: spacing.sm }}>
-                  <ActionButton disabled={updateState.isLoading} icon={Clock3} label="Mark in review" onPress={() => changeStatus("UNDER_REVIEW")} />
-                  {canAssignManager ? (
-                    <ActionButton
-                      disabled={assignState.isLoading}
-                      icon={UserRoundPlus}
-                      label="Assign to manager"
-                      onPress={() => setAssignOpen(true)}
-                      variant="secondary"
-                    />
-                  ) : null}
-                </View>
-              ) : (
-                <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                  <ActionButton disabled={updateState.isLoading} icon={RotateCcw} label="Release" onPress={() => changeStatus("OPEN")} variant="secondary" />
-                  {concern.status === "UNDER_REVIEW" ? (
-                    <ActionButton disabled={updateState.isLoading} icon={ShieldAlert} label="Mark in progress" onPress={() => changeStatus("IN_PROGRESS")} />
-                  ) : null}
-                  {mode === "taken" && concern.status === "IN_PROGRESS" ? (
-                    <ActionButton icon={CheckCircle2} label="Resolve" onPress={() => { setResolutionNote(""); setResolveOpen(true); }} />
-                  ) : null}
-                </View>
-              )}
+              </View>
             </>
           ) : concern.statusNote && !(concern.reopened && concern.statusNote === concern.reopenReason) ? (
             <NoteCard title="Status note" body={concern.statusNote} />
           ) : null}
 
           {resolveOpen && canAct && mode === "taken" && concern.status === "IN_PROGRESS" ? (
-            <CenterModal animationType="fade" transparent visible statusBarTranslucent navigationBarTranslucent onRequestClose={() => { if (!resolveState.isLoading) setResolveOpen(false); }}>
-              <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-              <Animated.View style={{ flex: 1, justifyContent: "center", backgroundColor: colors.overlay, padding: spacing.lg, paddingBottom: Animated.add(keyboardRoom, spacing.lg) }}>
-              <Card style={{ width: "100%", maxWidth: 520, maxHeight: "100%", alignSelf: "center", flexShrink: 1 }}>
-              <ScrollView {...revealInput} style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-              <View style={{ gap: spacing.md }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                  <ModalTitle style={[type.display, { color: colors.ink, fontSize: 20 }]}>Resolve concern</ModalTitle>
-                  <IconButton filled disabled={resolveState.isLoading} accessibilityLabel="Close resolution" icon={X} onPress={() => setResolveOpen(false)} />
-                </View>
-                <FormInput label="Resolution note" multiline onChangeText={setResolutionNote} placeholder="What was done to resolve this?" value={resolutionNote} />
+            // A bottom-up sheet, its button pinned (user, 2026-11-27).
+            <SheetShell
+              footer={(
                 <View style={{ flexDirection: "row" }}>
                   <ActionButton disabled={resolveState.isLoading} icon={CheckCircle2} label={resolveState.isLoading ? "Resolving" : "Resolve concern"} onPress={submitResolution} />
                 </View>
-              </View>
-              </ScrollView>
-              </Card>
-              </Animated.View>
-              </KeyboardAvoidingView>
-            </CenterModal>
+              )}
+              onClose={() => { if (!resolveState.isLoading) setResolveOpen(false); }}
+              size="content"
+              title="Resolve concern"
+            >
+              <FormInput label="Resolution note" multiline onChangeText={setResolutionNote} placeholder="What was done to resolve this?" value={resolutionNote} />
+            </SheetShell>
           ) : null}
 
           {assignOpen && concern ? (
@@ -294,8 +283,48 @@ export default function OwnerConcernDetailScreen() {
           ) : null}
         </>
       ) : null}
+      {releaseConfirm ? (
+        // Release asks first (user, 2026-11-27).
+        <ConfirmDialog
+          confirmLabel="Release"
+          message="It goes back to the property queue for anyone to take up."
+          onCancel={() => setReleaseConfirm(false)}
+          onConfirm={() => { setReleaseConfirm(false); void changeStatus("OPEN"); }}
+          title="Release this concern?"
+        />
+      ) : null}
       {opErrors.serverError ? <AlertModal message={opErrors.serverError} onClose={opErrors.dismissServerError} /> : null}
     </ScreenScrollView>
+    {showActions && concern ? (
+      <PinnedFooter onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}>
+              {mode === "property" ? (
+                // Assign first, in its own gradient (user, 2026-11-27).
+                <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                  {canAssignManager ? (
+                    <ActionButton
+                      disabled={assignState.isLoading}
+                      icon={UserRoundPlus}
+                      label="Assign"
+                      onPress={() => setAssignOpen(true)}
+                      variant="gradientTeal"
+                    />
+                  ) : null}
+                  <ActionButton disabled={updateState.isLoading} icon={Clock3} label="Mark in review" onPress={() => changeStatus("UNDER_REVIEW")} />
+                </View>
+              ) : (
+                <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                  <ActionButton disabled={updateState.isLoading} icon={Undo2} label="Release" onPress={() => setReleaseConfirm(true)} variant="gradient" />
+                  {concern.status === "UNDER_REVIEW" ? (
+                    <ActionButton disabled={updateState.isLoading} icon={ShieldAlert} label="Mark in progress" onPress={() => changeStatus("IN_PROGRESS")} />
+                  ) : null}
+                  {mode === "taken" && concern.status === "IN_PROGRESS" ? (
+                    <ActionButton icon={CheckCircle2} label="Resolve" onPress={() => { setResolutionNote(""); setResolveOpen(true); }} />
+                  ) : null}
+                </View>
+              )}
+      </PinnedFooter>
+    ) : null}
+    </View>
   );
 }
 
@@ -310,12 +339,26 @@ function AssignConcernModal({
   onAssign: (managerUserId: string) => void;
   onClose: () => void;
 }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts, type } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <BottomSheetModal navigationBarTranslucent onRequestClose={onClose} statusBarTranslucent visible>
-      {(dismiss) => <View style={{ flex: 1, justifyContent: "flex-end", padding: spacing.lg }}>
+      {/* Full width, flush with the bottom edge like the other sheets (user, 2026-11-27). */}
+      {(dismiss) => <View style={{ flex: 1, justifyContent: "flex-end" }}>
         <SheetCloseButton onClose={() => dismiss()} />
-        <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.card, borderWidth: 1, gap: spacing.md, maxHeight: "100%", padding: spacing.lg }}>
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderTopLeftRadius: 22,
+            borderTopRightRadius: 22,
+            borderWidth: 1,
+            gap: spacing.md,
+            maxHeight: "100%",
+            padding: spacing.lg,
+            paddingBottom: insets.bottom + spacing.lg,
+          }}
+        >
           <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
             <View style={{ flex: 1, gap: spacing.xxs }}>
               <ModalTitle style={[type.display, { color: colors.ink, fontSize: 24, lineHeight: 30 }]}>Choose a manager</ModalTitle>
@@ -328,23 +371,39 @@ function AssignConcernModal({
             <EmptyState artwork={NO_PERSON_ILLUSTRATION} title="No active managers" description="Add a manager to this property before assigning concerns." />
           ) : null}
           {!loading && managers.length > 0 ? (
-            <ScrollView contentContainerStyle={{ gap: spacing.sm }} showsVerticalScrollIndicator={false}>
+            // Room round the rows for their shadow (field borders need scroller room).
+            <ScrollView contentContainerStyle={{ gap: spacing.sm, padding: 2 }} showsVerticalScrollIndicator={false} style={{ margin: -2 }}>
               {managers.map((manager) => (
+                // A row like the staff lists' (user, 2026-11-27): the manager's
+                // initials disc, name over phone, and an arrow to assign.
                 <AnimatedPressable
+                  accessibilityLabel={`Assign to ${manager.managerFullName}`}
                   accessibilityRole="button"
                   key={manager.managerUserId}
                   onPress={() => dismiss(() => onAssign(manager.managerUserId))}
                   style={{
-                    backgroundColor: colors.surfaceSunken,
+                    alignItems: "center",
+                    backgroundColor: colors.surface,
                     borderColor: colors.border,
-                    borderRadius: 14,
+                    borderCurve: "continuous",
+                    borderRadius: radii.card,
                     borderWidth: 1,
-                    gap: spacing.xs,
-                    padding: spacing.md,
+                    flexDirection: "row",
+                    gap: spacing.md,
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.sm + 2,
+                    ...cardShadow(colors.shadow),
                   }}
                 >
-                  <Text style={[type.bodyStrong, { color: colors.ink }]}>{manager.managerFullName}</Text>
-                  <Text style={[type.caption, { color: colors.muted }]}>{formatIndianPhone(manager.managerPhone)}</Text>
+                  <InitialsAvatar name={manager.managerFullName} size={42} tone="manager" />
+                  <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                    <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>{cardName(manager.managerFullName)}</FitText>
+                    <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
+                      <Phone color={colors.muted} size={13} strokeWidth={2.2} />
+                      <Text style={[type.caption, { color: colors.muted }]}>{formatIndianPhone(manager.managerPhone)}</Text>
+                    </View>
+                  </View>
+                  <ChevronRight color={colors.muted} size={18} strokeWidth={2.2} />
                 </AnimatedPressable>
               ))}
             </ScrollView>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { AirVent, ChevronDown, Fan, X } from "lucide-react-native";
+import { ChevronDown, X } from "lucide-react-native";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { FieldError } from "@/components/field-error";
@@ -188,6 +189,6 @@ export function MoldPicker({
 
 function ChosenIcon({ conditioning }: { conditioning: RoomMold["conditioning"] }) {
   const { colors } = useTheme();
-  const Icon = conditioning === "AC" ? AirVent : Fan;
+  const Icon = conditioning === "AC" ? AcIcon : FanIcon;
   return <Icon color={colors.inkSoft} size={18} strokeWidth={2.2} />;
 }

@@ -32,6 +32,10 @@ public enum UploadTarget {
     AGREEMENT_DOCUMENT("khatiyan/agreements", ResourceType.RAW, Limits.PDF_FORMATS, Limits.MB * 5),
     /** A photo of the room on its move-in checklist (2026-10-29). */
     MOVE_IN_PHOTO("khatiyan/move-ins", ResourceType.IMAGE, Limits.PHOTO_FORMATS, Limits.PHOTO_MAX),
+    /** A room's electricity meter, kept with its units entry (2026-11-22). */
+    METER_PHOTO("khatiyan/meters", ResourceType.IMAGE, Limits.PHOTO_FORMATS, Limits.PHOTO_MAX),
+    /** A screenshot or photo sent with a problem report, for us (2026-11-28). */
+    BUG_REPORT_PHOTO("khatiyan/bug-reports", ResourceType.IMAGE, Limits.PHOTO_FORMATS, Limits.PHOTO_MAX),
 
     CHAT_IMAGE("khatiyan/chat", ResourceType.IMAGE, Limits.PHOTO_FORMATS, Limits.PHOTO_MAX),
     /**
@@ -40,7 +44,8 @@ public enum UploadTarget {
      * <p>RAW for the same reason notices are: Cloudinary would try to thumbnail
      * and transform a PDF as though it were a picture.
      */
-    CHAT_FILE("khatiyan/chat", ResourceType.RAW, Limits.DOCUMENT_FORMATS, Limits.MB * 5);
+    // PDF, Word, Excel and CSV only (user, 2026-11-29).
+    CHAT_FILE("khatiyan/chat", ResourceType.RAW, Limits.CHAT_FILE_FORMATS, Limits.MB * 5);
 
     private final String folder;
     private final ResourceType resourceType;
@@ -94,6 +99,7 @@ public enum UploadTarget {
         /** Raster formats a phone camera or gallery actually produces. */
         static final String PHOTO_FORMATS = "jpg,jpeg,png,webp,heic,heif";
         static final String DOCUMENT_FORMATS = "pdf,doc,docx,xls,xlsx,txt";
+        static final String CHAT_FILE_FORMATS = "pdf,doc,docx,xls,xlsx,csv";
         static final String PDF_FORMATS = "pdf";
         static final long MB = 1024L * 1024L;
         /**

@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { AirVent, Fan } from "lucide-react-native";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 import { BeddingIcon, CupboardIcon, MugIcon } from "@/features/property/room-amenity-icons";
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>["name"];
@@ -64,8 +64,8 @@ export function itemIconName(name: string): IconName {
 export function ItemIcon({ color, name, size = 18 }: { color: string; name: string; size?: number }) {
   // AC and Fan keep the app's own marks, the ones the AC and Non-AC chips use;
   // a bedsheet takes Bedding's, which is gone (user, 2026-10-29).
-  if (/\bac\b|air ?con/i.test(name)) return <AirVent color={color} size={size} strokeWidth={2} />;
-  if (/^fan$/i.test(name.trim())) return <Fan color={color} size={size} strokeWidth={2} />;
+  if (/\bac\b|air ?con/i.test(name)) return <AcIcon color={color} size={size} strokeWidth={2} />;
+  if (/^fan$/i.test(name.trim())) return <FanIcon color={color} size={size} strokeWidth={2} />;
   if (/bed ?sheet/i.test(name)) return <BeddingIcon color={color} size={size} />;
   if (/cupboard|wardrobe|almirah|closet/i.test(name)) return <CupboardIcon color={color} size={size} />;
   if (/\b(?:mugs?|cups?)\b/i.test(name)) return <MugIcon color={color} size={size} />;

@@ -27,6 +27,7 @@ import com.khatiyan.d_modules.concerns.api.dto.AssignConcernRequest;
 import com.khatiyan.d_modules.concerns.api.dto.ConcernPhotoRequest;
 import com.khatiyan.d_modules.concerns.api.dto.ConcernResponse;
 import com.khatiyan.d_modules.concerns.api.dto.CreateConcernRequest;
+import com.khatiyan.d_modules.concerns.api.dto.UpdateConcernStatusRequest;
 import com.khatiyan.d_modules.concerns.event.ConcernAssignedEvent;
 import com.khatiyan.d_modules.concerns.event.ConcernRaisedEvent;
 import com.khatiyan.d_modules.concerns.model.Concern;
@@ -186,6 +187,44 @@ class ConcernServiceTest {
                 base.agreementValidityMonths(), base.agreementEndDate(), base.earlyExitRule(),
                 base.idCheckConfirmed(), base.idCheckedAt(), base.guestStay(), base.guestEmail(),
                 base.guestAddress(), base.guestAge(), base.guestGender());
+    }
+
+    /**
+     * A status note does not restart the stalled clock (user, 2026-11-27), and
+     * saving one re-sends the current status, which used to re-run "mark in
+     * progress": it moved both the clock and the In progress date.
+     */
+    @Test
+    void savingAStatusNoteLeavesTheClockAndTheInProgressDateAlone() {
+        Concern concern = concern();
+        java.time.Instant takenUp = java.time.Instant.parse("2026-11-01T10:00:00Z");
+        concern.markInProgress(ACTOR_ID, takenUp);
+        when(concernRepository.findConcernById(concern.getId())).thenReturn(Optional.of(concern));
+
+        concernService.updateConcernStatus(ACTOR_ID, concern.getId(),
+                new UpdateConcernStatusRequest(ConcernStatus.IN_PROGRESS, "Technician booked for Monday"));
+
+        assertThat(concern.getStatusNote()).isEqualTo("Technician booked for Monday");
+        assertThat(concern.getLastActivityAt()).isEqualTo(takenUp);
+        assertThat(concern.getInProgressAt()).isEqualTo(takenUp);
+    }
+
+    /** Three times a day, one reminder per escalated concern someone has taken up (user, 2026-11-27). */
+    @Test
+    void remindsAboutEachEscalatedConcernStillInProgress() {
+        Concern concern = concern();
+        concern.markInProgress(MANAGER_ID, java.time.Instant.parse("2026-11-01T10:00:00Z"));
+        concern.refreshEscalationLevel(java.time.Instant.parse("2026-11-08T10:00:00Z"));
+        when(concernRepository.findStalledEscalated()).thenReturn(List.of(concern));
+
+        assertThat(concernService.remindStalledEscalations()).isEqualTo(1);
+
+        ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue()).isInstanceOf(com.khatiyan.d_modules.concerns.event.ConcernEscalationReminderEvent.class);
+        var reminder = (com.khatiyan.d_modules.concerns.event.ConcernEscalationReminderEvent) event.getValue();
+        assertThat(reminder.assignedToUserId()).isEqualTo(MANAGER_ID);
+        assertThat(reminder.level()).isEqualTo(com.khatiyan.d_modules.concerns.model.ConcernEscalationLevel.CRITICAL);
     }
 
     @Test

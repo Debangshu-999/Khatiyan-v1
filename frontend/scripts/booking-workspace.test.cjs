@@ -96,6 +96,9 @@ function harness(options = {}) {
     "@/components/add-record-card": { AddRecordCard: "AddRecordCard" },
     "@/components/artwork-icon": { PaymentClaimsIcon: "PaymentClaimsIcon" },
     "@/components/billing-vector-icons": { PaymentSetupIcon: "PaymentSetupIcon" },
+    // The four doors' colour art and Home-tile frame (user, 2026-11-22).
+    "@/components/control-art": { BookingHistoryArt: "BookingHistoryArt", BookingPaymentSetupArt: "BookingPaymentSetupArt", ConfirmedBookingsArt: "ConfirmedBookingsArt", TokenRecordArt: "TokenRecordArt" },
+    "@/theme/shadows": { cardShadow: () => ({}), softShadow: () => ({}) },
     "@/features/billing/payment-method-toggle": { PaymentMethodIcon: "PaymentMethodIcon" },
     react: {
       useState: (initial) => { const at = cursor++; if (!(at in values)) values[at] = typeof initial === "function" ? initial() : initial; return [values[at], (next) => { values[at] = typeof next === "function" ? next(values[at]) : next; }]; },
@@ -168,7 +171,7 @@ function harness(options = {}) {
   for (const [module, name] of [["animated-pressable", "AnimatedPressable"], ["alert-modal", "AlertModal"], ["how-it-works-sheet", "HowItWorksSheet"], ["card", "Card"], ["empty-state", "EmptyState"], ["filtered-queue", "FilteredQueue"], ["metric-tile", "MetricTile"], ["pagination-bar", "PaginationBar"], ["screen-header", "ScreenHeader"], ["screen-scroll-view", "ScreenScrollView"], ["search-field", "SearchField"], ["section", "Section"], ["status-pill", "StatusPill"], ["sheet-shell", "SheetShell"], ["tab-switcher", "TabSwitcher"], ["selection-tabs", "SelectionTabs"], ["list-end", "ListEnd"]]) dependencies[`@/components/${module}`] = { [name]: name };
   const list = load(read("src/features/booking/booking-request-list.tsx"), dependencies);
   dependencies["@/features/booking/booking-request-list"] = list;
-  const workspace = load(`${read("app/owner-bookings.tsx")}\nexports.Workspace = BookingWorkspace; exports.HistoryCard = BookingHistoryCard; exports.PaymentCard = BookingPaymentSetupCard; exports.RecordCard = BookingTokenRecordCard; exports.ConfirmedCard = BookingConfirmedCard;`, dependencies);
+  const workspace = load(`${read("app/owner-bookings.tsx")}\nexports.Workspace = BookingWorkspace; exports.HistoryCard = BookingHistoryCard; exports.PaymentCard = BookingPaymentSetupCard; exports.RecordCard = BookingTokenRecordCard; exports.ConfirmedCard = BookingConfirmedCard; exports.DoorTile = DoorTile;`, dependencies);
   const history = load(read("app/owner-booking-history.tsx"), dependencies);
   const confirmed = load(read("app/owner-booking-confirmed.tsx"), dependencies);
   const tokenList = load(read("src/features/booking/booking-token-list.tsx"), dependencies);
@@ -189,8 +192,9 @@ const ledger = (items, overrides = {}) => ({ currentData: { summary: { collected
 
 test("Home contains a Bookings tile beside VMS in both loading and loaded layouts", () => {
   const home = read("app/(tabs)/index.tsx");
-  assert.equal((home.match(/label="Bookings"/g) ?? []).length, 2);
-  assert.equal((home.match(/label="VMS"[\s\S]*?onPress=\{\(\) => onNavigate\("\/owner-visits"\)\}[\s\S]*?HOME_TOOL_ARTWORK\.bookings/g) ?? []).length, 2);
+  // One card of tools since 2026-11-22: Bookings right after VMS in its list, shown in both layouts.
+  assert.match(home, /label: "VMS", route: "\/owner-visits" \},\s+\{ artwork: HOME_TOOL_ARTWORK\.bookings, artworkSize: 50, label: "Bookings", route: "\/owner-bookings" \}/);
+  assert.equal((home.match(/<PropertyToolsCard /g) ?? []).length, 2);
   assert.match(read("src/features/owner/route-gates.tsx"), /"\/owner-bookings": \{ label: "Bookings", resource: "BOOKINGS" \}/);
   const png = fs.readFileSync(path.join(__dirname, "..", "assets/icons/home-tools/bookings.png"));
   assert.equal(png[25], 6, "RGBA asset preserves transparency");
@@ -213,7 +217,8 @@ test("the screen is four half cards, two to a row, then one list, with no count 
   const body = one(tree, "ScreenScrollView").props.children.flat(Infinity).filter(Boolean).at(-1);
   const order = local(body.props.children.flat(Infinity).filter(Boolean).map((node) => node.type?.name ?? node.type));
   // Create external booking under the four cards (user, 2026-10-19).
-  assert.deepEqual(order, ["View", "View", "AddRecordCard", "Section"]);
+  // No "Booking requests" heading over the list (user, 2026-11-22).
+  assert.deepEqual(order, ["View", "View", "AddRecordCard", "BookingRequestList"]);
   const [compactRow, secondRow, externalCard] = body.props.children;
   assert.equal(externalCard.props.label, "Create external booking");
   assert.equal(compactRow.props.style.flexDirection, "row"); assert.equal(secondRow.props.style.flexDirection, "row");
@@ -221,21 +226,19 @@ test("the screen is four half cards, two to a row, then one list, with no count 
   // Booking history is a half card now, paired with Confirmed bookings (user, 2026-10-11).
   assert.deepEqual(local(secondRow.props.children.filter(Boolean).map((node) => node.type.name)), ["BookingHistoryCard", "BookingConfirmedCard"]);
   assert.equal(body.props.style.opacity, 1); assert.equal(body.props.pointerEvents, "auto");
-  one(one(tree, "Section"), "BookingRequestList", (node) => node.props.filter === "OPEN");
+  one(tree, "BookingRequestList", (node) => node.props.filter === "OPEN");
 });
 
-test("payment setup is a half-width icon/title-only card above history, and stays owner-only", () => {
+// The four doors are made as Home's Service balance and Leads tiles (user, 2026-11-22): colour art
+// and an arrow on top, the name in bold and one line under it.
+test("payment setup is a half-width door above history, and stays owner-only", () => {
   const h = harness();
   const tree = h.render(h.workspace.Workspace, workspaceProps);
   one(tree, "BookingPaymentSetupCard").props.onPress();
   assert.deepEqual(h.routes, ["/owner-booking-payment-setup"]);
-  let pressed = false;
-  const card = h.render(h.workspace.PaymentCard, { onPress() { pressed = true; } });
-  assert.equal(card.type, "AnimatedPressable"); assert.equal(card.props.accessibilityRole, "button");
-  assert.equal(card.props.style.flexGrow, 1); card.props.onPress(); assert.equal(pressed, true);
-  assert.equal(one(card, "PaymentSetupIcon").props.size, 38);
-  assert.deepEqual(local(nodes(card, "Text").map((node) => node.props.children)), ["Payment setup"]);
-  assert.equal(nodes(card, "ActionButton").length, 0);
+  const card = h.render(h.workspace.PaymentCard, { onPress() {} });
+  assert.equal(card.type, h.workspace.DoorTile); assert.equal(card.props.label, "Payment setup");
+  assert.equal(card.props.artwork.type, "BookingPaymentSetupArt");
   const manager = h.render(h.workspace.Workspace, { ...workspaceProps, owner: false });
   assert.equal(nodes(manager, "BookingPaymentSetupCard").length, 0);
   assert.equal(nodes(manager, "BookingTokenRecordCard").length, 1);
@@ -243,24 +246,15 @@ test("payment setup is a half-width icon/title-only card above history, and stay
   assert.match(read("src/features/owner/route-gates.tsx"), /"\/owner-booking-payment-setup": \{ label: "Booking payment setup", resource: "BOOKINGS" \}/);
 });
 
-test("Token record is a drawing and a name like Payment setup, with no amount on it, and the Bookings screen reads no ledger", () => {
+test("Token record is a door with no amount on it, and the Bookings screen reads no ledger", () => {
   const h = harness();
   const tree = h.render(h.workspace.Workspace, workspaceProps);
   // Named Token record, with nothing counted on it (user, 2026-10-11: "remove the amount from the card").
   assert.deepEqual(Object.keys(one(tree, "BookingTokenRecordCard").props), ["onPress"]);
   assert.equal(h.tokenArguments.length, 0, "The total is not shown, so the ledger is not read here");
   const card = h.render(h.workspace.RecordCard, { onPress() {} });
-  const setup = h.render(h.workspace.PaymentCard, { onPress() {} });
-  assert.equal(card.type, "AnimatedPressable"); assert.equal(card.props.accessibilityLabel, "Token record");
-  assert.equal(one(card, "Card").props.style.minHeight, 100);
-  const icon = one(card, "BookingTokenAmountIcon").props;
-  assert.equal(icon.color, themes.light.primary); assert.notEqual(icon.color, themes.light.successText);
-  assert.equal(icon.size, 38);
-  // One line, set as Payment setup's own title is.
-  assert.deepEqual(local(nodes(card, "Text").map((node) => node.props.children)), ["Token record"]);
-  const styleOf = (tree) => Object.assign({}, ...[].concat(one(tree, "Text").props.style));
-  assert.deepEqual(styleOf(card), styleOf(setup));
-  assert.equal(nodes(card, "Skeleton").length, 0);
+  assert.equal(card.props.label, "Token record"); assert.equal(card.props.artwork.type, "TokenRecordArt");
+  assert.doesNotMatch(card.props.note, /\d/);
   assert.doesNotMatch(read("app/owner-bookings.tsx"), /Token collected|formatMoneyPaise|useGetPropertyBookingTokensQuery/);
 });
 
@@ -277,39 +271,17 @@ test("workspace skeleton stands in for the two rows of half cards", () => {
   assert.deepEqual(local(tree.props.children.slice(0, 3).map((node) => node.type)), ["SkeletonTiles", "SkeletonTiles", "SkeletonPills"]);
 });
 
-test("Booking history and Confirmed bookings are half cards like Payment setup, each opening a list of its own", () => {
+test("Booking history and Confirmed bookings are doors like Payment setup, each opening a list of its own", () => {
   const h = harness();
   const tree = h.render(h.workspace.Workspace, workspaceProps);
   one(tree, "BookingHistoryCard").props.onPress(); one(tree, "BookingConfirmedCard").props.onPress();
   assert.deepEqual(h.routes, ["/owner-booking-history", "/owner-booking-confirmed"]);
   // Neither card carries a count, so the screen reads no list for one.
   assert.equal(h.listArguments.length, 0);
-  const setup = h.render(h.workspace.PaymentCard, { onPress() {} });
-  const styleOf = (tree) => Object.assign({}, ...[].concat(one(tree, "Text").props.style));
-  for (const [card, label, icon] of [[h.workspace.HistoryCard, "Booking history", "BookingHistoryIcon"], [h.workspace.ConfirmedCard, "Confirmed bookings", "BookingConfirmedListIcon"]]) {
-    let pressed = 0;
-    const drawn = h.render(card, { onPress() { pressed += 1; } });
-    assert.equal(drawn.type, "AnimatedPressable"); assert.equal(drawn.props.accessibilityRole, "button"); assert.equal(drawn.props.accessibilityLabel, label);
-    // The same half card: the same width, the same size of drawing, the same title.
-    assert.deepEqual({ ...drawn.props.style }, { ...setup.props.style });
-    assert.deepEqual({ ...one(drawn, "Card").props.style }, { ...one(setup, "Card").props.style });
-    assert.equal(one(drawn, icon).props.size, one(setup, "PaymentSetupIcon").props.size);
-    assert.deepEqual(local(nodes(drawn, "Text").map((node) => node.props.children)), [label]);
-    assert.deepEqual(styleOf(drawn), styleOf(setup));
-    assert.equal(nodes(drawn, "ActionButton").length, 0); assert.equal(nodes(drawn, "Image").length, 0);
-    drawn.props.onPress(); assert.equal(pressed, 1);
+  for (const [card, label, art] of [[h.workspace.HistoryCard, "Booking history", "BookingHistoryArt"], [h.workspace.ConfirmedCard, "Confirmed bookings", "ConfirmedBookingsArt"]]) {
+    const drawn = h.render(card, { onPress() {} });
+    assert.equal(drawn.type, h.workspace.DoorTile); assert.equal(drawn.props.label, label); assert.equal(drawn.props.artwork.type, art);
   }
-  // The confirmed drawing is the history's own calendar, with a tick in its circle where the clock's hands are (user, 2026-10-11).
-  const vectors = read("src/components/booking-vector-icons.tsx");
-  const drawing = (name) => vectors.slice(vectors.indexOf(`export function ${name}`)).split("\n}")[0];
-  for (const name of ["BookingHistoryIcon", "BookingConfirmedListIcon"]) {
-    assert.ok(drawing(name).includes('<Path d="M18 6v10M39 6v10M7 24h43M16 33h12M16 42h8" />'), name);
-    assert.ok(drawing(name).includes('<Circle cx={45} cy={44} r={15} fill="#FFFFFF" />'), name);
-    assert.ok(drawing(name).includes('stroke="#4775C5"'), name);
-  }
-  assert.ok(drawing("BookingHistoryIcon").includes('<Path d="M45 35v10l7 4" />'));
-  assert.equal(drawing("BookingConfirmedListIcon").includes("M45 35v10l7 4"), false);
-  assert.ok(drawing("BookingConfirmedListIcon").includes('<Path d="m38 44.5 5 5 9-10.5" />'));
   for (const route of ["owner-booking-history", "owner-booking-confirmed"]) {
     assert.ok(read("app/_layout.tsx").includes(`<Stack.Screen name="${route}"`), route);
     assert.ok(read("src/features/owner/route-gates.tsx").includes(`"/${route}": { label: "Bookings", resource: "BOOKINGS" }`), route);
@@ -322,13 +294,12 @@ test("the four doors are the same width, and Token record opens the Token record
   one(tree, "BookingTokenRecordCard").props.onPress();
   assert.deepEqual(h.routes, ["/owner-booking-tokens"]);
   let opened = 0;
-  const record = h.render(h.workspace.RecordCard, { onPress() { opened += 1; } });
-  const setup = h.render(h.workspace.PaymentCard, { onPress() {} });
+  const door = h.render(h.workspace.DoorTile, { artwork: "Art", label: "Token record", note: "Every token collected", onPress() { opened += 1; } });
   // Each starts from no width and grows by the same share (user, 2026-10-11: "should be equal width").
-  assert.deepEqual({ ...record.props.style }, { flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0 });
-  assert.deepEqual({ ...record.props.style }, { ...setup.props.style });
-  assert.equal(record.props.accessibilityRole, "button");
-  record.props.onPress(); assert.equal(opened, 1);
+  assert.deepEqual({ ...door.props.style }, { flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0 });
+  assert.equal(door.props.accessibilityRole, "button"); assert.equal(door.props.accessibilityLabel, "Token record");
+  assert.equal(nodes(door, "ChevronRight").length, 1);
+  door.props.onPress(); assert.equal(opened, 1);
   assert.match(read("app/_layout.tsx"), /<Stack\.Screen name="owner-booking-tokens"/);
   assert.match(read("src/features/owner/route-gates.tsx"), /"\/owner-booking-tokens": \{ label: "Bookings", resource: "BOOKINGS" \}/);
 });
@@ -669,7 +640,8 @@ test("an empty list says why, compactly, and carries no button to balloon inside
   const empty = { listQuery: { currentData: page({ items: [], totalElements: 0, totalPages: 0, hasNext: false }) } };
   let h = harness(empty);
   let state = one(h.render(h.list.BookingRequestList, listProps()), "EmptyState");
-  assert.equal(state.props.title, "No requests waiting"); assert.equal(state.props.compact, true); assert.equal(state.props.action, undefined);
+  // Full size, as the Concerns screen's empty queue (user, 2026-11-22).
+  assert.equal(state.props.title, "No requests waiting"); assert.equal(state.props.compact, undefined); assert.equal(state.props.action, undefined);
   assert.equal(state.props.description, "A new request waits here until someone responds to it. Yours are under Assigned to me.");
   h = harness(empty);
   one(h.render(h.list.BookingRequestList, listProps()), "SelectionTabs").props.onChange("MINE");
@@ -684,7 +656,7 @@ test("an empty list says why, compactly, and carries no button to balloon inside
   const pastState = one(h.render(h.list.BookingRequestList, listProps({ filter: "HISTORY" })), "EmptyState").props;
   assert.equal(pastState.title, "No past bookings yet");
   // The history screen is nothing but this list, so its empty state takes the middle of the page.
-  assert.equal(pastState.compact, false); assert.equal(pastState.action, undefined);
+  assert.equal(pastState.compact, undefined); assert.equal(pastState.action, undefined);
 });
 
 test("every owner booking queue empty state uses the shared 64pt booking vector", () => {
@@ -714,7 +686,7 @@ test("a card shows the request's own clock only while it is being answered, and 
   assert.equal(confirmed.some((line) => line.startsWith("Expire")), false);
   assert.equal(confirmed.some((line) => /handle/i.test(line)), false);
   assert.equal(button(h.render(h.list.BookingCard, { item: record(), onOpen() {} }), "Review request").props.variant, "primary");
-  assert.equal(button(h.render(h.list.BookingCard, { item: record({ status: "AWAITING_TENANT" }), onOpen() {} }), "View booking").props.variant, "secondary");
+  assert.equal(button(h.render(h.list.BookingCard, { item: record({ status: "AWAITING_TENANT" }), onOpen() {} }), "View booking").props.variant, "gradient"); // The purple gradient on every View booking (user, 2026-11-22).
 });
 
 test("manager list has no owner-only settings gear and never reads the owner's settings", () => {
@@ -732,7 +704,7 @@ test("an owner whose bookings are not set up is told so, with the way to the set
   const parts = one(tree, "ScreenScrollView").props.children.flat(Infinity).filter(Boolean);
   const body = parts.at(-1);
   assert.ok(body.props.style.opacity < 0.6); assert.equal(body.props.pointerEvents, "none"); assert.equal(body.props.accessibilityElementsHidden, true);
-  one(body, "BookingTokenRecordCard"); one(body, "BookingHistoryCard"); one(body, "BookingConfirmedCard"); one(body, "Section");
+  one(body, "BookingTokenRecordCard"); one(body, "BookingHistoryCard"); one(body, "BookingConfirmedCard"); one(body, "BookingRequestList");
   assert.equal(nodes(body, "NoticeBar").length, 0);
   assert.equal(nodes(body, "ActionButton").some((node) => node.props.label === "Set up bookings"), false);
   button(tree, "Set up bookings").props.onPress();
@@ -853,6 +825,7 @@ test("reason uses the real input's red asterisk and scoped grey styling without 
     "@/lib/haptics": { tapHaptic() {} },
     "@/components/skeletons": { useIsSkeleton: () => false },
     "@/components/modal-kind": { CenterDialogContext: { Provider: "Provider" } },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
   });
   const sheet = h.render(h.detail.Decision, decisionProps("CANCEL")); const props = one(sheet, "FormInput").props;
   const field = h.render(ownerUi.FormInput, props);
@@ -1101,7 +1074,7 @@ test("the Confirmed bookings screen is the same list asked for confirmed ones on
   // Empty, it says what will appear there, in the middle of the page as on the history.
   const empty = harness({ listQuery: { currentData: page({ items: [], totalElements: 0, totalPages: 0, hasNext: false }) } });
   const none = one(empty.render(empty.list.BookingRequestList, listProps({ confirmedOnly: true })), "EmptyState").props;
-  assert.equal(none.title, "No confirmed bookings yet"); assert.equal(none.compact, false);
+  assert.equal(none.title, "No confirmed bookings yet"); assert.equal(none.compact, undefined);
   // Someone with no bookings access is told so, and the list is never read for them.
   const shut = harness({ scope: { canView: false } });
   assert.equal(nodes(shut.render(shut.confirmed.default), "BookingRequestList").length, 0);
@@ -1204,7 +1177,7 @@ test("a booking keeps its name/status header and uses a token-style three-column
   for (const line of ["Handled by ", "Expire"]) assert.equal(styleOf(handled, line).fontFamily, "medium", line);
   // One full-width button, strong only where the request is waiting on the property.
   assert.equal(button(card, "Review request").props.variant, "primary");
-  assert.equal(button(h.render(h.list.BookingCard, { item: record({ status: "CONFIRMED" }), onOpen() {} }), "View booking").props.variant, "secondary");
+  assert.equal(button(h.render(h.list.BookingCard, { item: record({ status: "CONFIRMED" }), onOpen() {} }), "View booking").props.variant, "gradient");
 });
 
 test("booking fact row preserves agreed versus offered rent across list statuses", () => {

@@ -320,10 +320,12 @@ function paymentHistoryVisualState(cycle: BillingCycle): PaymentHistoryVisualSta
     return "CANCELLED";
   }
 
-  const dueInDays = daysBetween(istTodayKey(), cycle.rentDueDate);
-  if (cycle.status === "UPCOMING" || dueInDays > 0) {
+  // Upcoming is the bill's own state (not live yet), never a due date still
+  // ahead: a live bill due in 5 days is Unpaid (user, 2026-11-24).
+  if (cycle.status === "UPCOMING") {
     return "UPCOMING";
   }
+  const dueInDays = daysBetween(istTodayKey(), cycle.rentDueDate);
   if (cycle.status === "OVERDUE" || dueInDays < 0) {
     return "OVERDUE";
   }
@@ -550,20 +552,24 @@ export function BillCard({ cycle }: { cycle: BillingCycle }) {
 
             <View style={{ alignItems: "flex-end", gap: spacing.sm, marginRight: -spacing.xs }}>
               {NAME_UNDER_STATUS ? null : <PaymentStatusBadge cycle={cycle} />}
-              <View style={{ alignItems: "flex-end", gap: 3 }}>
-                <Text style={[smallerCardText(type.eyebrow), { color: colors.kicker }]}>Due date</Text>
-                <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-                  <CalendarDays color={overdue ? colors.danger : colors.ink} size={15} strokeWidth={2.2} />
-                  <Text
-                    style={{
-                      color: overdue ? colors.danger : colors.ink,
-                      fontFamily: fonts.sansBold,
-                      fontSize: cardText(14),
-                    }}
-                  >
-                    {formatDate(cycle.rentDueDate)}
-                  </Text>
+              {/* The calendar sits small beside "Due date" (sentence case), and the date centres
+              under the words alone: its paddingLeft 15 is the icon (11) plus the gap (4)
+              (user, 2026-11-24). */}
+              <View style={{ alignItems: "center", gap: 3 }}>
+                <View style={{ alignItems: "center", flexDirection: "row", gap: 4 }}>
+                  <CalendarDays color={overdue ? colors.danger : colors.kicker} size={11} strokeWidth={2.4} />
+                  <Text style={[smallerCardText(type.eyebrow), { color: colors.kicker, letterSpacing: 0, textTransform: "none" }]}>Due date</Text>
                 </View>
+                <Text
+                  style={{
+                    color: overdue ? colors.danger : colors.ink,
+                    fontFamily: fonts.sansBold,
+                    fontSize: cardText(14),
+                    paddingLeft: 15,
+                  }}
+                >
+                  {formatDate(cycle.rentDueDate)}
+                </Text>
               </View>
             </View>
           </View>

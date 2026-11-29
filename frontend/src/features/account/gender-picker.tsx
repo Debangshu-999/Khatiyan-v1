@@ -41,6 +41,7 @@ export function GenderPicker({
   icon: Icon,
   label = "Gender",
   labelAccessory,
+  required = false,
   onChange,
   options = GENDERS,
   value,
@@ -50,6 +51,8 @@ export function GenderPicker({
   /** A glyph on the label line, so the field below still spans full width. */
   icon?: ComponentType<LucideProps>;
   label?: string;
+  /** The red asterisk a mandatory field's label carries. */
+  required?: boolean;
   /** Beside the label, e.g. a "Verified" pill on a locked field. */
   labelAccessory?: ReactNode;
   /** Which answers to offer. An ID check leaves out Undeclared: it records what was checked. */
@@ -67,7 +70,7 @@ export function GenderPicker({
           different label colours down one column. */}
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
         {Icon ? <Icon color={colors.muted} size={15} strokeWidth={2.2} /> : null}
-        <Text style={[type.label, { color: colors.muted }]}>{label}</Text>
+        <Text style={[type.label, { color: colors.muted }]}>{label}{required ? <Text accessibilityElementsHidden importantForAccessibility="no" style={{ color: colors.danger }}>{" *"}</Text> : null}</Text>
         {labelAccessory}
       </View>
 
@@ -94,7 +97,7 @@ export function GenderPicker({
         >
           <Text
             style={{
-              color: value ? colors.ink : colors.muted,
+              color: disabled ? colors.muted : value ? colors.ink : colors.muted,
               flex: 1,
               fontFamily: value ? fonts.sansMedium : fonts.sans,
               fontSize: 14,

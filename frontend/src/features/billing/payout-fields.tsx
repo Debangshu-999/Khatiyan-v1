@@ -1,7 +1,12 @@
 import { Text, View } from "react-native";
-import { CircleCheck } from "lucide-react-native";
+import { CircleCheck, Landmark } from "lucide-react-native";
+import Svg, { Path, Rect } from "react-native-svg";
+import { FitText } from "@/components/fit-text";
+import { softShadow } from "@/theme/shadows";
 
 import { UpiQrField } from "@/features/billing/upi-qr-field";
+import { upiBankName } from "@/features/billing/upi-qr";
+import { FieldError } from "@/components/field-error";
 import { FormInput } from "@/features/owner/owner-ui";
 import type { IfscLookup } from "@/store/services/payment-intent-api";
 import { spacing } from "@/theme/spacing";
@@ -56,12 +61,102 @@ export function UpiDetailsFields({ errors, onChange, readOnly = false, receiverH
   // Asked for only once any one is filled. Whoever collects another way needs none of them.
   const required = upiFilled(value).any;
   const change = (next: UpiDetails) => { if (!readOnly) onChange(next); };
+  const scanned = value.upiVpa.trim();
   return <>
-    <UpiQrField error={errors.upiQr} onChange={(upiQrImageUrl) => change({ ...value, upiQrImageUrl })} readOnly={readOnly} required={!readOnly && required} url={value.upiQrImageUrl} />
-    <FormInput disabled={readOnly} autoCapitalize="none" error={errors.upiVpa} label="UPI address" onChangeText={(upiVpa) => change({ ...value, upiVpa })} placeholder="name@bank" radius={PAYOUT_FIELD_RADIUS} required={!readOnly && required} value={value.upiVpa} />
+    <UpiQrField
+      error={errors.upiQr}
+      // Clearing the QR clears the address read from it (user, 2026-11-22).
+      onChange={(upiQrImageUrl) => change({ ...value, upiQrImageUrl, upiVpa: upiQrImageUrl ? value.upiVpa : "" })}
+      // The address from the QR alone, and its name when it has one (user, 2026-11-22).
+      onScanned={(found, upiQrImageUrl) => change({ ...value, payeeName: found.name ?? value.payeeName, upiQrImageUrl, upiVpa: found.vpa })}
+      payeeName={value.payeeName}
+      readOnly={readOnly}
+      required={!readOnly && required}
+      // No label over the QR (user, 2026-11-22), as on Billing's Payment setup.
+      showLabel={false}
+      url={value.upiQrImageUrl}
+      vpa={value.upiVpa}
+    />
+    {scanned ? <ScannedUpiAddress error={errors.upiVpa} vpa={scanned} /> : errors.upiVpa ? <FieldError message="Add your UPI QR above. The UPI address is read from it." /> : null}
+    {/* Phone and name always shown; saving still needs the scanned QR (user, 2026-11-22). */}
     <FormInput disabled={readOnly} error={errors.upiPhone} keyboardType="number-pad" label="UPI phone number" maxLength={10} onChangeText={(text) => change({ ...value, upiPhone: text.replace(/[^0-9]/g, "") })} placeholder="10 digits" radius={PAYOUT_FIELD_RADIUS} required={!readOnly && required} value={value.upiPhone} />
     <FormInput disabled={readOnly} error={errors.payeeName} label="Receiver name" onChangeText={(payeeName) => change({ ...value, payeeName })} placeholder={receiverHint} radius={PAYOUT_FIELD_RADIUS} required={!readOnly && required} value={value.payeeName} />
   </>;
+}
+
+/**
+ * A QR being scanned, in colour (user, 2026-11-22): blue scanner corners round a
+ * small code, and a green line passing across it.
+ */
+function QrScanArt({ size = 46 }: { size?: number }) {
+  const corner = { fill: "none", stroke: "#2F6CD9", strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 3.2 } as const;
+  const ink = "#1E293B";
+  return (
+    <Svg height={size} viewBox="0 0 48 48" width={size}>
+      {/* The scanner's four corners. */}
+      <Path d="M5 15V9a4 4 0 0 1 4-4h6" {...corner} />
+      <Path d="M33 5h6a4 4 0 0 1 4 4v6" {...corner} />
+      <Path d="M43 33v6a4 4 0 0 1-4 4h-6" {...corner} />
+      <Path d="M15 43H9a4 4 0 0 1-4-4v-6" {...corner} />
+      {/* The code: three finder squares and a few modules. */}
+      <Rect fill="none" height={9} rx={1.5} stroke={ink} strokeWidth={2.2} width={9} x={12} y={12} />
+      <Rect fill={ink} height={3.4} rx={0.6} width={3.4} x={14.8} y={14.8} />
+      <Rect fill="none" height={9} rx={1.5} stroke={ink} strokeWidth={2.2} width={9} x={27} y={12} />
+      <Rect fill={ink} height={3.4} rx={0.6} width={3.4} x={29.8} y={14.8} />
+      <Rect fill="none" height={9} rx={1.5} stroke={ink} strokeWidth={2.2} width={9} x={12} y={27} />
+      <Rect fill={ink} height={3.4} rx={0.6} width={3.4} x={14.8} y={29.8} />
+      <Rect fill={ink} height={3.2} rx={0.6} width={3.2} x={27.5} y={27.5} />
+      <Rect fill={ink} height={3.2} rx={0.6} width={3.2} x={32.6} y={31.6} />
+      <Rect fill={ink} height={3.2} rx={0.6} width={3.2} x={27.5} y={33.4} />
+      {/* The scan line, with a soft glow under it. */}
+      <Rect fill="#10B981" height={5} opacity={0.18} rx={2.5} width={38} x={5} y={21.5} />
+      <Path d="M5.5 24h37" stroke="#10B981" strokeLinecap="round" strokeWidth={2.4} />
+    </Svg>
+  );
+}
+
+/**
+ * The UPI address read from the QR (user, 2026-11-22): shown, never typed, under
+ * the label "UPI address from QR". A white card: the scan drawing, the address,
+ * the bank its handle belongs to when that is a known one, and a green tick.
+ */
+export function ScannedUpiAddress({ error, vpa }: { error?: string; vpa: string }) {
+  const { colors, fonts, type } = useTheme();
+  const bank = upiBankName(vpa);
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text style={[type.caption, { color: colors.muted, fontWeight: "700" }]}>UPI address from QR</Text>
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          borderCurve: "continuous",
+          borderRadius: 14,
+          borderWidth: 1,
+          flexDirection: "row",
+          gap: spacing.md,
+          padding: spacing.md,
+          ...softShadow(colors.shadow, 2, 8, 0.35),
+        }}
+      >
+        <QrScanArt />
+        <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
+          <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.mono, fontSize: 15 }}>{vpa}</FitText>
+          {bank ? (
+            <View style={{ alignItems: "center", flexDirection: "row", gap: 5 }}>
+              <Landmark color={colors.muted} size={13} strokeWidth={2.2} />
+              <Text numberOfLines={1} style={[type.caption, { color: colors.inkSoft, flexShrink: 1 }]}>{bank}</Text>
+            </View>
+          ) : (
+            <Text style={[type.caption, { color: colors.muted }]}>Read from your QR</Text>
+          )}
+        </View>
+        <CircleCheck color={colors.successText} size={20} strokeWidth={2.4} />
+      </View>
+      <FieldError message={error} />
+    </View>
+  );
 }
 
 /**

@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.expense.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -30,6 +33,15 @@ import com.khatiyan.d_modules.expense.repository.IncomeEntryRepository;
 /** Manual income entry, corrections (reversal), paginated history and rollups. */
 @Service
 public class IncomeService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final IncomeEntryRepository incomeRepository;
     private final FinanceAccessPolicy financeAccessPolicy;
@@ -78,7 +90,7 @@ public class IncomeService {
             throw new ValidationException("This income entry has already been reversed");
         }
         IncomeEntry reversal = incomeRepository.save(
-                IncomeEntry.reversalOf(original, request.reason(), actorUserId, LocalDate.now()));
+                IncomeEntry.reversalOf(original, request.reason(), actorUserId, LocalDate.now(clock)));
         return IncomeResponse.from(reversal, false);
     }
 

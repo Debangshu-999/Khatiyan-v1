@@ -362,7 +362,9 @@ export default function OwnerFoodScreen() {
         </>
       ) : (
         <>
-          <View style={{ marginTop: -spacing.sm }}>
+          {/* Right under the screen header (user, 2026-11-22): the scroll view's top padding taken back,
+              and only a small gap above the tabs. */}
+          <View style={{ marginTop: -spacing.lg }}>
             <SelectionTabs<Tab>
               active={tab}
               bleed={spacing.lg}
@@ -373,7 +375,7 @@ export default function OwnerFoodScreen() {
                 { label: "Profiles", value: "profiles" },
               ]}
               distributed
-              topPadding={spacing.md}
+              topPadding={spacing.xs}
             />
           </View>
 
@@ -409,6 +411,8 @@ export default function OwnerFoodScreen() {
               ) : (
                 <>
                   <FoodStats date={schedule?.date} overview={overview} propertyId={propertyId} />
+                  {/* Home's scan card, while a meal is serving (user, 2026-11-07), above the attendance switch (user, 2026-11-22). */}
+                  {propertyId ? <MealScanHomeCard propertyId={propertyId} /> : null}
                   <MealAttendanceCard
                     busy={setAttendanceState.isLoading}
                     enabled={overview.attendanceEnabled}
@@ -431,8 +435,6 @@ export default function OwnerFoodScreen() {
                   ) : schedule && schedule.timings.length > 0 ? (
                     <MealsDoneForToday />
                   ) : null}
-                  {/* Home's scan card, while a meal is serving (user, 2026-11-07). */}
-                  {propertyId ? <MealScanHomeCard propertyId={propertyId} /> : null}
                   {schedule && schedule.timings.length > 0 ? (
                     <MealTimingsCard onEdit={readOnly ? undefined : () => setTimingsOpen(true)} schedule={schedule} />
                   ) : null}

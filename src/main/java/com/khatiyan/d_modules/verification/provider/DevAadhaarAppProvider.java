@@ -159,7 +159,7 @@ public class DevAadhaarAppProvider implements AadhaarAppProvider {
         data.put("address", address);
         data.put("maskedMobile", maskedMobile);
         data.put("ageAbove18", AadhaarCredentialParser.parseDob(dob) != null
-                && !AadhaarCredentialParser.parseDob(dob).plusYears(18).isAfter(java.time.LocalDate.now())
+                && !AadhaarCredentialParser.parseDob(dob).plusYears(18).isAfter(java.time.LocalDate.now(com.khatiyan.c_shared.time.AppTime.ZONE))
                 ? "yes" : "no");
         data.put("faceMatch", "yes");
 

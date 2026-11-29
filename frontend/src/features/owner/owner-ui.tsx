@@ -2,6 +2,7 @@ import { CenterDialogContext } from "@/components/modal-kind";
 import { ModalTitle } from "@/components/modal-title";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Animated, Easing, Modal, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { AppTextInput } from "@/components/app-text-input";
 import { statusTonePalette, type StatusTone } from "@/components/status-icon";
 import { ArrowLeft, CircleAlert, CircleCheck, Info, X, type LucideProps } from "lucide-react-native";
@@ -42,9 +43,7 @@ export function BackButton({ onPress }: { onPress: () => void }) {
         alignItems: "center",
         alignSelf: "flex-start",
         backgroundColor: colors.surface,
-        borderColor: colors.borderStrong,
         borderRadius: 999,
-        borderWidth: 1,
         flexDirection: "row",
         gap: spacing.xs,
         height: 30,
@@ -164,7 +163,22 @@ export function ActionButton({
      * The blocked button's shape, live: a pale blue fill, its border and an
      * ink label (user, 2026-10-29: Verification, asked for in pale blue by name).
      */
-    | "soft";
+    | "soft"
+    /**
+     * Blue into violet with a soft sheen, white label: the tenancy tools' View more
+     * button's fill (user, 2026-11-21: Rooms' Add room and Bulk add).
+     */
+    | "gradient"
+    /**
+     * The gradient button in dark green, its icon filled (user, 2026-11-22): the
+     * booking cards' Chat, beside the purple View booking.
+     */
+    | "gradientGreen"
+    /**
+     * Teal into cyan, white label (user, 2026-11-27): the concern screen's Assign,
+     * beside the blue Mark in review.
+     */
+    | "gradientTeal";
 }) {
   const { colors, fonts } = useTheme();
   const primary = variant === "primary";
@@ -181,9 +195,12 @@ export function ActionButton({
   const neutral = variant === "neutral";
   const upload = variant === "upload";
   const soft = variant === "soft";
+  const gradientGreen = variant === "gradientGreen";
+  const gradientTeal = variant === "gradientTeal";
+  const gradient = variant === "gradient" || gradientGreen || gradientTeal;
   const foreground = disabled
     ? colors.muted
-    : dangerFilled || success
+    : dangerFilled || success || gradient
       ? "#FFFFFF"
       : danger || dangerQuiet
         ? colors.danger
@@ -195,6 +212,7 @@ export function ActionButton({
   // A ghost screen must not carry a live-looking control. Same footprint, so
   // the layout it reserves is exact — only the fill and the label go.
   const isSkeleton = useIsSkeleton();
+  const filledGradient = gradient && !disabled && !isSkeleton;
   const backgroundColor = upload
     ? colors.surfaceSunken
     : soft && !disabled
@@ -217,7 +235,7 @@ export function ActionButton({
       onPress={() => {
         // A little physical confirmation when committing an action; quiet
         // secondary buttons stay silent.
-        if (primary || danger || dangerQuiet || dangerFilled || success) {
+        if (primary || danger || dangerQuiet || dangerFilled || success || gradient) {
           tapHaptic();
         }
         onPress();
@@ -229,7 +247,7 @@ export function ActionButton({
         // page colour, which is invisible on its own and more so inside a
         // PinnedFooter, where the gradient washes the whole strip — the button
         // read as translucent because nothing marked where it stopped.
-        borderColor: isSkeleton || upload
+        borderColor: isSkeleton || upload || filledGradient
           ? "transparent"
           : borderColor ?? (disabled || soft
           ? colors.borderStrong
@@ -252,6 +270,8 @@ export function ActionButton({
         gap: compact ? spacing.xxs : spacing.xs,
         justifyContent: "center",
         minHeight: compact ? 40 : 48,
+        // The gradient is drawn inside the button, so its corners must clip it.
+        overflow: filledGradient ? "hidden" : undefined,
         // Disabled is said with colour — pale fill, muted label, visible border —
         // never with opacity. Dropping the whole button to 0.65 let the page
         // scroll through it, and inside a PinnedFooter the button stopped
@@ -260,8 +280,37 @@ export function ActionButton({
         paddingVertical: compact ? spacing.xs : spacing.sm,
       }}
     >
+      {filledGradient ? (
+        <>
+          <LinearGradient
+            colors={gradientGreen ? ["#0B5D43", "#11734F", "#1C8C5E"] : gradientTeal ? ["#0F766E", "#0D8F8C", "#0891B2"] : ["#3D6BEA", "#5A5CE6", "#7A52DC"]}
+            end={{ x: 1, y: 0.5 }}
+            pointerEvents="none"
+            start={{ x: 0, y: 0.5 }}
+            style={{ bottom: -1, left: -1, position: "absolute", right: -1, top: -1 }}
+          />
+          {/* A light sheen across the top half. */}
+          <LinearGradient
+            colors={["rgba(255, 255, 255, 0.22)", "rgba(255, 255, 255, 0)"]}
+            end={{ x: 0.5, y: 1 }}
+            pointerEvents="none"
+            start={{ x: 0.5, y: 0 }}
+            style={{ height: "55%", left: 0, position: "absolute", right: 0, top: 0 }}
+          />
+        </>
+      ) : null}
       {/* The icon must not shrink, or it squashes before the label does. */}
-      {Icon ? <Icon color={foreground} size={compact ? 14 : 16} strokeWidth={2.2} style={{ flexShrink: 0 }} /> : null}
+      {Icon ? (
+        filledGradient ? (
+          // In a positioned View: on the web an absolute layer (the gradient) paints over a bare Svg.
+          <View style={{ flexShrink: 0, position: "relative" }}>
+            {/* Filled in the green one (user, 2026-11-22). */}
+            <Icon color={foreground} size={compact ? 14 : 16} strokeWidth={2.4} {...(gradientGreen ? { fill: foreground } : null)} />
+          </View>
+        ) : (
+          <Icon color={foreground} size={compact ? 14 : 16} strokeWidth={2.2} style={{ flexShrink: 0 }} />
+        )
+      ) : null}
       {/* flexShrink lets a long label ("Send verification link") wrap inside the
           button instead of spilling past its padding. Wrapping, not ellipsis:
           a half-read action is worse than a taller button. */}
@@ -273,7 +322,9 @@ export function ActionButton({
           color: foreground,
           flexShrink: 1,
           fontFamily: fonts.sansBold,
-          fontSize: oneLine ? 12 : compact ? 13 : 14,
+          fontSize: oneLine ? 12 : compact ? 13 : filledGradient ? 14.5 : 14,
+          // The View more button's spacing, on the gradient.
+          letterSpacing: filledGradient ? 0.2 : undefined,
           textAlign: "center",
         }}
       >
@@ -655,6 +706,7 @@ export function ConfirmDialog({
   animatedTransition = true,
   acknowledgeOnly,
   bullets,
+  bulletDots = false,
   cancelLabel = "Cancel",
   confirmLabel = "Confirm",
   destructive,
@@ -680,6 +732,8 @@ export function ConfirmDialog({
   // about to do in a paragraph gets dismissed unread, which defeats the point
   // of asking at all.
   bullets?: string[];
+  /** Plain dots instead of the arrow points, for a list of things rather than steps (user, 2026-11-28). */
+  bulletDots?: boolean;
   /**
    * The way out, when "Cancel" would be ambiguous: a dialog that confirms
    * cancelling something reads "Cancel" and "Cancel visit" side by side.
@@ -742,7 +796,13 @@ export function ConfirmDialog({
             <View style={{ gap: spacing.xs }}>
               {bullets.map((bullet) => (
                 <View key={bullet} style={{ flexDirection: "row", gap: spacing.sm }}>
-                  <ArrowBullet lineHeight={type.modalDescription.lineHeight} />
+                  {bulletDots ? (
+                    <View style={{ height: type.modalDescription.lineHeight, justifyContent: "center" }}>
+                      <View style={{ backgroundColor: colors.ink, borderRadius: 3, height: 6, width: 6 }} />
+                    </View>
+                  ) : (
+                    <ArrowBullet lineHeight={type.modalDescription.lineHeight} />
+                  )}
                   <Text style={[type.modalDescription, { color: colors.muted, flex: 1 }]}>
                     {bullet}
                   </Text>

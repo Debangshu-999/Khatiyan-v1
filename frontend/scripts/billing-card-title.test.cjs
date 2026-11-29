@@ -13,6 +13,9 @@ function declaration(file, name) {
 const code = ts.transpileModule([
   declaration("src/store/services/billing-api.ts", "billTitle"),
   declaration("src/store/services/billing-api.ts", "isDamageBill"),
+  declaration("src/store/services/billing-api.ts", "electricityPeriod"),
+  declaration("src/store/services/billing-api.ts", "parseElectricityLabel"),
+  declaration("src/store/services/billing-api.ts", "electricityChargeLabel"),
   declaration("src/features/owner/bill-views.tsx", "BillCancellationReason"),
   declaration("src/features/owner/bill-views.tsx", "BillCard"),
   declaration("src/features/billing/tenant-bill-card.tsx", "TenantBillCard"),
@@ -31,13 +34,16 @@ vm.runInNewContext(code, {
   useOwnsProperty: () => false, isOwnerAction: () => false,
   View: "View", Text: "Text", FitText: "FitText", ReceiptText: "ReceiptIcon", CircleHelp: "HelpIcon",
   AnimatedPressable: "Button", BillStatusPill: "Status", CalendarDays: "CalendarIcon", BillTotal: "BillTotal",
-  PaymentStatusBadge: "PaymentStatus", RefreshCw: "CycleIcon", LinearGradient: "Gradient", TenantBillStatusBadge: "TenantStatus",
-  TenantBillAction: "Action", History: "History", Banknote: "Banknote", MoreHorizontal: "More", SheetShell: "Sheet", PaymentClaimsIcon: "ClaimsIcon", useSoftShadow: () => () => ({}), softShadow: () => ({}), cardShadow: () => ({}),
+  PaymentStatusBadge: "PaymentStatus", RefreshCw: "CycleIcon", LinearGradient: "Gradient", TenantBillStatusBadge: "TenantStatus", TenantBillStatusMark: "TenantStatus",
+  TenantBillAction: "Action", History: "History", Banknote: "Banknote", MoreHorizontal: "More", SheetShell: "Sheet", PaymentClaimsIcon: "ClaimsIcon", useSoftShadow: () => () => ({}), softShadow: () => ({}), cardShadow: () => ({}), cardEdgeColor: () => "edge", CARD_EDGE_WIDTH: 2,
   ActionButton: "ActionButton", OverflowDotsButton: "Overflow", BILL_ACTION_ROW_HEIGHT: 48, markPaidLabel: () => "Mark paid",
   payButtonLabel: () => "Pay now", tenantDiscountBreakdown: () => null, bookingTokenPaise: () => 0,
   formatTenantMoney: (paise) => `₹${paise / 100}`, formatTenantDate: () => "29 Oct",
   cardName: (name) => name, formatDate: () => "29 Oct",
-  spacing: { xs: 6, sm: 10, md: 14 }, radii: { card: 10 },
+  PaidBillArt: "PaidArt", OverdueBillArt: "OverdueArt", UnpaidBillArt: "UnpaidArt", ColorCalendarIcon: "CalendarArt", CheckCircle2: "Tick",
+  DueChip: "DueChip", TearLine: "TearLine", BillStatusArt: "StatusArt", LatePaidBillArt: "LatePaidArt", OverdueBillTicketArt: "OverdueArt", UpcomingBillArt: "UpcomingArt", TicketStatusMark: "TicketStatus", TicketLink: "Link",
+  billingCycleStatusDisplay: () => ({ label: "Unpaid", tone: "primary" }), TicketNotch: "Notch", NOTCH: 10,
+  spacing: { xs: 6, sm: 10, md: 14, lg: 18 }, radii: { card: 10 },
 });
 
 test("owner tenant-bill cards place Total payable directly below the name, beside rather than below the due date", () => {
@@ -51,10 +57,14 @@ test("owner tenant-bill cards place Total payable directly below the name, besid
   assert.equal(amount.props.children.props.cycle, damage);
   assert.equal(amount.props.style.marginTop, 6);
   assert.equal(column.props.children.length, undefined, "The amount no longer waits below the whole header row");
-  assert.equal(header.props.children[1].props.children[1].props.children[0].props.children, "Due date");
+  // The calendar sits small beside "Due date", the date centred under it (user, 2026-11-24).
+  const dueBlock = header.props.children[1].props.children[1];
+  assert.equal(dueBlock.props.style.alignItems, "center");
+  assert.equal(dueBlock.props.children[0].props.children[0].type, "CalendarIcon");
+  assert.equal(dueBlock.props.children[0].props.children[1].props.children, "Due date");
 });
 
-test("tenant bill cards are the owner's card: total under the title, due date at the right, pay and view bill side by side (2026-11-11)", () => {
+test("tenant bill cards are tickets: status art, the total, the due date chip, a tear, then view bill and pay side by side (2026-11-27)", () => {
   const card = exportsForTest.TenantCard({ cycle: { ...damage, totalAmountPaise: 150000 }, openAttempt: null, onPay: null });
   const all = [];
   (function walk(node) {
@@ -65,32 +75,37 @@ test("tenant bill cards are the owner's card: total under the title, due date at
   })(card);
   const total = all.find((node) => node.type === "BillTotal");
   assert.equal(total.props.size, 30);
-  assert.ok(all.some((node) => node.type === "Text" && node.props.children === "Due date"));
-  // Pay and View bill side by side, no dots (user, 2026-11-11).
-  assert.deepEqual(all.filter((node) => node.type === "Action").map((node) => node.props.label), ["Pay now", "View bill"]);
+  assert.ok(all.some((node) => node.type === "StatusArt"));
+  assert.ok(all.some((node) => node.type === "DueChip"));
+  assert.ok(all.some((node) => node.type === "TearLine"));
+  // View bill, then Pay on the thumb's side, no dots (user, 2026-11-27).
+  assert.deepEqual(all.filter((node) => node.type === "Action").map((node) => node.props.label), ["View bill", "Pay now"]);
   assert.ok(!all.some((node) => node.type === "Button" && String(node.props.accessibilityLabel).startsWith("More for")));
 });
 
-test("cancelled bills show a boundary-labelled Reason box, without the old Cancelled prefix", () => {
-  const reason = "The duplicate bill was cancelled.\nNo payment is due.";
-  const card = exportsForTest.Card({ cycle: { ...damage, status: "CANCELLED", cancellationReason: reason }, readOnly: false });
-  const note = card.props.children.find((node) => node?.type === exportsForTest.Reason);
-  assert.equal(note.type, exportsForTest.Reason);
-  assert.equal(note.props.reason, reason);
-  const result = note.type(note.props);
-  assert.equal(result.props.style.borderWidth, 1.5);
-  const [label, text] = result.props.children;
-  assert.equal(label.props.style.position, "absolute");
-  assert.equal(label.props.style.top, -9);
-  assert.equal(label.props.children[2].props.children, "Reason");
-  assert.equal(text.props.children, reason);
-  assert.equal(text.props.selectable, true);
-  assert.equal(text.props.style[0], descriptionStyle, "Use the same description typography as tenant Property Board items");
-  assert.equal(text.props.style[1].color, "muted");
+test("a cancelled owner bill says why in one plain line under the buttons, as the tenant's card (2026-11-27)", () => {
+  const reason = "The duplicate bill was cancelled.";
+  const all = nodesOf(exportsForTest.Card({ cycle: { ...damage, status: "CANCELLED", cancellationReason: reason }, readOnly: false }));
+  const line = all.find((node) => node.type === "FitText" && Array.isArray(node.props.children) && node.props.children[0] === "Cancellation reason: ");
+  assert.ok(line, "the reason line");
+  assert.equal(line.props.children[1], reason);
+  assert.equal(line.props.numberOfLines, 1);
+  assert.ok(!all.some((node) => node.type === exportsForTest.Reason));
   for (const cycle of [{ ...damage, cancellationReason: reason }, { ...damage, status: "CANCELLED", cancellationReason: null }]) {
-    assert.ok(!exportsForTest.Card({ cycle, readOnly: false }).props.children.some((node) => node?.type === exportsForTest.Reason));
+    assert.ok(!nodesOf(exportsForTest.Card({ cycle, readOnly: false })).some((node) => node.type === "FitText" && Array.isArray(node.props.children) && node.props.children[0] === "Cancellation reason: "));
   }
 });
+
+function nodesOf(tree) {
+  const all = [];
+  (function walk(node) {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object") return;
+    all.push(node);
+    walk(node.props?.children);
+  })(tree);
+  return all;
+}
 
 const damage = { cycleNumber: null, category: "ONE_OFF", tenantNameSnapshot: "Jane Smith", referenceCode: "BIL-2026-000286",
   status: "UNPAID", lineItems: [{ label: "Damage DMG-2026-000278: AC (D2)" }] };
@@ -103,33 +118,33 @@ test("one-off bill names match the receipt without exposing damage charge metada
   assert.equal(exportsForTest.billTitle({ ...damage, cycleNumber: 2 }), "Rent cycle #2");
 });
 
-test("billing module cards match Tenant bills: raised amount, divider, bill name and restored dates", () => {
+test("an electricity bill is named by its period only (user, 2026-11-24)", () => {
+  const room = { ...damage, lineItems: [{ label: "Electricity · Room 101 · 1 Nov to 23 Nov · 2 of 24 nights · 85 units" }] };
+  const fixed = { ...damage, lineItems: [{ label: "Electricity · fixed charge · 5 Oct to 5 Nov" }] };
+  assert.equal(exportsForTest.billTitle(room), "Electricity bill (1 Nov – 23 Nov)");
+  assert.equal(exportsForTest.billTitle(fixed), "Electricity bill (5 Oct – 5 Nov)");
+  assert.equal(exportsForTest.billTitle({ ...room, lineItems: [{ label: "Electricity repair" }] }), "Electricity repair");
+});
+
+test("owner bill cards are the tenant's ticket with the tenant's name as the title and the bill's name under the total (2026-11-27)", () => {
   for (const [cycle, expected] of [[damage, "Damage bill"], [{ ...damage, cycleNumber: 2, category: "RENT_CYCLE" }, "Rent cycle #2"]]) {
-    const card = exportsForTest.Card({ cycle, readOnly: false });
-    const column = card.props.children[0].props.children[1];
-    const row = column.props.children;
-    const amount = row.props.children[0].props.children[2];
-    assert.equal(amount.props.children.type, "BillTotal");
-    assert.equal(amount.props.children.props.size, 30);
-    assert.equal(row.props.children[0].props.style.gap, 3);
-    assert.equal(card.props.children[1].props.style.height, 1);
-    const period = card.props.children[2];
-    // The status ends the period's row, so the contents start level with the icon (user, 2026-11-01).
-    assert.equal(period.props.children[2].type, "Status");
-    assert.equal(period.props.children[0].type, cycle.category === "RENT_CYCLE" ? "CycleIcon" : "ReceiptIcon");
-    // The bill's name alone, no dates beside it (user, 2026-11-01).
-    assert.equal(period.props.children[1].props.children, expected);
-    const statusAndDue = row.props.children[1];
-    const due = statusAndDue.props.children[1];
-    assert.equal(due.props.children[0].props.children, "Due date");
-    assert.equal(due.props.children[1].props.children[1].props.children, "29 Oct");
+    const all = nodesOf(exportsForTest.Card({ cycle, readOnly: false }));
+    assert.ok(all.some((node) => node.type === "StatusArt"));
+    const texts = all.filter((node) => node.type === "FitText").map((node) => node.props.children);
+    assert.ok(texts.includes("Jane Smith"), texts.join(" | "));
+    assert.ok(texts.includes(expected), texts.join(" | "));
+    assert.equal(all.find((node) => node.type === "BillTotal").props.size, 30);
+    assert.ok(all.some((node) => node.type === "DueChip"));
+    assert.ok(all.some((node) => node.type === "TearLine"));
+    assert.deepEqual(all.filter((node) => node.type === "Link").map((node) => node.props.label), ["Bill policies", "History"]); // History on every bill (2026-11-27)
+    assert.ok(all.some((node) => node.type === "TicketStatus"));
   }
 });
 
 test("matching the billing layout preserves payment and overflow actions", () => {
   const actions = [];
   const card = exportsForTest.Card({ cycle: damage, readOnly: false, onAction: (...args) => actions.push(args) });
-  const buttons = card.props.children.find((node) => node?.props?.style?.height === 48).props.children;
+  const buttons = nodesOf(card).find((node) => node.props?.style?.height === 48).props.children;
   assert.equal(buttons[0].props.label, "Mark paid");
   assert.equal(buttons[0].props.disabled, false);
   assert.equal(buttons[1].props.accessibilityLabel, "More bill actions");
@@ -138,4 +153,18 @@ test("matching the billing layout preserves payment and overflow actions", () =>
   assert.equal(actions[0][0], damage);
   assert.equal(actions[0][1], "manual-payment");
   assert.equal(actions[1][1], "menu");
+});
+
+test("the tenant card's charge line shortens an electricity label like the receipt (user, 2026-11-24)", () => {
+  const cycle = { ...damage, lineItems: [{ label: "Electricity · Room 101 · 1 Nov to 23 Nov · 2 of 24 nights · 85 units" }] };
+  const card = exportsForTest.TenantCard({ cycle, openAttempt: null, onPay: null });
+  const texts = [];
+  (function walk(node) {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object") return;
+    if (typeof node.props?.children === "string") texts.push(node.props.children);
+    walk(node.props?.children);
+  })(card);
+  assert.ok(texts.includes("Electricity charge (1 Nov – 23 Nov). 2 nights"), texts.join(" | "));
+  assert.ok(!texts.some((text) => text.includes("85 units")));
 });

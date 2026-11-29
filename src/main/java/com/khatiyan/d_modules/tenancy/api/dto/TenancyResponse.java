@@ -97,8 +97,15 @@ public record TenancyResponse(
     /** This stay's own move-out checklist (2026-10-29); null on a stay from before, which reads the property's. */
     List<String> moveOutChecklist,
     /** The tenant's profile photo, for the tenancy card (2026-11-01). Null without one, or on a guest stay. */
-    String tenantPhotoUrl
+    String tenantPhotoUrl,
+    /** The tenant holds the Verified tenant badge, for the tenancy cards (user, 2026-11-28). */
+    boolean tenantVerified
 ) {
+    /** Without the badge flag, as callers before 2026-11-28 build it. */
+    public TenancyResponse(UUID id, String referenceCode, UUID userId, String tenantName, String tenantPhone, boolean tenantPhoneVerified, boolean tenantProfileCompleted, UUID propertyId, UUID roomId, UUID createdByUserId, TenancyBillingType billingType, Long rentAmountPaise, Long depositAmountPaise, Long dailyRatePaise, LocalDate startDate, LocalDate plannedEndDate, LocalDate endDate, TenancyStatus status, Instant createdAt, boolean billingStarted, boolean tosAccepted, boolean fixedTerm, Integer agreementValidityMonths, LocalDate agreementEndDate, String earlyExitRule, Boolean idCheckConfirmed, Instant idCheckedAt, boolean guestStay, String guestEmail, String guestAddress, Integer guestAge, Gender guestGender, long version, boolean transitioned, LocalDate movedInOn, Long openingDuesPaise, String openingDuesNote, boolean agreementOnPaper, List<String> paperAgreementPhotoUrls, boolean verifiedBeforeKhatiyan, boolean fromBooking, List<String> moveOutChecklist, String tenantPhotoUrl) {
+        this(id, referenceCode, userId, tenantName, tenantPhone, tenantPhoneVerified, tenantProfileCompleted, propertyId, roomId, createdByUserId, billingType, rentAmountPaise, depositAmountPaise, dailyRatePaise, startDate, plannedEndDate, endDate, status, createdAt, billingStarted, tosAccepted, fixedTerm, agreementValidityMonths, agreementEndDate, earlyExitRule, idCheckConfirmed, idCheckedAt, guestStay, guestEmail, guestAddress, guestAge, guestGender, version, transitioned, movedInOn, openingDuesPaise, openingDuesNote, agreementOnPaper, paperAgreementPhotoUrls, verifiedBeforeKhatiyan, fromBooking, moveOutChecklist, tenantPhotoUrl, false);
+    }
+
     /**
      * The shape before {@code version}, for callers that build a response by
      * hand (test fixtures). Real responses come from {@link #from}.
@@ -231,7 +238,8 @@ public record TenancyResponse(
             t.isVerifiedBeforeKhatiyan(),
             t.isFromBooking(),
             t.getMoveOutChecklist() == null ? null : List.copyOf(t.getMoveOutChecklist()),
-            user != null ? user.profilePhotoUrl() : null
+            user != null ? user.profilePhotoUrl() : null,
+            user != null && user.verifiedTenant()
         );
     }
 }

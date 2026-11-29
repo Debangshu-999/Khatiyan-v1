@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.reminder.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -14,6 +17,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Component
 public class ReminderSchedulerService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final BillingReminderScannerService billingReminderScannerService;
     private final TenancyReminderScannerService tenancyReminderScannerService;
@@ -57,7 +69,7 @@ public class ReminderSchedulerService {
     }
 
     public int scanAndCreateDueReminders() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
 
         int billingCount = billingReminderScannerService.scan(today);
         int tenancyCount = tenancyReminderScannerService.scan(today);

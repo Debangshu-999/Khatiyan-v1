@@ -1,10 +1,14 @@
 package com.khatiyan.d_modules.chat.api;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -28,6 +32,7 @@ import com.khatiyan.d_modules.chat.api.dto.EditChatMessageRequest;
 import com.khatiyan.d_modules.chat.api.dto.MarkChatReadRequest;
 import com.khatiyan.d_modules.chat.api.dto.SendChatMessageRequest;
 import com.khatiyan.d_modules.chat.api.dto.StartDirectChatRequest;
+import com.khatiyan.d_modules.chat.service.ChatAttachmentFileService;
 import com.khatiyan.d_modules.chat.service.ChatService;
 
 import jakarta.validation.Valid;
@@ -51,9 +56,11 @@ import jakarta.validation.Valid;
 public class ChatController {
 
     private final ChatService chatService;
+    private final ChatAttachmentFileService chatAttachmentFileService;
 
-    public ChatController(ChatService chatService) {
+    public ChatController(ChatService chatService, ChatAttachmentFileService chatAttachmentFileService) {
         this.chatService = chatService;
+        this.chatAttachmentFileService = chatAttachmentFileService;
     }
 
     // --- Management sections ---
@@ -177,6 +184,29 @@ public class ChatController {
             @PathVariable UUID messageId,
             @Valid @RequestBody EditChatMessageRequest request) {
         return chatService.editMessage(user.userId(), threadId, messageId, request.body());
+    }
+
+    /**
+     * A chat file's bytes, through the server (user, 2026-11-29): Cloudinary
+     * refuses PDF delivery on its public links, and this way only people in the
+     * chat can get the file.
+     */
+    @GetMapping("/threads/{threadId}/messages/{messageId}/attachments/{attachmentId}/file")
+    public ResponseEntity<byte[]> attachmentFile(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID threadId,
+            @PathVariable UUID messageId,
+            @PathVariable UUID attachmentId) {
+        ChatAttachmentFileService.ChatFile file =
+                chatAttachmentFileService.file(user.userId(), threadId, messageId, attachmentId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(file.fileName(), StandardCharsets.UTF_8)
+                        .build()
+                        .toString())
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .body(file.bytes());
     }
 
     @DeleteMapping("/threads/{threadId}/messages/{messageId}")

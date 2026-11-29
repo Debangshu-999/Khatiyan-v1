@@ -15,6 +15,11 @@ export function redirectSystemPath({ path }: { initial: boolean; path: string })
     if (path.includes("verification/return")) {
       return null;
     }
+    // The wallet's return link only brings the app forward, over Razorpay's
+    // checkout or the browser tab (2026-11-28). The wallet screen is still there.
+    if (path.includes("service-balance")) {
+      return null;
+    }
     return path;
   } catch {
     // Throwing here can crash the app, so the worst case is no redirect.

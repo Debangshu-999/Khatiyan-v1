@@ -73,10 +73,11 @@ export function AddClauseSheet({ onAdd, onClose }: { onAdd: (heading: string, bo
             </View>
             <ModalTitleRule />
             <ScrollView {...revealInput}
-              contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs }}
+              // 2pt of room so a field's border never meets the scroller's clip (user, 2026-11-26).
+              contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xs, paddingHorizontal: 2, paddingTop: 2 }}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              style={{ flexShrink: 1 }}
+              style={{ flexShrink: 1, marginHorizontal: -2, marginTop: -2 }}
             >
                 <FormInput
                   error={form.errors.heading}

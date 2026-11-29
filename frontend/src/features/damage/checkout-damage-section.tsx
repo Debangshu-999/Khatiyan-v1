@@ -1,12 +1,13 @@
-import { useRef, useState } from "react";
-import { EmptyDamage } from "@/components/empty-art";
+import { useRef, useState, type ReactNode } from "react";
+import { EmptyBill, EmptyDamage } from "@/components/empty-art";
 import { Text, View } from "react-native";
-import { CircleHelp, Plus } from "lucide-react-native";
+import { CircleHelp, Plus, ReceiptIndianRupee } from "lucide-react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { EmptyState } from "@/components/empty-state";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 import { HowItWorksSheet } from "@/components/how-it-works-sheet";
+import { InfoModal } from "@/components/info-modal";
 import { SheetShell } from "@/components/sheet-shell";
 import { useToast } from "@/components/toast";
 import { useFormErrors } from "@/features/forms/use-form-errors";
@@ -109,6 +110,10 @@ const HOW_IT_WORKS = {
   },
 } as const;
 
+/** How Other charges work, as one paragraph for the Add other charge sheet's centred help. */
+const OTHER_CHARGES_PARAGRAPH =
+  "Other charges are for anything that is not damage, like a lost key or a cleaning fee. They never come off the deposit, they are billed and recorded paid, and collecting the amount is your responsibility.";
+
 type Pending =
   | { kind: "deposit" }
   | { kind: "clearDeposit" }
@@ -175,9 +180,15 @@ export function CheckoutDamageRecords({
 
   return (
     <>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.xs }}>
-        <Text style={[type.metric, { color: colors.ink, fontSize: 21, lineHeight: 26 }]}>Damage records</Text>
-        <HelpButton onPress={() => setHelp(true)} title="Damage records" />
+      {/* Its icon beside the title and a rule the width of the card, like the
+          screen's other sections (user, 2026-11-27). */}
+      <View style={{ gap: spacing.md }}>
+        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+          <DamagesIcon size={30} />
+          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 19 }}>Damage records</Text>
+          <HelpButton onPress={() => setHelp(true)} title="Damage records" />
+        </View>
+        <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.lg }} />
       </View>
       {rows.length === 0 ? (
         <EmptyState
@@ -400,6 +411,8 @@ export function CheckoutExitCharges({
     padding: 12,
   };
   const rule = { backgroundColor: colors.border, height: 1 };
+  // Under each head, the full width of its card (user, 2026-11-27).
+  const headRule = { backgroundColor: colors.border, height: 1, marginHorizontal: -12 };
   const smallBold = { color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14, lineHeight: 19 };
   const subHeader = { color: colors.ink, fontFamily: fonts.sansBold, fontSize: 17, lineHeight: 23 };
 
@@ -413,11 +426,12 @@ export function CheckoutExitCharges({
             <Text selectable style={[type.metric, { color: colors.ink, flex: 1, fontSize: 20, lineHeight: 26, textAlign: "right" }]}>{formatMoneyPaise(totalPaise)}</Text>
           ) : null}
         </View>
+        <View style={headRule} />
         {bills.length === 0 && open.length === 0 ? (
-          <Text style={[type.description, { color: colors.muted }]}>Nothing to charge.</Text>
+          <EmptyChargesCard art={<EmptyDamage size={64} />} detail="Nothing to charge for damage." title="No damage charges" />
         ) : null}
 
-        {bills.map((bill) => {
+        {bills.map((bill, billIndex) => {
           const onDeposit = depositOnBill(bill);
           const claimed = bill.status === "CONFIRMATION_PENDING";
           const canCharge = !claimed && bill.totalAmountPaise > 0 && (onDeposit === 0 || !noDeposit);
@@ -425,7 +439,7 @@ export function CheckoutExitCharges({
           const records = (bill.lineItems ?? []).filter((line) => !line.label.endsWith(" (from deposit)") && line.settlementAction !== "WAIVED").length;
           return (
             <View key={bill.id} style={{ gap: spacing.sm }}>
-              <View style={rule} />
+              {billIndex > 0 ? <View style={rule} /> : null}
               <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
@@ -480,7 +494,7 @@ export function CheckoutExitCharges({
 
         {open.length > 0 ? (
           <View style={{ gap: spacing.sm }}>
-            <View style={rule} />
+            {bills.length > 0 ? <View style={rule} /> : null}
             {/* With a bill above, the header's figure would read as the bill's, so the total sits here. */}
             {bills.length > 0 ? <AmountRow label="Damage total" value={formatMoneyPaise(totalPaise)} /> : null}
             {fromDeposit ? (
@@ -492,17 +506,20 @@ export function CheckoutExitCharges({
               </View>
             ) : null}
             <View style={{ flexDirection: "row", gap: spacing.xs }}>
-              <ModeTile
+              {/* Two gradient buttons, no icons (user, 2026-11-28). */}
+              <ActionButton
                 disabled={totalPaise <= 0 || depositBlocked}
-                label="Use Deposit"
+                label="Use deposit"
+                oneLine
                 onPress={pickDeposit}
-                selected={fromDeposit}
+                variant="gradientTeal"
               />
-              <ModeTile
+              <ActionButton
                 disabled={totalPaise <= 0 || busy}
                 label="Raise bill"
+                oneLine
                 onPress={() => setPending({ kind: "bill" })}
-                selected={false}
+                variant="gradient"
               />
             </View>
           </View>
@@ -519,42 +536,31 @@ export function CheckoutExitCharges({
             accessibilityRole="button"
             hitSlop={6}
             onPress={() => setAddingCharge(true)}
-            style={{
-              alignItems: "center",
-              borderColor: colors.primary,
-              borderCurve: "continuous",
-              borderRadius: 10,
-              borderWidth: 1,
-              flexDirection: "row",
-              gap: 4,
-              minHeight: 32,
-              paddingHorizontal: spacing.sm,
-            }}
+            // A bare Add, no border (user, 2026-11-27).
+            style={{ alignItems: "center", flexDirection: "row", gap: 4, minHeight: 32, paddingLeft: spacing.sm }}
           >
             <Plus color={colors.primary} size={14} strokeWidth={2.4} />
             <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 13 }}>Add</Text>
           </AnimatedPressable>
         </View>
-        {customCharges.length > 0 ? <View style={rule} /> : null}
+        <View style={headRule} />
+        {customCharges.length === 0 ? (
+          <EmptyChargesCard art={<EmptyBill size={64} />} detail="Add cleaning, lost keys or anything else owed." title="No charges added" />
+        ) : null}
         {customCharges.map((row, index) => (
-          <View key={`${row.reason}-${index}`} style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 36 }}>
-            <View style={{ alignItems: "center", flex: 1, flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-              <Text selectable style={smallBold}>{row.reason}</Text>
-              <StatePill label="Recorded paid" tone="success" />
-            </View>
-            <Text selectable style={smallBold}>{formatMoneyPaise(row.amountPaise)}</Text>
-            <AnimatedPressable
-              accessibilityLabel={`Remove ${row.reason}`}
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={() => setPending({ at: index, kind: "removeOther" })}
-            >
-              <Trash2 color={colors.danger} size={17} strokeWidth={2.2} />
-            </AnimatedPressable>
-          </View>
+          <OtherChargeRow
+            amountPaise={row.amountPaise}
+            first={index === 0}
+            key={`${row.reason}-${index}`}
+            onRemove={() => setPending({ at: index, kind: "removeOther" })}
+            reason={row.reason}
+          />
         ))}
         {customCharges.length > 1 ? (
-          <AmountRow label="Other charges total" value={formatMoneyPaise(customCharges.reduce((sum, row) => sum + row.amountPaise, 0))} />
+          <View style={{ alignItems: "center", borderColor: colors.border, borderStyle: "dashed", borderTopWidth: 1, flexDirection: "row", justifyContent: "space-between", paddingTop: spacing.sm }}>
+            <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 13 }}>Total</Text>
+            <Text selectable style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{formatMoneyPaise(customCharges.reduce((sum, row) => sum + row.amountPaise, 0))}</Text>
+          </View>
         ) : null}
       </View>
 
@@ -596,10 +602,10 @@ export function CheckoutExitCharges({
 
       {pending?.kind === "removeOther" ? (
         <ConfirmDialog
-          bullets={[`${customCharges[pending.at]?.reason ?? "This charge"} is taken off this exit.`]}
           confirmLabel="Remove"
           destructive
-          message="It will not be billed."
+          // One line, the name in quotes, no arrow point (user, 2026-11-28).
+          message={customCharges[pending.at] ? `"${customCharges[pending.at].reason}" is taken off this exit.` : "This charge is taken off this exit."}
           onCancel={() => setPending(null)}
           onConfirm={() => {
             if (!armed()) return;
@@ -714,6 +720,51 @@ export function CheckoutExitCharges({
   );
 }
 
+/**
+ * One other charge (user, 2026-11-28): its icon in an outlined square, the
+ * reason on one line with the paid pill under it, the amount, and an outlined
+ * remove.
+ */
+function OtherChargeRow({ amountPaise, first, onRemove, reason }: { amountPaise: number; first: boolean; onRemove: () => void; reason: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ alignItems: "center", borderColor: colors.border, borderTopWidth: first ? 0 : 1, flexDirection: "row", gap: spacing.sm, paddingTop: first ? 0 : spacing.sm }}>
+      {/* The icon bare, no box round it (user, 2026-11-28). */}
+      <ReceiptIndianRupee color={colors.ink} size={22} strokeWidth={2} />
+      {/* One line however long, cut with "…" (user, 2026-11-28). The column
+          stretches its children, or the name takes its own width and spills. */}
+      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+        <Text ellipsizeMode="tail" numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{reason}</Text>
+        <View style={{ alignSelf: "flex-start" }}>
+          <StatePill label="Recorded paid" tone="success" />
+        </View>
+      </View>
+      <Text selectable style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>{formatMoneyPaise(amountPaise)}</Text>
+      <AnimatedPressable
+        accessibilityLabel={`Remove ${reason}`}
+        accessibilityRole="button"
+        hitSlop={8}
+        onPress={onRemove}
+        style={{ alignItems: "center", borderColor: colors.border, borderRadius: 999, borderWidth: 1, height: 30, justifyContent: "center", width: 30 }}
+      >
+        <Trash2 color={colors.danger} size={15} strokeWidth={2.2} />
+      </AnimatedPressable>
+    </View>
+  );
+}
+
+/** An empty Exit charges card (user, 2026-11-27): its art, a title and one line, on the sunken grey. */
+function EmptyChargesCard({ art, detail, title }: { art: ReactNode; detail: string; title: string }) {
+  const { colors, fonts, type } = useTheme();
+  return (
+    <View style={{ alignItems: "center", backgroundColor: colors.surfaceSunken, borderCurve: "continuous", borderRadius: radii.card, gap: 4, paddingHorizontal: spacing.md, paddingVertical: spacing.md }}>
+      {art}
+      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, marginTop: 4 }}>{title}</Text>
+      <Text style={[type.caption, { color: colors.muted, textAlign: "center" }]}>{detail}</Text>
+    </View>
+  );
+}
+
 function HelpButton({ onPress, title }: { onPress: () => void; title: string }) {
   const { colors } = useTheme();
   return (
@@ -746,31 +797,6 @@ function AmountRow({ danger, label, value }: { danger?: boolean; label: string; 
   );
 }
 
-function ModeTile({ disabled, label, onPress, selected }: { disabled?: boolean; label: string; onPress: () => void; selected: boolean }) {
-  const { colors, fonts } = useTheme();
-  return (
-    <AnimatedPressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected, disabled: Boolean(disabled) }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        alignItems: "center",
-        backgroundColor: selected ? colors.primary : disabled ? colors.surfaceSunken : colors.surface,
-        borderColor: selected ? colors.primary : colors.borderStrong,
-        borderCurve: "continuous",
-        borderRadius: 12,
-        borderWidth: 1,
-        flex: 1,
-        justifyContent: "center",
-        minHeight: 44,
-      }}
-    >
-      <Text style={{ color: selected ? colors.onPrimary : disabled ? colors.muted : colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{label}</Text>
-    </AnimatedPressable>
-  );
-}
-
 /** Anything that is not damage. Recorded paid, so how it was collected is asked here. */
 function AddOtherChargeSheet({
   method,
@@ -785,6 +811,7 @@ function AddOtherChargeSheet({
   onMethod: (method: ExitCollectionMethod) => void;
   options: { label: string; value: ExitCollectionMethod }[];
 }) {
+  const { colors, type } = useTheme();
   const [help, setHelp] = useState(false);
   const [reason, setReason] = useState("");
   const [rupees, setRupees] = useState("");
@@ -851,7 +878,12 @@ function AddOtherChargeSheet({
         title="Payment method"
         value={method}
       />
-      {help ? <PointsSheet onClose={() => setHelp(false)} topic="other" /> : null}
+      {/* Centred, one paragraph (user, 2026-11-27). */}
+      {help ? (
+        <InfoModal onClose={() => setHelp(false)} title="Other charges">
+          <Text style={[type.modalDescription, { color: colors.muted }]}>{OTHER_CHARGES_PARAGRAPH}</Text>
+        </InfoModal>
+      ) : null}
     </SheetShell>
   );
 }

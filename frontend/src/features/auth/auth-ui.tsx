@@ -461,11 +461,22 @@ export function PhoneField({
   value,
   onChangeText,
   error,
+  notch = true,
+  placeholder = "Enter your phone",
+  trailing,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   error?: string;
+  /**
+   * The label cut into the border. Off where the form labels its fields above
+   * the box, so this one reads like the rest (user, 2026-11-21: daily guest).
+   */
+  notch?: boolean;
+  placeholder?: string;
+  /** Something inside the box at its right end: the contacts button on a lookup (user, 2026-11-15). */
+  trailing?: ReactNode;
 }) {
   const { colors, fonts } = useTheme();
   const [focused, setFocused] = useState(false);
@@ -489,7 +500,7 @@ export function PhoneField({
           paddingHorizontal: spacing.md,
         }}
       >
-        <FieldNotch error={error} fill={colors.surface} focused={focused} label={label} />
+        {notch ? <FieldNotch error={error} fill={colors.surface} focused={focused} label={label} /> : null}
         <View style={{ alignItems: "center", flexDirection: "row", gap: 6 }}>
           <Text style={{ fontSize: 18 }}>{String.fromCodePoint(0x1f1ee, 0x1f1f3)}</Text>
           <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
@@ -519,7 +530,7 @@ export function PhoneField({
           maxLength={10}
           onBlur={() => setFocused(false)}
           onFocus={() => setFocused(true)}
-          placeholder="Enter your phone"
+          placeholder={placeholder}
           placeholderTextColor={colors.muted}
           textContentType="telephoneNumber"
           underlineColorAndroid="transparent"
@@ -533,6 +544,7 @@ export function PhoneField({
             paddingVertical: spacing.md,
           }}
         />
+        {trailing}
       </View>
     </View>
   );

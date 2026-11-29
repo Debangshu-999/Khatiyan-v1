@@ -107,6 +107,8 @@ export type ChatContact = {
   role: "OWNER" | "MANAGER" | "TENANT";
   /** Set when a conversation already exists, so the picker never duplicates one. */
   existingThreadId: string | null;
+  /** Their profile photo (2026-11-29). Absent from a server before then. */
+  photoUrl?: string | null;
 };
 
 export type ChatAttachmentDraft = {

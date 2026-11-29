@@ -15,6 +15,9 @@ import { cardShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
+import { roomForIndianScript } from "@/features/translation/indian-script";
+import { TranslateButton } from "@/features/translation/translate-controls";
+import { useTranslation } from "@/features/translation/use-translation";
 
 type NearbyPlaceCardProps = {
   place: PropertyLocalPlace;
@@ -62,7 +65,7 @@ export function NearbyPlaceCard({ onDelete, onEdit, place }: NearbyPlaceCardProp
               <Star accessibilityLabel="Recommended" color={colors.accent} fill={colors.accent} size={14} strokeWidth={2} style={{ marginTop: 3 }} />
             ) : null}
             <View style={{ flex: 1, minWidth: 0 }}>
-              <WrapTitle style={[type.bodyStrong, { color: colors.ink }]}>{place.name}</WrapTitle>
+              <WrapTitle style={[type.bodyStrong, { color: colors.ink, lineHeight: roomForIndianScript(place.name, type.bodyStrong.lineHeight ?? 22) }]}>{place.name}</WrapTitle>
             </View>
           </View>
           {/* The distance on the categories line, to their right, as plain words with no pill (user, 2026-11-07). */}
@@ -102,7 +105,7 @@ export function NearbyPlaceCard({ onDelete, onEdit, place }: NearbyPlaceCardProp
       {place.description ? (
         <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.xs }}>
           <Info color={colors.muted} size={13} strokeWidth={2.2} style={{ marginTop: 2.5 }} />
-          <FitText style={[type.caption, { color: colors.inkSoft, flex: 1, lineHeight: 18 }]} numberOfLines={3}>
+          <FitText style={[type.caption, { color: colors.inkSoft, flex: 1, lineHeight: roomForIndianScript(place.description, 18) }]} numberOfLines={3}>
             {place.description}
           </FitText>
         </View>
@@ -140,30 +143,35 @@ export function NearbyPlaceCard({ onDelete, onEdit, place }: NearbyPlaceCardProp
 function NearbyPlaceModal({ onClose, place }: { onClose: () => void; place: PropertyLocalPlace }) {
   const { colors, type } = useTheme();
   const photos = place.photoUrl ? [place.photoUrl] : [];
+  // One Translate for the whole view (user, 2026-11-25).
+  const translation = useTranslation([place.name, ...place.subcategoryNames, place.addressText, place.description]);
   type Row = { icon: ReactNode; text: string };
   const rows = ([] as (Row | null)[]).concat([
-    place.addressText ? { icon: <MapPin color={colors.muted} size={15} strokeWidth={2.2} />, text: place.addressText } : null,
+    place.addressText ? { icon: <MapPin color={colors.muted} size={15} strokeWidth={2.2} />, text: translation.shown(place.addressText) } : null,
     place.phone ? { icon: <Phone color={colors.muted} size={15} strokeWidth={2.2} />, text: formatIndianPhone(place.phone) } : null,
-    place.description ? { icon: <Info color={colors.muted} size={15} strokeWidth={2.2} />, text: place.description } : null,
+    place.description ? { icon: <Info color={colors.muted} size={15} strokeWidth={2.2} />, text: translation.shown(place.description) } : null,
   ]).filter((row): row is Row => row !== null);
 
   return (
     <SheetShell
       belowTitle={
-        place.subcategoryNames.length > 0 ? (
-          <Text style={[type.modalDescription, { color: colors.muted }]}>{place.subcategoryNames.join(" · ")}</Text>
-        ) : undefined
+        <View style={{ gap: spacing.sm }}>
+          {place.subcategoryNames.length > 0 ? (
+            <Text style={[type.modalDescription, { color: colors.muted }]}>{place.subcategoryNames.map(translation.shown).join(" · ")}</Text>
+          ) : null}
+          <TranslateButton translation={translation} />
+        </View>
       }
       onClose={onClose}
       size="content"
-      title={place.name}
+      title={translation.shown(place.name)}
     >
       <View style={{ gap: spacing.md }}>
         {photos.length > 0 ? <ImageCarousel height={170} images={photos} radius={radii.card} /> : <PlacePhoto height={150} uri={null} />}
         {rows.map((row) => (
           <View key={row.text} style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm }}>
             <View style={{ paddingTop: 2 }}>{row.icon}</View>
-            <Text style={[type.modalDescription, { color: colors.inkSoft, flex: 1 }]}>{row.text}</Text>
+            <Text style={[type.modalDescription, { color: colors.inkSoft, flex: 1, lineHeight: roomForIndianScript(row.text, type.modalDescription.lineHeight ?? 20) }]}>{row.text}</Text>
           </View>
         ))}
         {rows.length === 0 ? (

@@ -130,19 +130,23 @@ export function PaymentDecisionModal({
       onBack={step === "evidence" ? () => setStep("ask") : undefined}
       onClose={onClose}
       size="content"
-      title={step === "ask" ? "Did the payment go through?" : "Anything to add?"}
+      // What it is about in the title, the question in the text under it (user, 2026-11-22).
+      title={step === "ask" ? "Resolve open payment" : "Anything to add?"}
     >
         {step === "ask" ? (
           <View style={{ gap: spacing.md }}>
-            <View style={{ gap: spacing.xs }}>
-              <Text style={[type.caption, { color: colors.muted, lineHeight: 18 }]}>
-                {formatMoneyPaise(intent.amountPaise)}, noted as{" "}
-                <Text style={{ fontFamily: fonts.mono }}>{intent.referenceCode}</Text>.
+            {/* An info modal's text size, not captions (user, 2026-11-22). */}
+            <View style={{ gap: spacing.sm }}>
+              <Text style={[type.modalDescription, { color: colors.inkSoft }]}>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold }}>{formatMoneyPaise(intent.amountPaise)}</Text>
+                {" for "}
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold }}>{intent.referenceCode}</Text>
+                {" has an open UPI payment attempt. Did the payment go through?"}
               </Text>
-              {/* Right under the amount, above the buttons (user, 2026-11-11). The
-                  attempt persisting is the whole design, and a tenant who closes
-                  this should know the bill will still be waiting on them. */}
-              <Text style={[type.caption, { color: colors.kicker, lineHeight: 17 }]}>
+              {/* Right under it, above the buttons (user, 2026-11-11). The attempt
+                  persisting is the whole design, and a tenant who closes this should
+                  know the bill will still be waiting on them. */}
+              <Text style={[type.modalDescription, { color: colors.muted }]}>
                 Closing this leaves the payment open, we will ask again next time.
               </Text>
             </View>

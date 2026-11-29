@@ -159,71 +159,17 @@ export function SingleOptionPicker<T extends string>({
       />
       {open ? (
         centered ? (
-          <CenterModal
-            animationType="fade"
-            navigationBarTranslucent
-            onRequestClose={() => setOpen(false)}
-            statusBarTranslucent
-            transparent
-            visible
-          >
-            {/* Closes only by its close button or a choice (user, 2026-09-29):
-                a tap on the scrim does nothing. */}
-            <View
-              style={{
-                alignItems: "center",
-                backgroundColor: colors.overlay,
-                flex: 1,
-                justifyContent: "center",
-                paddingHorizontal: spacing.xl,
-              }}
-            >
-              <View
-                style={{
-                  backgroundColor: colors.surface,
-                  borderCurve: "continuous",
-                  borderRadius: 14,
-                  overflow: "hidden",
-                  width: "100%",
-                }}
-              >
-                {/* The app's centred modal, as the filter modals are: black title, corner
-                    cross and the same side padding (user, 2026-11-01). */}
-                <HelpModalClose corner onClose={() => setOpen(false)} />
-                <View
-                  style={{
-                    alignItems: "center",
-                    flexDirection: "row",
-                    gap: spacing.sm,
-                    paddingLeft: spacing.lg,
-                    paddingRight: spacing.md,
-                    paddingVertical: spacing.sm,
-                  }}
-                >
-                  <ModalTitle style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 19 }}>
-                    {title ?? label}
-                  </ModalTitle>
-                </View>
-
-                {/* A gap under the title so the first row clears the corner cross
-                    (user, 2026-11-08). */}
-                <View style={{ paddingBottom: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.sm }}>
-                  {options.map((option) => (
-                    <PickerOptionRow
-                      icon={optionIcon?.(option.value)}
-                      key={option.value}
-                      label={option.label}
-                      onPress={() => {
-                        onChange(option.value);
-                        setOpen(false);
-                      }}
-                      selected={option.value === value}
-                    />
-                  ))}
-                </View>
-              </View>
-            </View>
-          </CenterModal>
+          <OptionDialog
+            onChoose={(choice) => {
+              onChange(choice);
+              setOpen(false);
+            }}
+            onClose={() => setOpen(false)}
+            optionIcon={optionIcon}
+            options={options}
+            title={title ?? label}
+            value={value}
+          />
         ) : (
           <SheetShell onClose={() => setOpen(false)} size={sheetSize} title={title ?? label}>
             <View>
@@ -316,7 +262,8 @@ function PickerField({
           numberOfLines={1}
           style={
             placeholder
-              ? [type.caption, { color: colors.muted, flex: 1 }]
+              // As every input's placeholder reads on a phone (user, 2026-11-21): semi-bold, the kicker grey.
+              ? { color: colors.kicker, flex: 1, fontFamily: fonts.sansSemiBold, fontSize: 15 }
               : { color: colors.ink, flex: 1, fontFamily: fonts.sansSemiBold, fontSize: 13 }
           }
         >
@@ -328,5 +275,92 @@ function PickerField({
 
       <FieldError message={error} />
     </View>
+  );
+}
+
+/**
+ * The app's centred options dialog: black title, corner cross, one row per
+ * option. Closes by the cross, a choice or the back button, never the scrim.
+ * Shared by the centred picker and the contact number chooser (user, 2026-11-15).
+ */
+export function OptionDialog<T extends string>({
+  onChoose,
+  onClose,
+  optionIcon,
+  options,
+  title,
+  value,
+}: {
+  onChoose: (value: T) => void;
+  onClose: () => void;
+  optionIcon?: (value: T) => ReactNode;
+  options: PickerOption<T>[];
+  title: string;
+  value?: T | null;
+}) {
+  const { colors, fonts } = useTheme();
+  return (
+    <CenterModal
+      animationType="fade"
+      navigationBarTranslucent
+      onRequestClose={onClose}
+      statusBarTranslucent
+      transparent
+      visible
+    >
+      {/* Closes only by its close button or a choice (user, 2026-09-29):
+          a tap on the scrim does nothing. */}
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: colors.overlay,
+          flex: 1,
+          justifyContent: "center",
+          paddingHorizontal: spacing.xl,
+        }}
+      >
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderCurve: "continuous",
+            borderRadius: 14,
+            overflow: "hidden",
+            width: "100%",
+          }}
+        >
+          {/* The app's centred modal, as the filter modals are: black title, corner
+              cross and the same side padding (user, 2026-11-01). */}
+          <HelpModalClose corner onClose={onClose} />
+          <View
+            style={{
+              alignItems: "center",
+              flexDirection: "row",
+              gap: spacing.sm,
+              paddingLeft: spacing.lg,
+              paddingRight: spacing.md,
+              paddingVertical: spacing.sm,
+            }}
+          >
+            <ModalTitle style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 19 }}>
+              {title}
+            </ModalTitle>
+          </View>
+
+          {/* A gap under the title so the first row clears the corner cross
+              (user, 2026-11-08). */}
+          <View style={{ paddingBottom: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.sm }}>
+            {options.map((option) => (
+              <PickerOptionRow
+                icon={optionIcon?.(option.value)}
+                key={option.value}
+                label={option.label}
+                onPress={() => onChoose(option.value)}
+                selected={option.value === value}
+              />
+            ))}
+          </View>
+        </View>
+      </View>
+    </CenterModal>
   );
 }

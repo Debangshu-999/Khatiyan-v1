@@ -12,8 +12,10 @@ function DeltaLine({ delta }: { delta: Delta }) {
   const Icon = delta.direction === "up" ? ArrowUpRight : ArrowDownRight;
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: 2 }}>
-      <Icon color={color} size={13} strokeWidth={2.2} />
-      <Text style={{ color, fontFamily: fonts.sans, fontSize: 12 }}>{delta.text}</Text>
+      {/* Bold, so the change reads at a glance (user, 2026-11-22). */}
+      {/* Smaller again, still bold (user, 2026-11-22). */}
+      <Icon color={color} size={12} strokeWidth={2.8} />
+      <Text style={{ color, fontFamily: fonts.sansBold, fontSize: 11 }}>{delta.text}</Text>
     </View>
   );
 }

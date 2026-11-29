@@ -84,6 +84,7 @@ spring:
       - classpath:db/migration/food
       - classpath:db/migration/analytics
       - classpath:db/migration/booking
+      - classpath:db/migration/support
       - classpath:db/migration/mail
 
   modulith:
@@ -186,6 +187,10 @@ resilience4j:
         automatic-transition-from-open-to-half-open-enabled: true
 
 app:
+  support:
+    # Where Report a problem mails each report (2026-11-28). A system variable: set SUPPORT_EMAIL in the
+    # environment, as a -D property, or in .env. Blank = reports are saved, no mail is queued (a WARN says so).
+    email: ${SUPPORT_EMAIL:}
   cache:
     # Seals personal data written into Valkey (2026-10-27). Empty = a random key per backend start, which is
     # fine for one backend copy. Several copies must share one: 32 bytes, base64, from the environment.
@@ -482,6 +487,10 @@ app:
     # a tenant spending somebody else's balance.
     max-attempts-per-day: ${VERIFICATION_MAX_ATTEMPTS_PER_DAY:5}
     resend-cooldown-seconds: ${VERIFICATION_RESEND_COOLDOWN_SECONDS:60}
+    # The e-Aadhaar PDF check (2026-11-28): a few runs an hour per tenant,
+    # counted in Valkey, apart from the attempts an owner grants.
+    aadhaar-file:
+      max-per-hour: ${VERIFICATION_AADHAAR_FILE_MAX_PER_HOUR:5}
     # What the DEV provider says the tenant is called. Set it to the name on the
     # tenancy you are testing with and the strict match passes, instead of
     # having to name a test tenant "DEV TEST USER". Ignored by every real
@@ -561,6 +570,11 @@ app:
   notification:
     push-delivery-cron: ${NOTIFICATION_PUSH_DELIVERY_CRON:0 */1 * * * *}
     push-delivery-zone: ${NOTIFICATION_PUSH_DELIVERY_ZONE:Asia/Kolkata}
+    fcm:
+      # Path to the Firebase service-account key (Settings → Service accounts),
+      # kept outside the repo. Blank = no push to Android phones; the in-app
+      # feed works either way. Set but unreadable = the app refuses to start.
+      credentials-file: ${FCM_CREDENTIALS_FILE:}
     cleanup-cron: ${NOTIFICATION_CLEANUP_CRON:0 0 0 * * *}
     cleanup-zone: ${NOTIFICATION_CLEANUP_ZONE:Asia/Kolkata}
   reminder:

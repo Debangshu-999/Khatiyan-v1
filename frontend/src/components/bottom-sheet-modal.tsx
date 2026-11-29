@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SHEET_CLOSE_GAP, SHEET_CLOSE_SIZE } from "@/components/help-modal-header";
 import { holdKeyboardForModal } from "@/components/keyboard-intent";
+import { useLeavableSurface } from "@/components/leave-on-stale";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 
@@ -70,6 +71,9 @@ export function BottomSheetModal({ children, dismissOnDrag = true, onDismissStar
 
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
+  // The whole-app failure screen closes this too (user, 2026-11-29), only
+  // while it is actually showing.
+  useLeavableSurface(() => dismissRef.current(), visible);
   const dragStart = useRef(0);
   const drag = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => !closing.current,

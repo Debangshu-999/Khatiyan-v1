@@ -26,7 +26,7 @@ public enum NotificationAudience {
             return null;
         }
         return switch (subtype) {
-            case CONCERN_RAISED, CONCERN_ASSIGNED, CONCERN_REOPENED,
+            case CONCERN_RAISED, CONCERN_ASSIGNED, CONCERN_REOPENED, CONCERN_ESCALATION_REMINDER,
                     TENANCY_EXIT_REQUESTED, TENANCY_EXIT_CANCELLED,
                     // Who is away is the property's to know (2026-11-08).
                     TENANCY_STAY_OUT_DECLARED, TENANCY_STAY_OUT_CHANGED, TENANCY_STAY_OUT_CANCELLED,
@@ -44,6 +44,9 @@ public enum NotificationAudience {
                     // makes, so it lands in their workspace — same shape as
                     // an exit request.
                     TENANCY_ROOM_CHANGE_REQUESTED,
+                    // A disputed move-in checklist is management's to resolve (2026-11-21).
+                    MOVE_IN_CHECKLIST_DISPUTED,
+                    MOVE_IN_CHECKLIST_DISPUTE_REMINDER,
                     // Someone asking about the property is the owner's to answer.
                     ENQUIRY_RECEIVED,
                     // Being given an enquiry to handle, and the owner's daily
@@ -108,7 +111,11 @@ public enum NotificationAudience {
                     // The rest of the food notices (P1.5.h, 2026-11-08), told
                     // only to tenants on a plan, read in their stay.
                     FOOD_DISH_UNAVAILABLE, FOOD_DISH_AVAILABLE, FOOD_MENU_CHANGED,
-                    FOOD_MEAL_TIMINGS_CHANGED -> TENANT;
+                    FOOD_MEAL_TIMINGS_CHANGED,
+                    // The answer to their checklist dispute, theirs to check and accept.
+                    MOVE_IN_CHECKLIST_RESOLVED,
+                    // Sent to both sides with an explicit audience; the tenant's is the default.
+                    MOVE_IN_CHECKLIST_LAPSED -> TENANT;
             // Account-level, like the other auth subtypes: a sign-in belongs to
             // the PERSON, not to a property workspace. Someone with both an
             // owner and a tenant account must see it in whichever they are in.

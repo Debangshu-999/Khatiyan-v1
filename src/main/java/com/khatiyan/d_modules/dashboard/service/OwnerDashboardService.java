@@ -189,7 +189,23 @@ public class OwnerDashboardService {
                 visitModule.attentionForProperty(propertyId),
                 enquiryModule.attentionForProperty(propertyId),
                 recentActivity,
+                buildMoveInDisputes(propertyId, rooms, activeTenancies),
                 Instant.now());
+    }
+
+    /** Disputed move-in checklists, named from the stays already loaded here: no extra read per row. */
+    private List<com.khatiyan.d_modules.dashboard.api.dto.MoveInDisputeItem> buildMoveInDisputes(
+            UUID propertyId, List<RoomResponse> rooms, List<TenancyResponse> activeTenancies) {
+        Map<UUID, String> roomNumbers = rooms.stream()
+                .collect(Collectors.toMap(RoomResponse::id, RoomResponse::roomNumber, (first, second) -> first));
+        Map<UUID, TenancyResponse> stays = activeTenancies.stream()
+                .collect(Collectors.toMap(TenancyResponse::id, stay -> stay, (first, second) -> first));
+        return tenancyModule.disputedMoveInChecklists(propertyId).stream()
+                .map(stays::get)
+                .filter(java.util.Objects::nonNull)
+                .map(stay -> new com.khatiyan.d_modules.dashboard.api.dto.MoveInDisputeItem(
+                        stay.id(), stay.tenantName(), roomNumbers.get(stay.roomId())))
+                .toList();
     }
 
     private List<BlockedBookingItem> buildBlockedBookings(UUID propertyId, List<RoomResponse> rooms) {
@@ -309,6 +325,18 @@ public class OwnerDashboardService {
             }
         }
         return count;
+    }
+
+    /**
+     * Stays starting today, the Live digest's Move-ins (user, 2026-11-29). An
+     * unsigned agreement has not moved in yet, so it is left out, as the
+     * Move-ins screen leaves it out.
+     */
+    static long countMoveInsToday(List<TenancyResponse> activeTenancies, LocalDate today) {
+        return activeTenancies.stream()
+                .filter(tenancy -> tenancy.startDate() != null && tenancy.startDate().isEqual(today))
+                .filter(tenancy -> tenancy.status() != com.khatiyan.d_modules.tenancy.model.TenancyStatus.PENDING_ACCEPTANCE)
+                .count();
     }
 
     /** Current stays due today, by the same checkout date used by the tenancy list. */
@@ -445,9 +473,7 @@ public class OwnerDashboardService {
             List<TenancyResponse> inactiveTenancies,
             List<TenancyExitRequestResponse> exitRequests,
             LocalDate today) {
-        long startedToday = activeTenancies.stream()
-                .filter(tenancy -> tenancy.startDate() != null && tenancy.startDate().isEqual(today))
-                .count();
+        long startedToday = countMoveInsToday(activeTenancies, today);
         return new TodayDigest(
                 billing.paymentsMadeToday(),
                 billing.paymentsMadeTodayPaise(),
@@ -537,7 +563,9 @@ public class OwnerDashboardService {
                 pendingDepositSettlements,
                 newEnquiries,
                 salaryPaymentsDue,
-                agreementsPendingAcceptance);
+                agreementsPendingAcceptance,
+                concern.stalledEscalated(),
+                billing.oldestOverdueMonth());
     }
 
     private ConcernQueueSummary buildConcernQueue(ConcernDashboardSummary concern) {

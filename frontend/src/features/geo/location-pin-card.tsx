@@ -1,4 +1,4 @@
-import { ImageBackground, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { ChevronRight, MapPin, MapPinCheck } from "lucide-react-native";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
@@ -6,6 +6,7 @@ import { cardShadow, softShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
+import { MapIllustration } from "@/components/map-illustration";
 
 /** "Madhapur, Hyderabad · 500081" from the form's own fields, or null. */
 export function addressSummaryLine(area: string, city: string, pincode: string): string | null {
@@ -16,8 +17,6 @@ export function addressSummaryLine(area: string, city: string, pincode: string):
   }
   return locality || pin || null;
 }
-
-const NEARBY_MAP_PREVIEW = require("../../../assets/images/nearby-map-preview.png");
 
 /**
  * Entry card for the map location picker used by the property forms.
@@ -87,7 +86,7 @@ export function LocationPinCard({
       <ChevronRight color={pinned ? colors.kicker : colors.primary} size={18} strokeWidth={2.4} />
   );
 
-  // On the Manage nearby places map, with the words on frosted panels so they read over it.
+  // On a drawn street map (MapIllustration), with the words on frosted panels so they read over it.
   if (raised) {
     return (
       <AnimatedPressable
@@ -95,12 +94,8 @@ export function LocationPinCard({
         onPress={onPress}
         style={{ borderCurve: "continuous", borderRadius: radii.card, ...cardShadow(colors.shadow) }}
       >
-        <ImageBackground
-          imageStyle={{ borderRadius: radii.card }}
-          resizeMode="cover"
-          source={NEARBY_MAP_PREVIEW}
-          style={{ borderColor: colors.borderStrong, borderRadius: radii.card, borderWidth: 1, overflow: "hidden" }}
-        >
+        <View style={{ borderColor: colors.borderStrong, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden" }}>
+          <MapIllustration />
           <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md, padding: spacing.md }}>
             {disc}
             <View style={{ backgroundColor: frost, borderRadius: 8, flex: 1, paddingHorizontal: spacing.sm, paddingVertical: 3 }}>
@@ -108,7 +103,7 @@ export function LocationPinCard({
             </View>
             {chevron}
           </View>
-        </ImageBackground>
+        </View>
       </AnimatedPressable>
     );
   }

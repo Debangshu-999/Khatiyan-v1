@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.tenancy.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.util.HashMap;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +55,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class TenancyRoomChangeRequestService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private static final ZoneId REQUEST_ZONE = ZoneId.of("Asia/Kolkata");
 
@@ -109,7 +121,7 @@ public class TenancyRoomChangeRequestService {
         ensureNoBlockingExitRequest(tenancy.getId());
         TenancyRoomChangeRequest superseded = roomChangeRequestRepository
                 .findFirstByTenancyIdOrderByCreatedAtDesc(tenancy.getId())
-                .filter(previous -> previous.allowsReRaiseAt(Instant.now()))
+                .filter(previous -> previous.allowsReRaiseAt(Instant.now(clock)))
                 .orElse(null);
 
         if (tenancy.getRoomId().equals(targetRoomId)) {
@@ -117,7 +129,7 @@ public class TenancyRoomChangeRequestService {
         }
 
         BillingCycleResponse cycle = billingModule.getCurrentMyRentCycle(
-                tenantUserId, LocalDate.now(REQUEST_ZONE));
+                tenantUserId, LocalDate.now(clock.withZone(REQUEST_ZONE)));
         RoomResponse targetRoom = propertyModule.getActiveRoom(tenancy.getPropertyId(), targetRoomId);
         validateTargetRoom(tenancy, targetRoom);
 
@@ -203,7 +215,7 @@ public class TenancyRoomChangeRequestService {
             throw new ValidationException("This room change has a future tenant booked into the bed it will free");
         }
 
-        request.revertApproval(Instant.now());
+        request.revertApproval(Instant.now(clock));
         propertyModule.releaseRoomSlotReservation(request.getPropertyId(), request.getTargetRoomId());
         log.info(
                 "Tenancy room change approval reverted and target bed released requestId={} actorUserId={} targetRoomId={}",
@@ -361,7 +373,7 @@ public class TenancyRoomChangeRequestService {
             tenancyService.reportBookedMoveFailed(request.getId());
             return;
         }
-        request.cancelAfterExecutionFailure(Instant.now(), reason);
+        request.cancelAfterExecutionFailure(Instant.now(clock), reason);
         propertyModule.releaseRoomSlotReservation(request.getPropertyId(), request.getTargetRoomId());
         log.warn(
                 "Scheduled room change cancelled and target bed released requestId={} reason={}",
@@ -439,7 +451,7 @@ public class TenancyRoomChangeRequestService {
             throw new ValidationException("Only approved room change requests can be executed");
         }
 
-        if (request.getEffectiveTransferDate().isAfter(LocalDate.now(REQUEST_ZONE))) {
+        if (request.getEffectiveTransferDate().isAfter(LocalDate.now(clock.withZone(REQUEST_ZONE)))) {
             throw new ValidationException("Room change request is not due for execution");
         }
 
@@ -495,7 +507,7 @@ public class TenancyRoomChangeRequestService {
      * rejected and raised again, which gives it a fresh date.
      */
     private void ensureTransferDateAhead(TenancyRoomChangeRequest request) {
-        if (!request.getEffectiveTransferDate().isAfter(LocalDate.now(REQUEST_ZONE))) {
+        if (!request.getEffectiveTransferDate().isAfter(LocalDate.now(clock.withZone(REQUEST_ZONE)))) {
             throw new ValidationException(
                     "This request's move date has already passed. Reject it and ask the tenant to raise a new"
                             + " room change.");

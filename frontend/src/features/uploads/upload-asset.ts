@@ -64,7 +64,11 @@ export type UploadTarget =
   /** The same paper agreement as a PDF (2026-10-28). */
   | "AGREEMENT_DOCUMENT"
   /** A photo of the room on its move-in checklist (2026-10-29). */
-  | "MOVE_IN_PHOTO";
+  | "MOVE_IN_PHOTO"
+  /** A room's electricity meter, kept with its units entry (2026-11-22). */
+  | "METER_PHOTO"
+  /** A screenshot or photo sent with a problem report (2026-11-28). */
+  | "BUG_REPORT_PHOTO";
 
 type UploadSignature = {
   cloudName: string;

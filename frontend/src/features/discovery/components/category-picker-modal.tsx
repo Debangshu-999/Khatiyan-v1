@@ -261,10 +261,6 @@ export function CategoryPickerModal({
                     style={{ backgroundColor: colors.surfaceSunken, borderColor: colors.border, borderRadius: 10, borderWidth: 1, color: colors.ink, fontFamily: fonts.sans, fontSize: 14, minHeight: 44, paddingHorizontal: spacing.sm }}
                     value={categoryName}
                   />
-                  <View style={{ flexDirection: "row", gap: spacing.xs }}>
-                    <PillButton disabled={catState.isLoading} label={catState.isLoading ? "Creating…" : "Create category"} onPress={() => void addCategory()} primary />
-                    <PillButton label="Cancel" onPress={() => { setAddingCategory(false); setCategoryName(""); }} />
-                  </View>
                 </View>
               ) : (
                 <AnimatedPressable
@@ -279,7 +275,30 @@ export function CategoryPickerModal({
             ) : null}
           </ScrollView>
 
-          {!isFilter ? (
+          {/* While a new category is being named, Done gives way to Cancel and Create in
+              one row, and comes back once it is created or cancelled (user, 2026-11-27). */}
+          {!isFilter && addingCategory ? (
+            <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
+              <AnimatedPressable
+                accessibilityRole="button"
+                onPress={() => { setAddingCategory(false); setCategoryName(""); }}
+                style={{ alignItems: "center", backgroundColor: colors.surface, borderColor: colors.primary, borderRadius: 14, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: 46 }}
+              >
+                <Text style={{ color: colors.primary, fontFamily: fonts.sansBold, fontSize: 14 }}>Cancel</Text>
+              </AnimatedPressable>
+              <AnimatedPressable
+                accessibilityRole="button"
+                disabled={catState.isLoading || !categoryName.trim()}
+                onPress={() => void addCategory()}
+                style={{ alignItems: "center", backgroundColor: colors.primary, borderRadius: 14, flex: 1, justifyContent: "center", minHeight: 46, opacity: catState.isLoading || !categoryName.trim() ? 0.55 : 1 }}
+              >
+                <Text style={{ color: colors.onPrimary, fontFamily: fonts.sansBold, fontSize: 14 }}>
+                  {catState.isLoading ? "Creating…" : "Create"}
+                </Text>
+              </AnimatedPressable>
+            </View>
+          ) : null}
+          {!isFilter && !addingCategory ? (
             <AnimatedPressable
               accessibilityRole="button"
               onPress={onClose}

@@ -190,6 +190,7 @@ class VerificationServiceTest {
                 null,
                 false,
                 false,
+                false,
                 false)));
     }
 
@@ -200,7 +201,7 @@ class VerificationServiceTest {
     // ---- ordering -----------------------------------------------------------
 
     @Test
-    void orderingAsksTheBalanceBeforeCommittingAnything() {
+    void anAadhaarOrderNeverTouchesTheWallet() {
         service.order(
                 tenancyId,
                 ownerUserId,
@@ -209,10 +210,22 @@ class VerificationServiceTest {
                 Map.of(ServiceCode.AADHAAR, 3),
                 ownerUserId);
 
-        // Three attempts at Rs 15, checked against the owner's limits before a
-        // single row is written.
-        verify(serviceBalance).ensureCanOrder(eq(ownerUserId), anyLong(), eq(4_500L));
+        // Aadhaar is checked offline and costs nothing (user, 2026-11-28): no
+        // hold, no balance check, so even an owner with dues or a locked wallet
+        // can order it.
+        verify(serviceBalance, never()).ensureCanOrder(any(), anyLong(), anyLong());
         verify(grantRepository).save(any());
+    }
+
+    /** Open Aadhaar checks hold nothing against the owner's balance. */
+    @Test
+    void openAadhaarChecksAreNotHeldAgainstTheBalance() {
+        VerificationGrant aadhaar = VerificationGrant.order(
+                tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, ServiceCode.AADHAAR, 0, ownerUserId);
+        when(grantRepository.findByOwnerUserIdAndStatus(ownerUserId, VerificationGrantStatus.PENDING))
+                .thenReturn(List.of(aadhaar));
+
+        assertThat(service.committedPaiseFor(ownerUserId)).isZero();
     }
 
     /** Superseded by the Aadhaar App. Nothing is written or checked for it. */
@@ -274,7 +287,7 @@ class VerificationServiceTest {
                 .isEqualTo("VERIFICATION_NO_LINKED_MOBILE");
 
         verify(serviceBalance, never()).spendForService(any(), any(), any(), anyString(), any());
-        assertThat(grant.attemptsRemaining()).isEqualTo(2);
+        assertThat(grant.getAttemptsUsed()).isEqualTo(0);
     }
 
     /** A code that was sent and never used still cost a text message. */
@@ -315,11 +328,12 @@ class VerificationServiceTest {
         assertThat(grant.getAdultAtVerification()).isTrue();
         // The record replaces what was typed, and the fields close behind it.
         // No address: it is not part of verification (2026-09-27).
-        verify(authModule).applyVerifiedIdentity(
+        verify(authModule).earnVerifiedTenantBadge(
                 eq(tenantUserId),
                 eq("DEV TEST USER"),
                 eq(LocalDate.of(1995, 6, 15)),
                 eq(null),
+                any(),
                 eq("AADHAAR_OKYC"),
                 any());
     }
@@ -341,7 +355,7 @@ class VerificationServiceTest {
         // Kept, because it is the most useful thing we can tell the owner.
         assertThat(grant.getVerifiedName()).isEqualTo("DEV TEST USER");
         assertThat(grant.getNameMatched()).isFalse();
-        verify(authModule, never()).applyVerifiedIdentity(any(), any(), any(), any(), any(), any());
+        verify(authModule, never()).earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -352,7 +366,7 @@ class VerificationServiceTest {
         VerificationResult result = service.submitOtp(attempt.getId(), tenantUserId, "000000");
 
         assertThat(result.verified()).isFalse();
-        verify(authModule, never()).applyVerifiedIdentity(any(), any(), any(), any(), any(), any());
+        verify(authModule, never()).earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -445,7 +459,7 @@ class VerificationServiceTest {
     }
 
     @Test
-    void openingASessionChargesTheOwnerOnceAndReturningReusesIt() {
+    void openingASessionCostsNothingAndReturningReusesIt() {
         tenantIsCalled("DEV TEST USER");
         VerificationGrant appGrant = appGrant();
 
@@ -455,9 +469,9 @@ class VerificationServiceTest {
         assertThat(again.getId()).isEqualTo(first.getId());
         assertThat(first.getStatus()).isEqualTo(VerificationAttemptStatus.AWAITING_CONSENT);
         assertThat(first.getIntentUrl()).contains("/api/v1/verification/dev-sessions/");
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(1);
-        verify(serviceBalance, org.mockito.Mockito.times(1))
-                .spendForService(eq(ownerUserId), eq(ServiceCode.AADHAAR), any(), anyString(), eq(tenantUserId));
+        assertThat(appGrant.getAttemptsUsed()).isEqualTo(1);
+        // Aadhaar is free (2026-11-28): no charge on any route.
+        verify(serviceBalance, never()).spendForService(any(), any(), any(), anyString(), any());
     }
 
     /** The DEV stand-in forgets sessions on a restart. A forgotten one is not handed back. */
@@ -472,7 +486,7 @@ class VerificationServiceTest {
 
         assertThat(second.getId()).isNotEqualTo(first.getId());
         assertThat(first.getStatus()).isEqualTo(VerificationAttemptStatus.EXPIRED);
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(1);
+        assertThat(appGrant.getAttemptsUsed()).isEqualTo(1);
     }
 
     @Test
@@ -498,11 +512,12 @@ class VerificationServiceTest {
         assertThat(appGrant.getFaceMatched()).isTrue();
         assertThat(appGrant.getPhoneMatched()).isTrue();
         assertThat(attempt.getStatus()).isEqualTo(VerificationAttemptStatus.SUCCEEDED);
-        verify(authModule).applyVerifiedIdentity(
+        verify(authModule).earnVerifiedTenantBadge(
                 eq(tenantUserId),
                 eq("DEV TEST USER"),
                 eq(LocalDate.of(1995, 6, 15)),
                 eq(Gender.FEMALE),
+                any(),
                 eq("AADHAAR"),
                 any());
         // The credential carried an address. It is neither adopted nor kept.
@@ -523,7 +538,7 @@ class VerificationServiceTest {
         service.handleCallback(token, body);
 
         verify(authModule, org.mockito.Mockito.times(1))
-                .applyVerifiedIdentity(any(), any(), any(), any(), any(), any());
+                .earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
     }
 
     /** Seen 2026-09-27: a status callback must not fail the attempt it arrives for. */
@@ -556,8 +571,8 @@ class VerificationServiceTest {
         assertThat(attempt.getStatus()).isEqualTo(VerificationAttemptStatus.FAILED);
         assertThat(attempt.getFailureReason()).contains("face check");
         assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.PENDING);
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(1);
-        verify(authModule, never()).applyVerifiedIdentity(any(), any(), any(), any(), any(), any());
+        assertThat(appGrant.getAttemptsUsed()).isEqualTo(1);
+        verify(authModule, never()).earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -570,7 +585,7 @@ class VerificationServiceTest {
 
         assertThat(attempt.getStatus()).isEqualTo(VerificationAttemptStatus.FAILED);
         assertThat(attempt.getFailureReason()).contains("does not match");
-        verify(authModule, never()).applyVerifiedIdentity(any(), any(), any(), any(), any(), any());
+        verify(authModule, never()).earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -590,19 +605,20 @@ class VerificationServiceTest {
      * charged, but the tenant gets the try back.
      */
     @Test
-    void anExpiredSessionKeepsTheChargeButGivesTheTryBack() {
+    void anExpiredSessionGivesTheTryBack() {
         tenantIsCalled("DEV TEST USER");
         VerificationGrant appGrant = appGrant();
         VerificationAttempt attempt = service.startAadhaarSession(appGrant.getId(), tenantUserId);
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(1);
+        assertThat(appGrant.getAttemptsUsed()).isEqualTo(1);
 
         Clock later = Clock.fixed(NOW.plus(properties.getSessionValidityMinutes() + 1, ChronoUnit.MINUTES),
                 ZoneId.of("Asia/Kolkata"));
         assertThat(serviceAt(later).expireStaleSessions()).isEqualTo(1);
 
         assertThat(attempt.getStatus()).isEqualTo(VerificationAttemptStatus.EXPIRED);
-        assertThat(attempt.isCharged()).isTrue();
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(2);
+        // Nothing was charged: Aadhaar is free (2026-11-28).
+        assertThat(attempt.isCharged()).isFalse();
+        assertThat(appGrant.getAttemptsUsed()).isEqualTo(0);
     }
 
     /** Seen 2026-09-27: a check on a cancelled stay stayed open beside the next stay's. */
@@ -626,7 +642,7 @@ class VerificationServiceTest {
 
         assertThat(attempt.getStatus()).isEqualTo(VerificationAttemptStatus.FAILED);
         assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.CANCELLED);
-        verify(authModule, never()).applyVerifiedIdentity(any(), any(), any(), any(), any(), any());
+        verify(authModule, never()).earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -636,79 +652,130 @@ class VerificationServiceTest {
         assertThat(VerificationService.maskedPhoneMatches("+919800000002", null)).isNull();
     }
 
-    // ---- the owner provides more attempts --------------------------------------
+    // ---- Aadhaar has no limit on tries (user, 2026-11-28) ------------------------
 
-    /** Owner's decision, 2026-09-27: no request flow, the owner adds them from the stay's card. */
+    /** Checked offline for free, so it never runs out: the tenant tries until they pass. */
     @Test
-    void addingAttemptsReopensAnExhaustedCheck() {
-        VerificationGrant appGrant = VerificationGrant.order(
-                tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, ServiceCode.AADHAAR, 1, ownerUserId);
-        appGrant.useAttempt();
-        assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.EXHAUSTED);
-        when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of(appGrant));
+    void anAadhaarCheckNeverRunsOut() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
 
-        service.addAttempts(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId,
-                Map.of(ServiceCode.AADHAAR, 2), ownerUserId);
+        for (int tries = 0; tries < 6; tries++) {
+            service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("SOMEONE ELSE", "9999"));
+        }
 
         assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.PENDING);
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(2);
-        verify(serviceBalance).ensureCanOrder(eq(ownerUserId), anyLong(), eq(3_000L));
+        VerificationService.AttemptStatus passed =
+                service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("DEV TEST USER", "0002"));
+        assertThat(passed.attempt().getStatus()).isEqualTo(VerificationAttemptStatus.SUCCEEDED);
+        assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.VERIFIED);
     }
 
-    /** A top-up, never a new order: the check must have been given at onboarding. */
+    /** Nothing to top up on a check without a limit. */
     @Test
-    void aCheckNotGivenToTheTenantCannotBeTopped() {
-        when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of());
-
+    void anAadhaarCheckTakesNoTopUp() {
         assertThatThrownBy(() -> service.addAttempts(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId,
-                Map.of(ServiceCode.AADHAAR, 3), ownerUserId))
+                Map.of(ServiceCode.AADHAAR, 2), ownerUserId))
                 .isInstanceOf(BusinessException.class)
                 .extracting(problem -> ((BusinessException) problem).getCode())
-                .isEqualTo("VERIFICATION_NOT_ORDERED");
+                .isEqualTo("VERIFICATION_NO_LIMIT");
         verify(grantRepository, never()).save(any());
     }
 
-    /** Owner's rule: only once the tenant has none left, never on top of unused ones. */
-    @Test
-    void aCheckWithAttemptsLeftCannotBeTopped() {
-        VerificationGrant appGrant = VerificationGrant.order(
-                tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, ServiceCode.AADHAAR, 2, ownerUserId);
-        when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of(appGrant));
-
-        assertThatThrownBy(() -> service.addAttempts(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId,
-                Map.of(ServiceCode.AADHAAR, 1), ownerUserId))
-                .isInstanceOf(BusinessException.class)
-                .extracting(problem -> ((BusinessException) problem).getCode())
-                .isEqualTo("VERIFICATION_ATTEMPTS_LEFT");
-        assertThat(appGrant.attemptsRemaining()).isEqualTo(2);
-        verify(serviceBalance, never()).ensureCanOrder(any(), anyLong(), anyLong());
-    }
-
-    @Test
-    void aPassedCheckGetsNoMoreAttempts() {
-        VerificationGrant appGrant = VerificationGrant.order(
-                tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, ServiceCode.AADHAAR, 1, ownerUserId);
-        appGrant.markVerified("DEV TEST USER", LocalDate.of(1995, 6, 15), null, null, null, null, null, true, NOW);
-        when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of(appGrant));
-
-        assertThatThrownBy(() -> service.addAttempts(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId,
-                Map.of(ServiceCode.AADHAAR, 1), ownerUserId))
-                .isInstanceOf(BusinessException.class)
-                .extracting(problem -> ((BusinessException) problem).getCode())
-                .isEqualTo("VERIFICATION_ALREADY_DONE");
-        verify(serviceBalance, never()).ensureCanOrder(any(), anyLong(), anyLong());
-    }
-
-    @Test
-    void theRetiredOtpCheckCannotBeTopped() {
-        assertThatThrownBy(() -> service.addAttempts(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId,
-                Map.of(ServiceCode.AADHAAR_OKYC, 1), ownerUserId))
-                .isInstanceOf(BusinessException.class)
-                .extracting(problem -> ((BusinessException) problem).getCode())
-                .isEqualTo("VERIFICATION_SERVICE_RETIRED");
-    }
-
     // ---- signing gate -------------------------------------------------------
+
+    // ---- the verified details hold until signing (user, 2026-11-28) -------------
+
+    private VerificationGrant verifiedAadhaar(LocalDate dob, com.khatiyan.a_auth.model.Gender gender) {
+        VerificationGrant aadhaar = VerificationGrant.order(
+                tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, ServiceCode.AADHAAR, 0, ownerUserId);
+        aadhaar.markVerified("DEV TEST USER", dob, "1234", java.math.BigDecimal.ONE, null, null, true, true,
+                Instant.parse("2026-11-28T05:00:00Z"));
+        aadhaar.recordCredentialExtras(gender, null);
+        when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of(aadhaar));
+        return aadhaar;
+    }
+
+    private void accountHolds(LocalDate dob, com.khatiyan.a_auth.model.Gender gender) {
+        when(authModule.findIdentity(tenantUserId)).thenReturn(Optional.of(new UserIdentityResponse(
+                tenantUserId, "DEV TEST USER", "+919800000002", null, false, null, null,
+                dob, gender, true, true, true, false)));
+    }
+
+    @Test
+    void unchangedDetailsPassTheSigningCheck() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        accountHolds(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+
+        service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId);
+    }
+
+    @Test
+    void aChangedDateOfBirthAndGenderStopSigning() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        accountHolds(LocalDate.of(1996, 1, 1), com.khatiyan.a_auth.model.Gender.FEMALE);
+
+        assertThatThrownBy(() -> service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Your date of birth and gender have changed from your verified Aadhaar details, "
+                        + "so the agreement cannot be signed.")
+                .extracting(problem -> ((BusinessException) problem).getCode())
+                .isEqualTo("VERIFIED_IDENTITY_CHANGED");
+    }
+
+    @Test
+    void aChangedDateOfBirthAloneIsNamed() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        accountHolds(LocalDate.of(1996, 1, 1), com.khatiyan.a_auth.model.Gender.MALE);
+
+        assertThatThrownBy(() -> service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId))
+                .hasMessageStartingWith("Your date of birth has changed from your verified Aadhaar details");
+    }
+
+    /** The name drifting off the verified one stops signing too (user, 2026-11-28). */
+    @Test
+    void aChangedNameStopsSigning() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        when(authModule.findIdentity(tenantUserId)).thenReturn(Optional.of(new UserIdentityResponse(
+                tenantUserId, "SOMEONE ELSE", "+919800000002", null, false, null, null,
+                LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE, true, true, true, false)));
+
+        assertThatThrownBy(() -> service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId))
+                .hasMessage("Your name has changed from your verified Aadhaar details, so the agreement cannot be signed.");
+    }
+
+    @Test
+    void allThreeChangedAreNamedTogether() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        when(authModule.findIdentity(tenantUserId)).thenReturn(Optional.of(new UserIdentityResponse(
+                tenantUserId, "SOMEONE ELSE", "+919800000002", null, false, null, null,
+                LocalDate.of(1996, 1, 1), com.khatiyan.a_auth.model.Gender.FEMALE, true, true, true, false)));
+
+        assertThatThrownBy(() -> service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId))
+                .hasMessage("Your name, date of birth and gender have changed from your verified Aadhaar details, "
+                        + "so the agreement cannot be signed.");
+    }
+
+    /** Spacing and capitals are not a change of name. */
+    @Test
+    void theSameNameInOtherCapitalsOrSpacingPasses() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        when(authModule.findIdentity(tenantUserId)).thenReturn(Optional.of(new UserIdentityResponse(
+                tenantUserId, "  Dev  Test User ", "+919800000002", null, false, null, null,
+                LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE, true, true, true, false)));
+
+        service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId);
+    }
+
+    /** A check that returned no gender (the OTP one) leaves gender out of it. */
+    @Test
+    void aGenderTheCheckNeverReturnedIsNotCompared() {
+        verifiedAadhaar(LocalDate.of(1995, 6, 15), null);
+        accountHolds(LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.FEMALE);
+
+        service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId);
+    }
+
 
     /** An owner who asked for nothing has not blocked their tenant from signing. */
     @Test
@@ -723,5 +790,200 @@ class VerificationServiceTest {
         when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of(grant));
 
         assertThat(service.isSatisfied(tenancyId)).isFalse();
+    }
+
+    // ---- e-Aadhaar or card photo (2026-11-28) ----------------------------------
+
+    /** What a read e-Aadhaar gives: a genuine, UIDAI-signed QR's details. */
+    private static com.khatiyan.d_modules.verification.provider.CredentialOutcome fromFile(String name, String mobileLastFour) {
+        return new com.khatiyan.d_modules.verification.provider.CredentialOutcome(
+                true, null, name, LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE,
+                mobileLastFour, "1234", null, null, null);
+    }
+
+    @Test
+    void aGenuineAadhaarFileWithTheTenantsMobileVerifiesThemWithoutCharging() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
+
+        VerificationService.AttemptStatus status =
+                service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("DEV TEST USER", "0002"));
+
+        assertThat(status.attempt().getStatus()).isEqualTo(VerificationAttemptStatus.SUCCEEDED);
+        assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.VERIFIED);
+        assertThat(appGrant.getAttemptsUsed()).isEqualTo(1);
+        // A file check calls no provider, so the owner's balance is not spent (user, 2026-11-28).
+        verify(serviceBalance, org.mockito.Mockito.never())
+                .spendForService(any(), any(), any(), anyString(), any());
+    }
+
+    /** The Aadhaar address is kept on the passed check, for the deed (user, 2026-11-28). */
+    @Test
+    void aPassedFileCheckKeepsTheAadhaarAddress() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
+        var withAddress = new com.khatiyan.d_modules.verification.provider.CredentialOutcome(
+                true, null, "DEV TEST USER", LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE,
+                "0002", "1234", null, null, null, "12, Lake Road, Kolkata", "700029");
+
+        service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, withAddress);
+
+        assertThat(appGrant.getVerifiedAddress()).isEqualTo("12, Lake Road, Kolkata");
+        assertThat(appGrant.getVerifiedAddressPincode()).isEqualTo("700029");
+    }
+
+    // ---- the Verified tenant badge (user, 2026-11-28) -----------------------------
+
+    @Test
+    void aPassingTenancyCheckEarnsTheBadge() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
+
+        service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("DEV TEST USER", "0002"));
+
+        verify(authModule).earnVerifiedTenantBadge(eq(tenantUserId), eq("DEV TEST USER"), eq(LocalDate.of(1995, 6, 15)),
+                eq(com.khatiyan.a_auth.model.Gender.MALE), eq("1234"), eq("AADHAAR"), any());
+    }
+
+    @Test
+    void aRefusedBadgeFailsTheTenancyCheck() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
+        when(authModule.earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Optional.of("This account was verified with a different Aadhaar."));
+
+        VerificationService.AttemptStatus status =
+                service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("DEV TEST USER", "0002"));
+
+        assertThat(status.attempt().getStatus()).isEqualTo(VerificationAttemptStatus.FAILED);
+        assertThat(status.attempt().getFailureReason()).isEqualTo("This account was verified with a different Aadhaar.");
+        assertThat(appGrant.getStatus()).isNotEqualTo(VerificationGrantStatus.VERIFIED);
+    }
+
+    private void accountIs(boolean badge, boolean locked) {
+        var verifiedTenant = badge ? new com.khatiyan.a_auth.api.dto.VerifiedTenantBadge(
+                NOW, "DEV TEST USER", LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE) : null;
+        when(authModule.findIdentity(tenantUserId)).thenReturn(Optional.of(new UserIdentityResponse(
+                tenantUserId, "DEV TEST USER", "+919800000002", null, false, null, null,
+                LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE, true, badge, badge, locked,
+                verifiedTenant)));
+    }
+
+    @Test
+    void aPassingAccountCheckEarnsTheBadgeAndPrefillsTheAddress() {
+        accountIs(false, false);
+        var withAddress = new com.khatiyan.d_modules.verification.provider.CredentialOutcome(
+                true, null, "DEV TEST USER", LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE,
+                "0002", "1234", null, null, null, "12, Lake Road, Kolkata", "700029");
+
+        VerificationService.AccountCheckResult result = service.verifyAccountWithAadhaarFile(tenantUserId, withAddress);
+
+        assertThat(result.passed()).isTrue();
+        verify(authModule).earnVerifiedTenantBadge(eq(tenantUserId), eq("DEV TEST USER"), eq(LocalDate.of(1995, 6, 15)),
+                eq(com.khatiyan.a_auth.model.Gender.MALE), eq("1234"), eq("AADHAAR"), any());
+        verify(authModule).prefillAddressFromId(tenantUserId, "12, Lake Road, Kolkata", "700029");
+    }
+
+    @Test
+    void noMobileOnTheAadhaarIsRefused() {
+        accountIs(false, false);
+
+        VerificationService.AccountCheckResult result =
+                service.verifyAccountWithAadhaarFile(tenantUserId, fromFile("DEV TEST USER", null));
+
+        assertThat(result.passed()).isFalse();
+        assertThat(result.refusal()).isEqualTo(VerificationService.NO_MOBILE_ON_AADHAAR);
+        verify(authModule, never()).earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void anotherMobileIsRefused() {
+        accountIs(false, false);
+
+        VerificationService.AccountCheckResult result =
+                service.verifyAccountWithAadhaarFile(tenantUserId, fromFile("DEV TEST USER", "9999999999"));
+
+        assertThat(result.passed()).isFalse();
+        assertThat(result.refusal()).startsWith("The mobile number linked to this Aadhaar does not match");
+    }
+
+    @Test
+    void aBadgeHolderWithALockedTenancyIsBlocked() {
+        accountIs(true, true);
+
+        assertThat(service.verifiedTenantStatus(tenantUserId).canVerify()).isFalse();
+        assertThatThrownBy(() -> service.verifyAccountWithAadhaarFile(tenantUserId, fromFile("DEV TEST USER", "0002")))
+                .isInstanceOf(BusinessException.class)
+                .extracting(problem -> ((BusinessException) problem).getCode())
+                .isEqualTo("VERIFIED_TENANT_CHECK_BLOCKED");
+    }
+
+    @Test
+    void aMismatchDuringASignedTenancyIsRefusedWithTheAgreementLine() {
+        accountIs(false, true);
+        String line = "Your Aadhaar details don't match your signed agreement. You can verify again once this tenancy ends.";
+        when(authModule.earnVerifiedTenantBadge(any(), any(), any(), any(), any(), any(), any())).thenReturn(Optional.of(line));
+
+        VerificationService.AccountCheckResult result =
+                service.verifyAccountWithAadhaarFile(tenantUserId, fromFile("DEV TEST USER", "0002"));
+
+        assertThat(result.passed()).isFalse();
+        assertThat(result.refusal()).isEqualTo(line);
+        verify(authModule, never()).prefillAddressFromId(any(), any(), any());
+    }
+
+    @Test
+    void theBadgeRouteRecordsAVerifiedGrant() {
+        var badge = new com.khatiyan.a_auth.api.dto.VerifiedTenantBadge(
+                NOW, "DEV TEST USER", LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+
+        VerificationGrant made = service.recordFromBadge(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, badge, ownerUserId);
+
+        assertThat(made.getStatus()).isEqualTo(VerificationGrantStatus.VERIFIED);
+        assertThat(made.isFromBadge()).isTrue();
+        assertThat(made.getServiceCode()).isEqualTo(ServiceCode.AADHAAR);
+        assertThat(made.getVerifiedName()).isEqualTo("DEV TEST USER");
+        assertThat(made.getVerifiedDob()).isEqualTo(LocalDate.of(1995, 6, 15));
+        assertThat(made.getVerifiedGender()).isEqualTo(com.khatiyan.a_auth.model.Gender.MALE);
+        verify(serviceBalance, never()).spendForService(any(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    void signingStillChecksTheVerifiedCopy() {
+        var badge = new com.khatiyan.a_auth.api.dto.VerifiedTenantBadge(
+                NOW, "DEV TEST USER", LocalDate.of(1995, 6, 15), com.khatiyan.a_auth.model.Gender.MALE);
+        VerificationGrant made = service.recordFromBadge(tenancyId, ownerUserId, UUID.randomUUID(), tenantUserId, badge, ownerUserId);
+        when(grantRepository.findByTenancyIdOrderByCreatedAtAsc(tenancyId)).thenReturn(List.of(made));
+        accountHolds(LocalDate.of(1996, 1, 1), com.khatiyan.a_auth.model.Gender.MALE);
+
+        assertThatThrownBy(() -> service.requireVerifiedIdentityUnchanged(tenancyId, tenantUserId))
+                .hasMessageStartingWith("Your date of birth has changed from your verified Aadhaar details");
+    }
+
+    @Test
+    void theMobileIsCheckedFirstAndAMismatchFailsTheAttempt() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
+
+        VerificationService.AttemptStatus status =
+                service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("SOMEONE ELSE", "9999"));
+
+        assertThat(status.attempt().getStatus()).isEqualTo(VerificationAttemptStatus.FAILED);
+        assertThat(status.attempt().getFailureReason()).contains("mobile number linked to this Aadhaar");
+        assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.PENDING);
+    }
+
+    @Test
+    /** No mobile digits, no pass: the name alone does not decide (user, 2026-11-28). */
+    void withoutMobileDigitsTheCheckFails() {
+        tenantIsCalled("DEV TEST USER");
+        VerificationGrant appGrant = appGrant();
+
+        VerificationService.AttemptStatus status =
+                service.completeWithAadhaarFile(appGrant.getId(), tenantUserId, fromFile("DEV TEST USER", null));
+
+        assertThat(status.attempt().getStatus()).isEqualTo(VerificationAttemptStatus.FAILED);
+        assertThat(status.attempt().getFailureReason()).contains("does not carry your mobile number");
+        assertThat(appGrant.getStatus()).isEqualTo(VerificationGrantStatus.PENDING);
     }
 }

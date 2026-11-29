@@ -86,6 +86,8 @@ const { FacilityOverviewGrid } = load(read("src/features/property/facility-overv
   "react-native": { Pressable: "Pressable", Text: "Text", View: "View" },
   "expo-blur": { BlurView: "BlurView" }, "@expo/vector-icons/MaterialCommunityIcons": { __esModule: true, default: "MaterialIcon" },
   "lucide-react-native": { AirVent: "AirVent" },
+  // The app's own AC and fan marks (user, 2026-11-28).
+  "@/components/climate-icons": { AcIcon: "AcIcon", FanIcon: "FanIcon" },
   "@/features/owner/owner-ui": { humanizeToken: (value) => value.toLowerCase().replaceAll("_", " ") },
   "@/theme/shadows": { useSoftShadow: () => () => ({}), cardShadow: () => ({}) }, "@/theme/spacing": { spacing: { sm: 8, md: 12 } },
   "@/theme/use-theme": { useTheme: () => theme }, "@/components/fit-text": { FitText: "FitText" }, "@/components/wrap-title": { WrapTitle: "WrapTitle" },

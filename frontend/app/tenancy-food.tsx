@@ -234,7 +234,10 @@ export default function TenancyFoodScreen() {
     <View style={{ backgroundColor: colors.background, flex: 1 }}>
     <ScreenScrollView
       bottomPaddingCovered={keepFooter}
-      contentContainerStyle={keepFooter ? { paddingBottom: PINNED_FOOTER_CLEARANCE } : undefined}
+      // Higher under the title, and only a small floor below (user, 2026-11-21): the page
+      // keeps pull-to-refresh, so it stays scrollable, and the standard floor let a page
+      // that fits move by that much.
+      contentContainerStyle={{ paddingBottom: keepFooter ? PINNED_FOOTER_CLEARANCE : spacing.sm, paddingTop: spacing.xxs }}
       onRefresh={refresh}
       safeAreaEdges={["top", "bottom"]}
     >

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Modal, Pressable, View, useWindowDimensions } from "react-native";
 
+import { useLeavableSurface } from "@/components/leave-on-stale";
 import { softShadow } from "@/theme/shadows";
 import { radii } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -46,6 +47,8 @@ export function AnchoredDropdown({
   const root = useRef<View>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const [listHeight, setListHeight] = useState(0);
+  // The whole-app failure screen closes this too (user, 2026-11-29).
+  useLeavableSurface(onClose);
 
   const gap = 6;
   const edge = 16;
@@ -155,6 +158,8 @@ export function InPageDropdown({
   const { width: screenWidth } = useWindowDimensions();
   const edge = 16;
   const cardWidth = Math.min(listWidth ?? trigger.width, screenWidth - edge * 2);
+  // The whole-app failure screen closes this too (user, 2026-11-29).
+  useLeavableSurface(onClose);
   // Right-aligned with the pill, kept on screen.
   const left = Math.max(edge, Math.min(trigger.x + trigger.width - cardWidth, screenWidth - cardWidth - edge));
   return (

@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.payment.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -21,6 +24,15 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 @Slf4j
 @Component
 public class PaymentSchedulerService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final PaymentTransferService paymentTransferService;
     private final PaymentRefundService paymentRefundService;
@@ -69,7 +81,7 @@ public class PaymentSchedulerService {
             zone = "${app.payment.deferred-transfer-zone:Asia/Kolkata}")
     @SchedulerLock(name = "payment-retryDeferredTransfers", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void retryDeferredTransfers() {
-        Instant deferredBefore = Instant.now().minus(deferralGrace);
+        Instant deferredBefore = Instant.now(clock).minus(deferralGrace);
         int sent = paymentTransferService.retryDeferredTransfers(deferredBefore, batchSize);
 
         if (sent == 0) {

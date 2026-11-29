@@ -20,7 +20,7 @@ import {
 } from "@/features/owner/bill-views";
 import { useAppSelector } from "@/store/hooks";
 import { useListPropertyBillingCyclesQuery } from "@/store/services/billing-api";
-import { BillStatusMark } from "@/features/owner/status-filter-marks";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { cardShadow, softShadow } from "@/theme/shadows";
 import { radii, spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
@@ -167,13 +167,29 @@ function PaymentHistoryHeader({ propertyName }: { propertyName: string | null })
     />
   );
 }
+/**
+ * The three summary tiles' icons (user, 2026-11-24): one vector receipt each, with a
+ * tick, a clock or a cross, in the status colour and with no filled disc behind it.
+ */
+const HISTORY_METRIC_ICONS = {
+  LATE_PAY: "receipt-text-clock",
+  PAID: "receipt-text-check",
+  UNPAID: "receipt-text-remove",
+} as const;
+
+function HistoryMetricIcon({ status }: { status: keyof typeof HISTORY_METRIC_ICONS }) {
+  const { colors } = useTheme();
+  const color = status === "PAID" ? colors.jade : status === "LATE_PAY" ? colors.warning : colors.primary;
+  return <MaterialCommunityIcons color={color} name={HISTORY_METRIC_ICONS[status]} size={30} />;
+}
+
 function HistoryMetric({
   label,
   status,
   value,
 }: {
   label: string;
-  status: string;
+  status: keyof typeof HISTORY_METRIC_ICONS;
   value: string;
 }) {
   const { colors, fonts } = useTheme();
@@ -195,7 +211,7 @@ function HistoryMetric({
         ...cardShadow(colors.shadow),
       }}
     >
-      <BillStatusMark value={status} />
+      <HistoryMetricIcon status={status} />
       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
         <FitText numberOfLines={1} style={{ color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 13 }}>
           {label}

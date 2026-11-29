@@ -60,15 +60,27 @@ export function tabShadow(color: string, offsetY: number, blur: number, opacity 
  * its screen. Never put elevation back on a card.
  */
 export function cardShadow(color: string): ViewStyle {
+  const edge = cardEdgeColor(color);
   return {
     ...softShadow(color, 3, 9, 0.28),
-    borderBottomColor: deepened(color, 1.1),
-    borderBottomWidth: 2,
-    borderLeftColor: deepened(color, 1.1),
-    borderLeftWidth: 2,
-    borderRightColor: deepened(color, 1.1),
-    borderRightWidth: 2,
+    borderBottomColor: edge,
+    borderBottomWidth: CARD_EDGE_WIDTH,
+    borderLeftColor: edge,
+    borderLeftWidth: CARD_EDGE_WIDTH,
+    borderRightColor: edge,
+    borderRightWidth: CARD_EDGE_WIDTH,
   };
+}
+
+/** The width of a shadowed card's side and bottom edges. */
+export const CARD_EDGE_WIDTH = 2;
+
+/**
+ * The colour of a shadowed card's side and bottom edges, for anything drawn to
+ * continue them, e.g. the bill ticket's notches (2026-11-27).
+ */
+export function cardEdgeColor(color: string) {
+  return deepened(color, 1.1);
 }
 
 /** The colour at more than its own strength, for an edge drawn where a shadow was. Capped at solid. */

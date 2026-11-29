@@ -545,7 +545,7 @@ class QueriesDoNotGrowWithRowsTest {
                     null, false, false, action, null, 0, 20));
         }
         for (AnalyticsDivision division : new AnalyticsDivision[] {
-                AnalyticsDivision.BILLING, AnalyticsDivision.FINANCE, AnalyticsDivision.TENANTS }) {
+                AnalyticsDivision.BILLING, AnalyticsDivision.FINANCE, AnalyticsDivision.TENANTS, AnalyticsDivision.CONCERNS }) {
             for (PeriodPreset period : new PeriodPreset[] { PeriodPreset.THIS_MONTH, PeriodPreset.LAST_3_MONTHS, PeriodPreset.CURRENT_FY }) {
                 reads.put("Insights, " + division + " " + period,
                         p -> analytics.divisionAnalytics(p.ownerId(), p.propertyId(), division, period, null, null));

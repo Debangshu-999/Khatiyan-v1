@@ -72,10 +72,13 @@ public class MailDelivery {
             log.info("Mail dropped as stale id={} kind={}", mail.id(), mail.kind());
             return false;
         }
-        Optional<String> address = authModule.findById(mail.userId())
-                .filter(UserSummaryResponse::emailVerified)
-                .map(UserSummaryResponse::email)
-                .filter(email -> !email.isBlank());
+        // A fixed address (the support inbox) as queued, otherwise the user's verified one, read now.
+        Optional<String> address = mail.toAddress() != null && !mail.toAddress().isBlank()
+                ? Optional.of(mail.toAddress())
+                : Optional.ofNullable(mail.userId()).flatMap(authModule::findById)
+                        .filter(UserSummaryResponse::emailVerified)
+                        .map(UserSummaryResponse::email)
+                        .filter(email -> !email.isBlank());
         if (address.isEmpty()) {
             outbox.closed(mail.id(), "SKIPPED", mail.attempts(), "No verified email");
             return false;

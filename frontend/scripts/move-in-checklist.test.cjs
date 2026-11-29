@@ -45,7 +45,9 @@ test("the checklist is a required step between Verify and Review, never for a da
   // Every item a condition and a photo (user, 2026-11-07).
   assert.match(wizard, /moveInItems\.every\(\(item\) => item\.condition !== null && item\.photoUrls\.length > 0\)/);
   assert.match(wizard, /Number\(keysHandedOver\) >= 1/);
-  assert.match(wizard, /<Field error=\{Number\(keysHandedOver\) >= 1 \? undefined : "Provide at least 1 key\."\} label="Keys handed over" required>/);
+  // The keys on a stepper that never goes under one (user, 2026-11-21).
+  assert.match(wizard, /<KeysHandedOverField onChange=\{setKeysHandedOver\} value=\{keysHandedOver\} \/>/);
+  assert.match(read("src/features/owner/onboard-handover-ui.tsx"), /Math\.max\(1, Math\.min\(20, next\)\)/);
   assert.match(wizard, /useState\("1"\)/);
   assert.doesNotMatch(wizard, /What is damaged/);
   assert.match(wizard, /disabled=\{!moveInReady\}\s+label="Continue"/);
@@ -56,7 +58,8 @@ test("each move-in sets every item's condition fresh, nothing carried from an ea
   // Working, Damaged or Broken, from "Select an option" (user, 2026-11-07).
   assert.doesNotMatch(wizard, /useGetRoomItemConditionsQuery\(/);
   assert.match(wizard, /condition: null,\s+custom: false,/);
-  assert.match(wizard, /<ItemConditionDropdown onChange=\{\(condition\) => update\(\{ condition \}\)\} value=\{item\.condition\} \/>/);
+  // Three coloured choices in place of the dropdown (user, 2026-11-21).
+  assert.match(wizard, /<ConditionChoices onChange=\{\(condition\) => update\(\{ condition \}\)\} value=\{item\.condition\} \/>/);
   // A taller note for every condition, Working included, no "optional" in the label (user, 2026-11-07).
   assert.match(wizard, /<Field label="Note">\s*<Input\s+maxLength=\{200\}\s+multiline/);
   // A nudge for an item with an open damage record.
@@ -74,9 +77,9 @@ test("the checklist shows what the room's type picked, from the damage list, and
   assert.match(wizard, /if \(selectedRoom\) add\(selectedRoom\.conditioning === "AC" \? "AC" : "Fan"\);/);
   assert.match(wizard, /title="Not on the checklist"/);
   // The room's picks stay; an added one can go, after a confirm. Add sits beside the header.
-  assert.match(wizard, /\{item\.fixed \? null : \(/);
+  assert.match(wizard, /onRemove=\{item\.fixed \? undefined : \(\) => setRemovingItem\(index\)\}/);
   assert.match(wizard, /title="Remove this item\?"/);
-  assert.match(wizard, /trailing=\{section === "AMENITY" \? null : \(/);
+  assert.match(wizard, /onAdd=\{section === "AMENITY" \? undefined : \(\) => \{ setNewItemName\(""\); setAddingTo\(section\); \}\}/);
   assert.match(wizard, /<SheetShell size="short" onClose=\{\(\) => setAddingTo\(null\)\}/);
   assert.match(wizard, /needPhotos > 0 \? `\$\{needPhotos\} need/);
   // 1 to 3 photos on each item, and its level from a dropdown with an ⓘ.
@@ -97,9 +100,32 @@ test("room types pick their things from the damage list, in a Room and a Bathroo
 });
 
 test("the tenant answers within 48 hours, and management reads it", () => {
-  assert.match(screen, /label="Looks right"/);
-  assert.match(screen, /label="Something is different"/);
+  // One word each (user, 2026-11-21).
+  assert.match(screen, /label=\{respondState\.isLoading \? "Accepting…" : "Accept"\}/);
+  assert.match(screen, /label="Disagree"/);
+  // Disagree opens the dispute sheet: items, a reason each (user, 2026-11-21).
+  assert.match(screen, /<DisputeSheet/);
+  // Resolve is a screen of its own (user, 2026-11-22).
+  assert.match(screen, /pathname: "\/owner-resolve-dispute", params: \{ tenancyId \}/);
   assert.match(screen, /There was no answer within 48 hours, so it counts as accepted\./);
   assert.match(read("app/(tabs)/tenancy.tsx"), /pathname: "\/move-in-checklist", params: \{ role: "tenant"/);
-  assert.match(read("app/owner-active-tenancy-detail.tsx"), /pathname: "\/move-in-checklist", params: \{ role: "owner"/);
+  assert.match(read("app/owner-active-tenancy-detail.tsx"), /pathname: "\/move-in-checklist", params: \{ role: tenantView \? "tenant" : "owner"/);
+});
+
+test("resolving a dispute: a list, the dispute and the answer in bottom sheets, then send them all", () => {
+  const resolveScreen = read("app/owner-resolve-dispute.tsx");
+  // Each item: room and tenant in a data row, View dispute and Resolve (user, 2026-11-22).
+  assert.match(resolveScreen, /\{ icon: DoorOpen, label: "Room", value: stay\.room \},\s*\{ icon: UserRound, label: "Tenant", value: stay\.tenant \}/);
+  assert.match(resolveScreen, /<ActionButton label="View dispute" onPress=\{onView\} variant="outline" \/>/);
+  assert.match(resolveScreen, /<SheetShell footer=\{canResolve \? <ActionButton label="Resolve" onPress=\{onResolve\}/);
+  // Keep or Update, and a resolution note (user, 2026-11-22).
+  assert.match(resolveScreen, /line="Update recorded data"[^\n]*title="Update"/);
+  assert.match(resolveScreen, /label="Resolution note"/);
+  // Save keeps the answer for the batch, Resolve sends that item now; the footer sends the saved ones (user, 2026-11-22).
+  assert.match(resolveScreen, /label="Save"[\s\S]*?onSave\(answer\)/);
+  assert.match(resolveScreen, /label=\{resolving \? "Resolving…" : "Resolve"\}[\s\S]*?onResolve\(answer\)/);
+  assert.match(resolveScreen, /saved\.length === 0 \? "Resolve item" : `Resolve \$\{saved\.length\} \$\{saved\.length === 1 \? "item" : "items"\}`/);
+  assert.doesNotMatch(resolveScreen, />Your answer</);
+  assert.match(read("app/_layout.tsx"), /name="owner-resolve-dispute"\s*options=\{\{\s*headerShown: false/);
+  assert.match(read("app/owner-active-tenancy-detail.tsx"), /pathname: "\/owner-resolve-dispute", params: \{ tenancyId \}/);
 });

@@ -38,6 +38,16 @@ public class PropertyAnalytics {
         return dates.get(0);
     }
 
+    /** The property's owner, who reads as "You" on the concerns staff card (#40). */
+    public UUID ownerId(UUID propertyId) {
+        List<UUID> owners = jdbc.query("SELECT owner_id FROM property.properties WHERE id = :propertyId",
+                Map.of("propertyId", propertyId), (rs, i) -> rs.getObject("owner_id", UUID.class));
+        if (owners.isEmpty()) {
+            throw new NotFoundException("Property", propertyId);
+        }
+        return owners.get(0);
+    }
+
     public List<UUID> activePropertyIds() {
         return jdbc.query("SELECT id FROM property.properties WHERE is_active = true ORDER BY id",
                 Map.of(), (rs, i) -> rs.getObject("id", UUID.class));

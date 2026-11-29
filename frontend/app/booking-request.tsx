@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { EmptyBookings } from "@/components/empty-art";
 import { useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
-import { ArrowRight, BedDouble, CalendarCheck, CalendarDays, ChevronDown, ChevronUp, CircleHelp, Fan, FileText, IndianRupee, Snowflake, Wallet } from "lucide-react-native";
+import { ArrowRight, BedDouble, CalendarCheck, CalendarDays, ChevronDown, ChevronUp, CircleHelp, FileText, IndianRupee, Wallet } from "lucide-react-native";
+import { AcIcon, FanIcon } from "@/components/climate-icons";
 
 import { LoadFailed } from "@/components/load-failed";
 import { AgreementMonthDropdown } from "@/components/agreement-month-dropdown";
@@ -464,8 +465,8 @@ function RoomList({ options, mode, search, conditioning, capacity, floor, floorO
       <Card>
         <Text style={label}>Room type</Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          <ChoiceChip icon={Snowflake} label="AC" selected={conditioning === "AC"} disabled={disabled} onPress={() => onConditioning(conditioning === "AC" ? null : "AC")} />
-          <ChoiceChip icon={Fan} label="Non-AC" selected={conditioning === "NON_AC"} disabled={disabled} onPress={() => onConditioning(conditioning === "NON_AC" ? null : "NON_AC")} />
+          <ChoiceChip icon={AcIcon} label="AC" selected={conditioning === "AC"} disabled={disabled} onPress={() => onConditioning(conditioning === "AC" ? null : "AC")} />
+          <ChoiceChip icon={FanIcon} label="Non-AC" selected={conditioning === "NON_AC"} disabled={disabled} onPress={() => onConditioning(conditioning === "NON_AC" ? null : "NON_AC")} />
         </View>
         <Hairline />
         <Text style={label}>Occupancy</Text>

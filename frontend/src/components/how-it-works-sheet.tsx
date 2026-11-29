@@ -41,6 +41,7 @@ export function HowItWorksSheet({
   keepTitle = false,
   markers,
   onClose,
+  showStepTitles = false,
   steps,
   title,
 }: {
@@ -57,6 +58,8 @@ export function HowItWorksSheet({
   /** Show `title` as it is, rather than "How it works". */
   keepTitle?: boolean;
   onClose: () => void;
+  /** Each step's title in bold above its text. */
+  showStepTitles?: boolean;
   steps?: HowItWorksStep[];
   title: string;
 }) {
@@ -105,6 +108,11 @@ export function HowItWorksSheet({
                   </View>
                   )}
                 <View style={{ flex: 1, paddingTop: 3 }}>
+                {/* The step's heading over its text, when a sheet asks for it
+                    (manager permissions, 2026-11-27: the levels are named there). */}
+                {showStepTitles ? (
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 16, marginBottom: 2 }}>{step.title}</Text>
+                ) : null}
                 <Text style={[type.modalDescription, { color: colors.ink }]}>
                   {step.body}
                 </Text>

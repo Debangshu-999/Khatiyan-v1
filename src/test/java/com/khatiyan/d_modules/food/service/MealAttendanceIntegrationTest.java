@@ -476,7 +476,12 @@ class MealAttendanceIntegrationTest {
 
         MealAttendanceAnalyticsResponse analytics = attendance.analytics(owner, property);
 
-        assertThat(analytics.plans()).singleElement().satisfies(plan -> {
+        // Every active plan is listed (user, 2026-11-22): Light has no attendance yet, so it comes with no meals.
+        // The property's starting plans (Jain, Non veg, Veg) are listed too, all empty.
+        assertThat(analytics.plans()).extracting(MealAttendanceAnalyticsResponse.Plan::name).contains("Daily veg", "Light");
+        assertThat(analytics.plans()).filteredOn(plan -> !plan.name().equals("Daily veg"))
+                .allSatisfy(plan -> assertThat(plan.meals()).isEmpty());
+        assertThat(analytics.plans()).filteredOn(plan -> plan.name().equals("Daily veg")).singleElement().satisfies(plan -> {
             assertThat(plan.name()).isEqualTo("Daily veg");
             assertThat(plan.meals()).singleElement().satisfies(meal -> {
                 assertThat(meal.mealType()).isEqualTo(MealType.LUNCH);

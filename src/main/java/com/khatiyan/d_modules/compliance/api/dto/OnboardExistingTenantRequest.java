@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.compliance.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -44,7 +45,7 @@ public record OnboardExistingTenantRequest(
     String tenantPhone,
 
     @Size(max = 120)
-    String tenantName,
+    @EnglishName String tenantName,
 
     @NotNull
     UUID propertyId,
@@ -110,8 +111,32 @@ public record OnboardExistingTenantRequest(
 
     /** This stay's own move-out checklist (2026-10-29). Null keeps the property's. */
     @Size(max = 30, message = "A move-out checklist can have at most 30 items")
-    java.util.List<@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 120) String> moveOutChecklist
+    java.util.List<@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 120) String> moveOutChecklist,
+
+    /** Use the tenant's Verified tenant badge as the check (user, 2026-11-28). */
+    Boolean useVerifiedTenantBadge
 ) {
+
+    /** Without the badge route: every caller from before it existed. */
+    public OnboardExistingTenantRequest(
+            String tenantPhone, String tenantName, UUID propertyId, UUID roomId,
+            Long rentAmountPaise, Long depositHeldPaise, LocalDate movedInOn, LocalDate firstBillOn,
+            Long openingDuesPaise, String openingDuesNote,
+            IdCheckDeclarationInput idCheck, String idCheckStatementText,
+            List<VerificationOrderInput> verification, Boolean verifiedBefore, String verifiedBeforeStatementText,
+            DeviceFingerprintInput device, TenantDetailsInput tenant, AgreementKind agreement,
+            List<String> paperAgreementPhotoUrls, AgreementTemplate template, AgreementTermInput term,
+            com.khatiyan.d_modules.tenancy.api.dto.MoveInChecklistInput moveInChecklist,
+            java.util.List<String> moveOutChecklist) {
+        this(tenantPhone, tenantName, propertyId, roomId, rentAmountPaise, depositHeldPaise, movedInOn, firstBillOn,
+                openingDuesPaise, openingDuesNote, idCheck, idCheckStatementText, verification, verifiedBefore,
+                verifiedBeforeStatementText, device, tenant, agreement, paperAgreementPhotoUrls, template, term,
+                moveInChecklist, moveOutChecklist, null);
+    }
+
+    public boolean usesVerifiedTenantBadge() {
+        return Boolean.TRUE.equals(useVerifiedTenantBadge);
+    }
 
     /** Without a move-out checklist. */
     public OnboardExistingTenantRequest(
@@ -169,6 +194,7 @@ public record OnboardExistingTenantRequest(
                 onPaper() ? null : template,
                 term,
                 moveInChecklist,
-                moveOutChecklist);
+                moveOutChecklist,
+                useVerifiedTenantBadge);
     }
 }

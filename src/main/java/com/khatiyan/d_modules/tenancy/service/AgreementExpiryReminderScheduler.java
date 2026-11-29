@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.tenancy.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
@@ -19,6 +22,15 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 @Component
 public class AgreementExpiryReminderScheduler {
 
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
+
     private static final ZoneId REMINDER_ZONE = ZoneId.of("Asia/Kolkata");
 
     private final AgreementExpiryReminderService reminderService;
@@ -30,7 +42,7 @@ public class AgreementExpiryReminderScheduler {
     @EventListener(ApplicationReadyEvent.class)
     @SchedulerLock(name = "tenancy-agreementExpiryReminders-startupCatchUp", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void sendDueOnStartup() {
-        reminderService.sendDue(LocalDate.now(REMINDER_ZONE));
+        reminderService.sendDue(LocalDate.now(clock.withZone(REMINDER_ZONE)));
     }
 
     /** Runs before the exit and billing jobs, so a tenant's morning notifications line up. */
@@ -39,6 +51,6 @@ public class AgreementExpiryReminderScheduler {
             zone = "${app.tenancy.agreement-expiry-reminder-zone:Asia/Kolkata}")
     @SchedulerLock(name = "tenancy-agreementExpiryReminders", lockAtMostFor = "PT10M", lockAtLeastFor = "PT15S")
     public void sendDueNightly() {
-        reminderService.sendDue(LocalDate.now(REMINDER_ZONE));
+        reminderService.sendDue(LocalDate.now(clock.withZone(REMINDER_ZONE)));
     }
 }

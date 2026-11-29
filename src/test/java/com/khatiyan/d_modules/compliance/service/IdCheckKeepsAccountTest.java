@@ -25,7 +25,7 @@ class IdCheckKeepsAccountTest {
 
     private static UserIdentityResponse account(Gender gender, LocalDate dateOfBirth) {
         return new UserIdentityResponse(UUID.randomUUID(), "Kevin Smith", "+919800000001", null, false,
-                "12 Park Street", "700016", dateOfBirth, gender, true, false, false);
+                "12 Park Street", "700016", dateOfBirth, gender, true, false, false, false);
     }
 
     private static IdCheckDeclarationInput check(Gender gender, LocalDate dateOfBirth) {

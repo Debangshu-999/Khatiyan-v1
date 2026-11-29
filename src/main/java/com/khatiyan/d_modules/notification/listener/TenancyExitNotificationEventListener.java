@@ -151,7 +151,7 @@ public class TenancyExitNotificationEventListener {
         notificationModule.notifyUser(
                 event.tenantUserId(),
                 "Exit request expired",
-                "Nobody reviewed your exit request in time, so it lapsed. You can raise it again — your notice"
+                "Nobody reviewed your exit request in time, so it lapsed. You can raise it again. Your notice"
                         + " period still counts from the day you first asked.",
                 NotificationCategory.TENANCY,
                 NotificationPriority.HIGH,

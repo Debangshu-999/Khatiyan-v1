@@ -1,6 +1,7 @@
+import { RingSpinner } from "@/components/ring-spinner";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { SubheadingDash } from "@/components/section-heading";
-import { ActivityIndicator, Image, Text, View, type ViewStyle } from "react-native";
+import { SectionHeading } from "@/components/section-heading";
+import { Image, Text, View, type ViewStyle } from "react-native";
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
 import { PropertyIcon } from "@/components/property-icon";
 import { TwoBuildingsIcon } from "@/components/two-buildings-icon";
@@ -16,18 +17,20 @@ import {
   Camera,
   Check,
   ChevronRight,
-  Hash,
   Home,
-  Mail,
   MailCheck,
-  MapPin,
   Image as ImageIcon,
   Pencil,
-  Phone,
   Plus,
   Power,
   ShieldCheck,
+  BadgeCheck,
   type LucideProps } from "lucide-react-native";
+import { VerifiedTenantModal } from "@/features/account/verified-tenant-modal";
+import { useGetVerifiedTenantQuery } from "@/store/services/verification-api";
+import { useGetMyActiveTenancyQuery } from "@/store/services/tenancy-api";
+import { BADGE_EDIT_WARNING, badgeAtRisk } from "@/features/account/verified-tenant-edits";
+import { errorMessage } from "@/features/forms/server-error";
 import { DeleteIcon as Trash2 } from "@/components/delete-icon";
 import Ionicons from "@expo/vector-icons/Ionicons";
 
@@ -43,17 +46,22 @@ import { AlertModal } from "@/components/alert-modal";
 import { FieldError } from "@/components/field-error";
 import { useFormErrors } from "@/features/forms/use-form-errors";
 import { useToast } from "@/components/toast";
+import { GradientText } from "@/components/gradient-text";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { loadPinnedOwnerModulesForUser, saveActiveAccount } from "@/config/app-settings-storage";
 import { accountDescription, accountLabel, useAvailableAccounts, type AccountType } from "@/features/account/accounts";
 import { EnquiryReplySettings } from "@/features/account/enquiry-reply-settings";
+import { AadhaarVerificationSection } from "@/features/account/aadhaar-verification-section";
+import { EnvelopeArt, HandsetArt, IdCardArt, MapPinArt } from "@/features/account/settings-art";
 import { ProfileEditModal, type ProfileEditField } from "@/features/account/profile-edit-modal";
 import { ActionButton, ConfirmDialog } from "@/features/owner/owner-ui";
 import { LogoutDialog } from "@/features/auth/logout-dialog";
 import { uploadAsset } from "@/features/uploads/upload-asset";
 import { api } from "@/store/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { currentDevicePushToken } from "@/features/notifications/device-registration";
+import { useReleaseDeviceMutation } from "@/store/services/notification-api";
 import { useGetEmailRecoveryStatusQuery, useGetMyIdentityQuery, useGetProfileQuery, useRequestEmailVerificationMutation, useSignOutCurrentSessionMutation, useUpdateProfileMutation, useUpdateRecoveryEmailMutation, type UserIdentity } from "@/store/services/auth-api";
 import { MAX_OWNER_PROPERTIES, useListMyPropertiesQuery } from "@/store/services/property-api";
 import { clearActiveAccount, setActiveAccount } from "@/store/slices/account-slice";
@@ -85,12 +93,21 @@ export default function AccountScreen() {
   const emailRecoveryQuery = useGetEmailRecoveryStatusQuery(undefined, { skip: !auth.accessToken });
   const identityQuery = useGetMyIdentityQuery(undefined, { skip: !auth.accessToken });
   const identity = identityQuery.data;
+  // The Verified tenant badge (user, 2026-11-28). The name locks with the date of
+  // birth and gender from signing to the end of the tenancy.
+  const verifiedTenant = identity?.verifiedTenant ?? null;
+  const nameLocked = identity?.detailsLocked === true;
+  const badgeQuery = useGetVerifiedTenantQuery();
+  const [badgeOpen, setBadgeOpen] = useState(false);
+  // A new name that would remove the badge, waiting for the person to confirm it.
+  const [pendingName, setPendingName] = useState<string | null>(null);
   const identityLoading = identityQuery.isLoading && !identity;
   const profileCompletion = describeProfileCompletion(identity);
   const [updateRecoveryEmail, updateRecoveryEmailState] = useUpdateRecoveryEmailMutation();
   const [requestEmailVerification, requestEmailVerificationState] = useRequestEmailVerificationMutation();
   const [updateProfile, updateProfileState] = useUpdateProfileMutation();
   const [signOutCurrentSession] = useSignOutCurrentSessionMutation();
+  const [releaseDevice] = useReleaseDeviceMutation();
   const user = profileQuery.data ?? auth.user;
   const { accounts, loading: accountsLoading } = useAvailableAccounts();
   const ownerPropertiesQuery = useListMyPropertiesQuery(undefined, { skip: !accounts.includes("owner") });
@@ -104,6 +121,10 @@ export default function AccountScreen() {
    * being resolved, so a setting does not flash in and out on load.
    */
   const isOwnerAccount = activeAccount === "owner" || (!activeAccount && user?.role === "OWNER");
+  // A tenant whose agreement waits for signing verifies inside it, so the
+  // Account tab's check stays hidden until they are onboarded (user, 2026-11-29).
+  const myTenancyQuery = useGetMyActiveTenancyQuery(undefined, { skip: isOwnerAccount });
+  const agreementPending = myTenancyQuery.data?.tenancy.status === "PENDING_ACCEPTANCE";
 
   const accessLabel = activeAccount
     ? accountLabel(activeAccount)
@@ -128,8 +149,17 @@ export default function AccountScreen() {
     // counted against the device cap, so a few sign-in/sign-out cycles on one
     // phone were refused as "too many devices". Best effort and time-boxed: a
     // sign-out must never hang or fail because the network did.
+    // This phone stops receiving this person's pushes first, while the session
+    // can still say whose token it is. Otherwise the next person to sign in on
+    // the phone would see the last one's notifications until they turned push on.
     await Promise.race([
-      signOutCurrentSession().unwrap().catch(() => undefined),
+      (async () => {
+        const pushToken = await currentDevicePushToken();
+        if (pushToken) {
+          await releaseDevice({ provider: "FIREBASE", providerToken: pushToken }).unwrap().catch(() => undefined);
+        }
+        await signOutCurrentSession().unwrap().catch(() => undefined);
+      })(),
       new Promise((resolve) => setTimeout(resolve, SIGN_OUT_TIMEOUT_MS)),
     ]);
     dispatch(clearActiveAccount());
@@ -169,6 +199,18 @@ export default function AccountScreen() {
     } catch (error) {
       form.failFromServer(error instanceof Error ? error.message : "Unable to add recovery email.");
     }
+  }
+
+  /** Saves the name and keeps the cached session in step, so it changes everywhere at once. */
+  async function saveName(nextValue: string) {
+    const updated = await updateProfile({ fullName: nextValue }).unwrap();
+    if (auth.accessToken) {
+      const session = { accessToken: auth.accessToken, refreshToken: auth.refreshToken, user: updated };
+      dispatch(setSession(session));
+      await saveSession(session);
+    }
+    setProfileEdit(null);
+    toast.success("Name updated.");
   }
 
   async function sendVerificationLink() {
@@ -334,7 +376,8 @@ export default function AccountScreen() {
       contentContainerStyle={{ paddingBottom: 60 + spacing.md }}
     >
       <ScreenHeader
-        title={user?.activeTenant ? "Tenant" : "Your"}
+        // "Your profile." for everyone (user, 2026-11-15): the tenant profile is the owner's view of a stay.
+        title="Your"
         italicTail="profile."
         subtitle="Your identity, account access and saved details."
         trailing={<HeaderIconButton icon={SettingsGlyph} label="Open settings" onPress={() => router.push("/account-settings")} />}
@@ -368,20 +411,61 @@ export default function AccountScreen() {
             >
               {cardName(displayName)}
             </FitText>
-            <AnimatedPressable
-              accessibilityLabel="Edit name"
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={() => setProfileEdit("name")}
-              style={{ width: NAME_EDIT_SLOT }}
-            >
-              <Pencil color={colors.kicker} size={NAME_EDIT_SLOT} strokeWidth={2.2} />
-            </AnimatedPressable>
+            {/* The green badge, as in Account settings, never blue (user, 2026-11-28). */}
+            {verifiedTenant ? (
+              <AnimatedPressable
+                accessibilityLabel="Verified tenant badge"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => setBadgeOpen(true)}
+              >
+                <BadgeCheck color="#FFFFFF" fill="#4ADE80" size={20} strokeWidth={2.2} />
+              </AnimatedPressable>
+            ) : null}
+            {/* No pencil while the name is locked by a tenancy. */}
+            {nameLocked ? null : (
+              <AnimatedPressable
+                accessibilityLabel="Edit name"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={() => setProfileEdit("name")}
+                style={{ width: NAME_EDIT_SLOT }}
+              >
+                <Pencil color={colors.kicker} size={NAME_EDIT_SLOT} strokeWidth={2.2} />
+              </AnimatedPressable>
+            )}
           </View>
-          <Text style={[type.caption, { color: colors.muted, textAlign: "center" }]}>
-            {accessLabel}
+          {/* The role in bold, for owners and tenants alike (user, 2026-11-15). */}
+          {/* Dark green for a verified tenant (user, 2026-11-28). */}
+          <Text style={[type.caption, { color: verifiedTenant && nameLocked ? colors.jadeDeep : colors.muted, fontFamily: fonts.sansBold, textAlign: "center" }]}>
+            {verifiedTenant && nameLocked ? "Verified tenant" : accessLabel}
           </Text>
         </View>
+        {/* Their tenant profile, as the property sees it, while they have a stay (user, 2026-11-15). */}
+        {user?.activeTenant ? (
+          <AnimatedPressable
+            accessibilityHint="Opens your stay as your property sees it"
+            accessibilityLabel="View tenant profile"
+            accessibilityRole="button"
+            onPress={() => router.push("/tenant-profile")}
+            style={{
+              alignItems: "center",
+              alignSelf: "center",
+              // No border (user, 2026-11-15), and pulled up close to the role line.
+              flexDirection: "row",
+              gap: 2,
+              marginTop: -spacing.sm,
+              minHeight: 32,
+              paddingHorizontal: spacing.sm,
+            }}
+          >
+            {/* As wide as the arrow, so the words sit dead centre under the role. */}
+            <View style={{ width: 16 }} />
+            {/* Blue into violet, the View more button's colours (user, 2026-11-15). */}
+            <GradientText colors={["#3D6BEA", "#5A5CE6", "#7A52DC"]} fontFamily={fonts.sansBold} fontSize={13.5}>View tenant profile</GradientText>
+            <ChevronRight color="#7A52DC" size={16} strokeWidth={2.4} />
+          </AnimatedPressable>
+        ) : null}
       </View>
 
       {/* No subheadings on this screen, and no lines between its sections (user, 2026-11-08). */}
@@ -427,7 +511,7 @@ export default function AccountScreen() {
 
         {/* Phone, email, address and reference in one card, a line between each (user, 2026-11-08). */}
         <View style={infoGroupStyle(colors)}>
-        <PersonalInfoCard flat icon={Phone}>
+        <PersonalInfoCard flat icon={HandsetArt}>
           <ReadonlyField
             hideStatusDivider
             label="Registered phone"
@@ -438,7 +522,7 @@ export default function AccountScreen() {
         </PersonalInfoCard>
         <Divider />
 
-        <PersonalInfoCard flat icon={Mail}>
+        <PersonalInfoCard flat icon={EnvelopeArt}>
             {/* Before either branch. "No email yet" and "still asking" are not
                 the same thing, and the form is what the app shows for the
                 first — so every load flashed "Add your email" and an Add email
@@ -465,6 +549,8 @@ export default function AccountScreen() {
             ) : (
               <View style={{ gap: spacing.xs }}>
                 <Text style={[type.caption, { color: colors.muted }]}>Email</Text>
+                {/* The field and, beside it outside the box, the Add button (user, 2026-11-27). */}
+                <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
                 <View
                   style={{
                     alignItems: "center",
@@ -472,7 +558,9 @@ export default function AccountScreen() {
                     borderColor: form.errors.email ? colors.danger : colors.border,
                     borderRadius: 12,
                     borderWidth: form.errors.email ? 1.5 : 1,
+                    flex: 1,
                     flexDirection: "row",
+                    minWidth: 0,
                     overflow: "hidden",
                   }}
                 >
@@ -498,6 +586,7 @@ export default function AccountScreen() {
                       paddingRight: spacing.sm,
                     }}
                   />
+                </View>
                   <AnimatedPressable
                     accessibilityLabel="Add email"
                     accessibilityRole="button"
@@ -509,13 +598,12 @@ export default function AccountScreen() {
                         !emailDraft.trim() || updateRecoveryEmailState.isLoading || form.blocked
                           ? colors.neutralSoft
                           : colors.primary,
-                      borderRadius: 9,
+                      borderRadius: 12,
                       flexDirection: "row",
                       gap: spacing.xxs,
+                      height: 46,
                       justifyContent: "center",
-                      marginRight: 5,
-                      minHeight: 36,
-                      paddingHorizontal: spacing.sm,
+                      paddingHorizontal: spacing.md,
                     }}
                   >
                     <MailCheck
@@ -547,10 +635,11 @@ export default function AccountScreen() {
         </PersonalInfoCard>
         <Divider />
 
+
         <PersonalInfoCard
           accessibilityLabel="Edit permanent address in account settings"
           flat
-          icon={MapPin}
+          icon={MapPinArt}
           onPress={() => router.push("/account-settings")}
         >
           <AddressField
@@ -562,7 +651,7 @@ export default function AccountScreen() {
         </PersonalInfoCard>
         <Divider />
 
-        <PersonalInfoCard flat icon={Hash}>
+        <PersonalInfoCard flat icon={IdCardArt}>
           <ReadonlyField label="Account reference" value={shortId(user?.id)} />
         </PersonalInfoCard>
         </View>
@@ -581,6 +670,12 @@ export default function AccountScreen() {
           md, not sm: the box under this heading is bordered, so at sm its top
           edge sat almost on the section rule and read as one doubled line. */}
       {/* My enquiries, visits and bookings moved to Tenancy tools (user, 2026-11-13). */}
+
+      {/* Aadhaar verification, its own section above Share details (user, 2026-11-28):
+          the upload option while it can be done, the verified card once it is. */}
+      {isOwnerAccount || agreementPending ? null : (
+        <AadhaarVerificationSection canVerify={badgeQuery.data?.canVerify === true} locked={nameLocked} verifiedTenant={verifiedTenant} />
+      )}
 
       {isOwnerAccount ? null : (
         <View style={{ gap: spacing.md }}>
@@ -610,18 +705,16 @@ export default function AccountScreen() {
         <View style={{ gap: spacing.sm }}>
           {/* A plain title over the list, not a heading band (user, 2026-11-08), with the
               slots used. */}
-          <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
-            <View style={{ alignItems: "center", flexDirection: "row", gap: 10 }}>
-              <SubheadingDash />
-              <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>Registered properties</Text>
-            </View>
-            {ownerPropertiesQuery.isFetching && ownerPropertyCount === 0 ? null : (
+          {/* The shared subheading: Sora, a fine rule, the count at its end (user, 2026-11-28). */}
+          <SectionHeading
+            title="Registered properties"
+            trailing={ownerPropertiesQuery.isFetching && ownerPropertyCount === 0 ? null : (
               // Amber at the cap: a full allowance, not a fault.
               <Text style={[type.caption, { color: atPropertyCap ? colors.accent : colors.muted, fontFamily: fonts.sansBold }]}>
                 {ownerPropertyCount}/{MAX_OWNER_PROPERTIES}
               </Text>
             )}
-          </View>
+          />
           {/* The properties themselves, not a count of them. "3 registered
               properties" is a number an owner already knows; which three is the
               thing they came to check. */}
@@ -704,6 +797,10 @@ export default function AccountScreen() {
         </Text>
       </AnimatedPressable>
 
+      {badgeOpen && verifiedTenant ? (
+        <VerifiedTenantModal badge={verifiedTenant} onClose={() => setBadgeOpen(false)} />
+      ) : null}
+
       <ProfileEditModal
         busy={updateProfileState.isLoading || updateRecoveryEmailState.isLoading}
         field={profileEdit}
@@ -717,18 +814,29 @@ export default function AccountScreen() {
             return;
           }
 
-          const updated = await updateProfile({ fullName: nextValue }).unwrap();
-          // Keep the cached session in step so the name changes everywhere
-          // immediately rather than only after the next sign-in.
-          if (auth.accessToken) {
-            const session = { accessToken: auth.accessToken, refreshToken: auth.refreshToken, user: updated };
-            dispatch(setSession(session));
-            await saveSession(session);
+          // A change that removes the Verified tenant badge is warned about first (2026-11-28).
+          if (badgeAtRisk(identity, { fullName: nextValue })) {
+            setPendingName(nextValue);
+            return;
           }
-          setProfileEdit(null);
-          toast.success("Name updated.");
+          await saveName(nextValue);
         }}
       />
+
+      {pendingName !== null ? (
+        <ConfirmDialog
+          confirmLabel="Change name"
+          destructive
+          message={BADGE_EDIT_WARNING}
+          onCancel={() => setPendingName(null)}
+          onConfirm={() => {
+            const next = pendingName;
+            setPendingName(null);
+            void saveName(next).catch((caught) => toast.error(errorMessage(caught)));
+          }}
+          title="Remove your badge?"
+        />
+      ) : null}
 
       {/* The camera button opens this rather than jumping straight to the
           library. Removing a photo needs somewhere to live, and there was no
@@ -786,11 +894,13 @@ export default function AccountScreen() {
         <ConfirmDialog
           acknowledgeOnly
           bullets={profileCompletion.missing}
+          // Dots, not arrows: a list of things to add (user, 2026-11-28).
+          bulletDots
           confirmLabel="Got it"
           // Worded for who is reading: a tenant never onboards anyone (user, 2026-11-08).
           message={isOwnerAccount
             ? "Add these in Settings before onboarding a tenant. An agreement names you as the Landlord, so it needs them."
-            : "Add these in Settings. Booking and visit updates come to your email, and your permanent address goes on any new agreement you sign."}
+            : "Add the following details to complete your profile."}
           onCancel={() => setCompletionInfoOpen(false)}
           onConfirm={() => setCompletionInfoOpen(false)}
           title="Profile incomplete"
@@ -908,9 +1018,10 @@ function ProfileAvatar({
           : {})}
         style={{
           alignItems: "center",
-          borderColor: colors.border,
+          // A dark ring round the initials when there is no photo (user, 2026-11-28).
+          borderColor: imageUri ? colors.border : colors.ink,
           borderRadius: 54,
-          borderWidth: 1,
+          borderWidth: imageUri ? 1 : 2,
           height: 108,
           justifyContent: "center",
           overflow: "hidden",
@@ -941,7 +1052,7 @@ function ProfileAvatar({
               top: 0,
             }}
           >
-            <ActivityIndicator color={colors.onPrimary} />
+            <RingSpinner size={24} stroke={3} />
           </View>
         ) : null}
       </Circle>
@@ -1086,21 +1197,14 @@ function PersonalInfoCard({
     paddingHorizontal: compact ? spacing.xs : spacing.md,
     paddingVertical: spacing.md,
   };
-  const iconSize = compact ? 32 : 38;
+  // A little smaller than the settings rows (user, 2026-11-27).
+  const iconSize = compact ? 28 : 30;
 
   const content = (
     <>
-      <View
-        style={{
-          alignItems: "center",
-          backgroundColor: colors.surfaceSunken,
-          borderRadius: iconSize / 2,
-          height: iconSize,
-          justifyContent: "center",
-          width: iconSize,
-        }}
-      >
-        <Icon color={colors.ink} size={compact ? 16 : 19} strokeWidth={2} />
+      {/* Colour art, bare, as in account settings (user, 2026-11-27). */}
+      <View style={{ alignItems: "center", height: iconSize, justifyContent: "center", width: iconSize }}>
+        <Icon size={iconSize} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
       {onPress ? <ChevronRight color={colors.muted} size={compact ? 14 : 17} strokeWidth={2.2} /> : null}

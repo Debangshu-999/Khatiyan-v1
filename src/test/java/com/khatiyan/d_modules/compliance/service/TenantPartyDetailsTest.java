@@ -16,7 +16,7 @@ class TenantPartyDetailsTest {
 
     private UserIdentityResponse account(LocalDate dob, Gender gender) {
         return new UserIdentityResponse(UUID.randomUUID(), "Tenant Name", "+919800000001", null, false,
-                "12 Park Street", "700016", dob, gender, true, false, false);
+                "12 Park Street", "700016", dob, gender, true, false, false, false);
     }
 
     @Test
@@ -34,6 +34,39 @@ class TenantPartyDetailsTest {
                 account(LocalDate.of(1998, 4, 17), Gender.MALE), START, IdCheckedParticulars.NONE);
         assertThat(party.age()).isEqualTo(28);
         assertThat(party.gender()).isEqualTo("Male");
+    }
+
+    /**
+     * After an Aadhaar check passes, the deed names the tenant from the verified
+     * copy, not the profile (user, 2026-11-28). Only the phone and email, which
+     * the Aadhaar does not carry, come from the account.
+     */
+    @Test
+    void aVerifiedCheckNamesTheTenantFromTheAadhaar() {
+        PartyDetails party = TenancyAgreementService.verifiedPartyDetails(
+                "Debangshu Das", LocalDate.of(2003, 2, 4), Gender.MALE,
+                "174/2, Panchanantala Road, Kolkata, West Bengal", "700041",
+                account(LocalDate.of(1990, 1, 1), Gender.FEMALE), START);
+
+        assertThat(party.name()).isEqualTo("Debangshu Das");
+        assertThat(party.age()).isEqualTo(23);
+        assertThat(party.gender()).isEqualTo("Male");
+        assertThat(party.permanentAddress()).isEqualTo("174/2, Panchanantala Road, Kolkata, West Bengal");
+        assertThat(party.pincode()).isEqualTo("700041");
+        assertThat(party.phone()).isEqualTo("+919800000001");
+        assertThat(party.known()).isTrue();
+    }
+
+    /** A check that returned no address or gender keeps the account's for those. */
+    @Test
+    void whatTheCheckDidNotCarryComesFromTheAccount() {
+        PartyDetails party = TenancyAgreementService.verifiedPartyDetails(
+                "Debangshu Das", LocalDate.of(2003, 2, 4), null, null, null,
+                account(LocalDate.of(1990, 1, 1), Gender.MALE), START);
+
+        assertThat(party.gender()).isEqualTo("Male");
+        assertThat(party.permanentAddress()).isEqualTo("12 Park Street");
+        assertThat(party.pincode()).isEqualTo("700016");
     }
 
     @Test

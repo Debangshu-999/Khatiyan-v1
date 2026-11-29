@@ -70,6 +70,56 @@ public enum LegalStatement {
             """),
 
     /**
+     * The tenant's acceptance when their identity was verified by e-KYC (user,
+     * 2026-11-28): the same words as {@link #TENANCY_AGREEMENT_ACCEPTANCE}, with
+     * a declaration that the Aadhaar was their own. Not for a tenant verified
+     * manually by the owner, who submitted no Aadhaar of their own.
+     *
+     * <p>Its own full text rather than one derived from the plain statement,
+     * because a version's words are never edited: a change to either wording is
+     * a new version of that one.
+     *
+     * <p>The OTP that signs the agreement binds this declaration to the person
+     * holding the phone. Using another person's Aadhaar then becomes a recorded,
+     * deliberate false statement.
+     */
+    TENANCY_AGREEMENT_ACCEPTANCE_EKYC(
+            1,
+            """
+            I confirm that I have reviewed and understood the tenancy terms, rules, rent, \
+            deposit and billing details displayed above, and that I accept them.
+
+            I solemnly declare that the Aadhaar I submitted for identity verification is my \
+            own, that I submitted it myself and with my consent, and that the identity details \
+            obtained from it are true and correct. I understand that using another person's \
+            Aadhaar or misrepresenting my identity is an offence under applicable law, \
+            including the Aadhaar Act, 2016 and the Bharatiya Nyaya Sanhita, 2023.
+
+            I agree that ticking this box and entering the One-Time Password sent to my \
+            registered mobile number constitutes my valid and binding electronic assent to \
+            this agreement. I understand that this agreement is enforceable notwithstanding \
+            that it was formed by electronic means, under Section 10A of the Information \
+            Technology Act, 2000.
+
+            My tenancy and its billing begin only after this step.
+
+            I acknowledge that Khatiyan acts strictly as an electronic record repository and \
+            cloud bookkeeping utility. Khatiyan does not draft these clauses, does not check \
+            them against rent control or other local law, and does not carry out stamping or \
+            registration. Ensuring that this agreement is duly stamped and enforceable in a \
+            court of law remains entirely with me and the Property Owner.
+
+            To record that I gave this assent, Khatiyan will store the date and time, my \
+            internet address, my device details, my signed-in session, the result of the \
+            One-Time Password check, and a cryptographic fingerprint of the exact agreement \
+            text shown to me. This record is kept as evidence of this assent and retained for \
+            as long as needed to resolve any dispute about it.
+
+            If anything above is wrong, I should not continue. I can contact the Property \
+            Owner, or decline to cancel this tenancy.\
+            """),
+
+    /**
      * Shown to the owner or manager at the end of onboarding.
      *
      * <p>First person throughout, so the record is of their statement rather

@@ -172,14 +172,14 @@ export default function OwnerExitPoliciesScreen() {
           <>
             {/* What each price tier means, the same for every item (user, 2026-11-07: levels are only prices). */}
             <Section title="Damage levels">
-              <Text style={[type.description, { color: colors.muted }]}>
+              <Text style={[type.description, { color: colors.muted, marginLeft: 4, marginTop: -spacing.sm }]}>
                 The same four levels for every item.
               </Text>
               <DamageLevelBoxes />
             </Section>
 
             <Section title="Item catalogue & Damages">
-              <Text style={[type.description, { color: colors.muted }]}>
+              <Text style={[type.description, { color: colors.muted, marginLeft: 4, marginTop: -spacing.sm }]}>
                 Each item can be charged at one or more damage levels.
               </Text>
               <DamageChargesEditor
@@ -448,7 +448,7 @@ function CategoryCard({
         style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md }}
       >
         <View style={{ flex: 1, gap: spacing.xs }}>
-          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 18 }}>
+          <Text style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20 }}>
             {title}<Text style={{ color: colors.accent }}> {tail}</Text>
           </Text>
           {open ? null : <Text style={[type.description, { color: colors.muted }]}>{summary}</Text>}

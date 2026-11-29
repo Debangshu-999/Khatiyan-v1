@@ -28,6 +28,7 @@ const YEARS_PER_PAGE = 12;
  * `onClose` runs on every way out, after `onPick` when a day was picked.
  */
 export function CalendarPicker({
+  fitRows = false,
   initialMonth,
   maximum,
   minimum,
@@ -35,6 +36,8 @@ export function CalendarPicker({
   onPick,
   value,
 }: {
+  /** Size the grid to the month's own weeks, no blank sixth row kept (user, 2026-11-23, roll call). */
+  fitRows?: boolean;
   /** "YYYY-MM", used only while there is no `value`. */
   initialMonth?: string;
   maximum?: string;
@@ -119,7 +122,7 @@ export function CalendarPicker({
             </View>
 
             {/* The same height on all three grids, so the sheet does not jump under a finger. */}
-            <View style={{ minHeight: DAY_HEIGHT * 6 + 28 }}>
+            <View style={{ minHeight: fitRows ? undefined : DAY_HEIGHT * 6 + 28 }}>
               {view === "days" ? (
                 <>
                   <View style={{ flexDirection: "row", height: 28 }}>
@@ -130,7 +133,7 @@ export function CalendarPicker({
                     ))}
                   </View>
                   <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                    {monthCells(month).map((iso, cell) => (
+                    {weekCells(month, fitRows).map((iso, cell) => (
                       <View key={iso ?? `blank-${cell}`} style={{ height: DAY_HEIGHT, padding: 2, width: `${100 / 7}%` }}>
                         {iso ? (
                           <DayCell
@@ -185,12 +188,21 @@ export function CalendarPicker({
               )}
             </View>
 
-            <SafeAreaView edges={["bottom"]} style={{ paddingBottom: spacing.md }} />
+            <SafeAreaView edges={["bottom"]} style={{ paddingBottom: fitRows ? spacing.sm : spacing.md }} />
           </View>
         </View>
       )}
     </BottomSheetModal>
   );
+}
+
+/** The month's cells, cut after its last week when `fit` is on. */
+function weekCells(month: string, fit: boolean) {
+  const cells = monthCells(month);
+  if (!fit) return cells;
+  let last = cells.length - 1;
+  while (last > 0 && cells[last] == null) last -= 1;
+  return cells.slice(0, Math.ceil((last + 1) / 7) * 7);
 }
 
 function DayCell({

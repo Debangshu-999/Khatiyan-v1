@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EMPTY_ART_FOR_PICTURE, EmptySearch } from "@/components/empty-art";
 import { useLocalSearchParams } from "expo-router";
-import { Animated, Easing, Image, ImageBackground, Text, View, type ImageSourcePropType, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { ArrowUpRight, MapPin, TrainFront } from "lucide-react-native";
+import { Animated, Easing, Image, Text, View, type ImageSourcePropType, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { MapPin, TrainFront } from "lucide-react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -10,6 +10,7 @@ import { LoadFailed } from "@/components/load-failed";
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
 import { PropertyIcon } from "@/components/property-icon";
+import { FilledMapPinTabIcon, FilledPropertyTabIcon, OutlineMapPinTabIcon, OutlinePropertyTabIcon } from "@/components/filled-tab-icons";
 import { TabSwitcher } from "@/components/tab-switcher";
 import { ScreenHeader } from "@/components/screen-header";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
@@ -19,7 +20,6 @@ import { DiscoverySearchCard } from "@/features/discovery/components/discovery-s
 import { DiscoveryTabs, type DiscoveryTab, type DiscoveryTabItem } from "@/features/discovery/components/discovery-tabs";
 import { NearbyPlacesView } from "@/features/discovery/components/nearby-places-view";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
-import { foodIcon } from "@/features/food/food-ui";
 import {
   countActivePropertyFilters,
   emptyPropertyFilters,
@@ -128,90 +128,6 @@ const LOAD_MORE_SLACK = 700;
 const EMPTY_SEARCH_ILLUSTRATION = require("../../assets/empty-states/discovery-empty-search.png");
 const LISTING_RESULTS_ILLUSTRATION = require("../../assets/images/listing-results-illustration.jpg");
 const NO_LOCATION_ILLUSTRATION = require("../../assets/empty-states/No-Location_512x512.png");
-const NEARBY_MAP_PREVIEW = require("../../assets/images/nearby-map-preview.png");
-const NearbyMapIcon = foodIcon("map-search-outline");
-
-function NearbyMapCard({ onPress }: { onPress: () => void }) {
-  const { colors, isDark, type } = useTheme();
-  // One see-through fill under each piece, not one wash over the whole map
-  // (user, 2026-09-27): the map stays visible between them, and each piece of
-  // text still sits on a calm ground.
-  const frost = isDark ? "rgba(15, 23, 42, 0.72)" : "rgba(255, 255, 255, 0.78)";
-
-  return (
-    <AnimatedPressable accessibilityLabel="View nearby places on map" accessibilityRole="button" onPress={onPress}>
-      <ImageBackground
-        resizeMethod="resize"
-        imageStyle={{ borderRadius: 20 }}
-        resizeMode="cover"
-        source={NEARBY_MAP_PREVIEW}
-        style={{
-          borderColor: colors.borderStrong,
-          borderCurve: "continuous",
-          borderRadius: 20,
-          borderWidth: 1,
-          overflow: "hidden",
-          ...cardShadow(colors.shadow),
-        }}
-      >
-        <View
-          style={{
-            alignItems: "flex-start",
-            flexDirection: "row",
-            gap: spacing.md,
-            padding: spacing.lg,
-          }}
-        >
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: frost,
-              borderCurve: "continuous",
-              borderRadius: radii.card,
-              height: 42,
-              justifyContent: "center",
-              width: 42,
-            }}
-          >
-            <NearbyMapIcon color={colors.ink} size={22} strokeWidth={2.2} />
-          </View>
-          <View style={{ flex: 1, gap: spacing.sm }}>
-            <View style={{ alignItems: "flex-start", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-              <View
-                style={{
-                  backgroundColor: frost,
-                  borderCurve: "continuous",
-                  borderRadius: 8,
-                  flexShrink: 1,
-                  paddingHorizontal: spacing.sm,
-                  paddingVertical: 2,
-                }}
-              >
-                <Text style={[type.display, { color: colors.ink, fontSize: 19, lineHeight: 25 }]}>View on map</Text>
-              </View>
-              <ArrowUpRight color={colors.kicker} size={18} strokeWidth={2} style={{ marginTop: 3 }} />
-            </View>
-            <View
-              style={{
-                alignSelf: "flex-start",
-                backgroundColor: frost,
-                borderCurve: "continuous",
-                borderRadius: 8,
-                paddingHorizontal: spacing.sm,
-                paddingVertical: spacing.xs,
-              }}
-            >
-              <Text style={[type.body, { color: colors.inkSoft }]}>
-                See what your property listed, and search anything around you.
-              </Text>
-            </View>
-          </View>
-        </View>
-      </ImageBackground>
-    </AnimatedPressable>
-  );
-}
-
 export default function DiscoveryScreen() {
   const { colors, fonts, type } = useTheme();
   const router = useGuardedRouter();
@@ -344,12 +260,12 @@ export default function DiscoveryScreen() {
     () =>
       isActiveTenant
         ? [
-            { icon: MapPin, label: "Nearby Locations", value: "locations" },
-            { icon: PropertyIcon, label: "Properties", value: "properties" },
+            { icon: OutlineMapPinTabIcon, label: "Nearby Locations", selectedIcon: FilledMapPinTabIcon, value: "locations" },
+            { icon: OutlinePropertyTabIcon, label: "Properties", selectedIcon: FilledPropertyTabIcon, value: "properties" },
           ]
         : [
-            { icon: PropertyIcon, label: "Properties", value: "properties" },
-            { icon: MapPin, label: "Nearby Locations", value: "locations" },
+            { icon: OutlinePropertyTabIcon, label: "Properties", selectedIcon: FilledPropertyTabIcon, value: "properties" },
+            { icon: OutlineMapPinTabIcon, label: "Nearby Locations", selectedIcon: FilledMapPinTabIcon, value: "locations" },
           ],
     [isActiveTenant],
   );
@@ -838,6 +754,8 @@ export default function DiscoveryScreen() {
   return (
     <View style={{ flex: 1 }}>
     <ScreenScrollView
+      // The tab switcher close under the title, not a full gap below it (user, 2026-11-21).
+      contentContainerStyle={{ paddingTop: spacing.xxs }}
       safeAreaEdges={["top", "bottom"]}
       surface={colors.surface}
       onScroll={handleResultsScroll}
@@ -1192,10 +1110,8 @@ export default function DiscoveryScreen() {
         <>
           {isActiveTenant ? (
             <>
-              {/* Above the list, not inside it: the map is another way to read
-                  the same places, so it belongs before them rather than as a
-                  row among them. */}
-              <NearbyMapCard onPress={() => router.push("/tenancy-nearby-map")} />
+              {/* No "View on map" card (user, 2026-11-26): a pin on a map gave no
+                  directions, so the list is the whole tab. */}
               <NearbyPlacesView mode="tenant" />
             </>
           ) : (
@@ -1378,10 +1294,10 @@ function ViewSavedButton({ onPress }: { onPress: () => void }) {
         colors={["#EA580C", "#DB2777"]}
         end={{ x: 1, y: 0.5 }}
         start={{ x: 0, y: 0.5 }}
-        style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 6, height: 36, paddingHorizontal: spacing.md }}
+        style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: 4, height: 24, paddingHorizontal: spacing.sm }}
       >
-        <MaterialCommunityIcons color="#FFFFFF" name="bookmark-multiple" size={16} />
-        <Text numberOfLines={1} style={{ color: "#FFFFFF", flexShrink: 0, fontFamily: fonts.sansBold, fontSize: 13, letterSpacing: 0.1 }}>
+        <MaterialCommunityIcons color="#FFFFFF" name="bookmark-multiple" size={12} />
+        <Text numberOfLines={1} style={{ color: "#FFFFFF", flexShrink: 0, fontFamily: fonts.sansBold, fontSize: 11, letterSpacing: 0.1 }}>
           View saved
         </Text>
       </LinearGradient>

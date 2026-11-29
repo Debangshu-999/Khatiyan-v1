@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.tenancy.api.dto;
 
+import com.khatiyan.c_shared.validation.EnglishName;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -32,7 +33,7 @@ public record CreateDailyStayRequest(
     @NotNull(message = "Enter the checkout date") LocalDate plannedEndDate,
 
     @NotBlank(message = "Enter the guest's full name as it appears on their ID")
-    @Size(max = 120) String guestName,
+    @Size(max = 120) @EnglishName String guestName,
 
     @NotBlank(message = "Enter the guest's phone number")
     @Size(max = 15) String guestPhone,

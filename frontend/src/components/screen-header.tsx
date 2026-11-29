@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 import { Animated, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
-import { COMPACT_SCREEN_HEADERS, CompactScreenHeader } from "@/components/compact-screen-header";
+import { COMPACT_SCREEN_HEADERS, CompactScreenHeader, withoutFullStop, type TitleSwitchItem } from "@/components/compact-screen-header";
 import { HeaderNote } from "@/components/header-note";
 import { SCREEN_HEADER_COLLAPSE_DISTANCE } from "@/components/header-scroll-layout";
 import { spacing } from "@/theme/spacing";
@@ -23,6 +23,10 @@ type ScreenHeaderProps = {
   titleStyle?: TextStyle;
   italicTail?: string;
   subtitle?: ReactNode;
+  /** Compact header only: no back arrow. */
+  hideBack?: boolean;
+  /** Compact header only: sibling screens in the title, the current one blue. */
+  titleSwitch?: TitleSwitchItem[];
   trailing?: ReactNode;
   // A status that qualifies the whole screen — "View only" is the case. Sits on
   // the TITLE row, right of the title, because that is the screen's name and the
@@ -42,11 +46,11 @@ export function ScreenHeader(props: ScreenHeaderProps) {
   return COMPACT_SCREEN_HEADERS ? <CompactFromProps {...props} /> : useClassicScreenHeader(props);
 }
 
-function CompactFromProps({ alignLeft, badge, italicTail, onBack, onDark, title, trailing }: ScreenHeaderProps) {
+function CompactFromProps({ alignLeft, badge, hideBack, italicTail, onBack, onDark, title, titleSwitch, trailing }: ScreenHeaderProps) {
   const { sticky, surface } = useContext(ScreenHeaderScrollContext);
   return (
     <CompactScreenHeader
-      content={{ alignLeft, badge, italicTail, onBack, onDark, title, trailing }}
+      content={{ alignLeft, badge, hideBack, italicTail, onBack, onDark, title, titleSwitch, trailing }}
       inlineMargin={sticky ? -spacing.lg : 0}
       surface={surface}
     />
@@ -128,7 +132,7 @@ function useClassicScreenHeader({ badge, eyebrow, italicTail, onDark, style, sub
               { fontSize: animatedTitleSize, lineHeight: animatedTitleLineHeight },
             ]}
           >
-            {title}
+            {withoutFullStop(title)}
             {italicTail ? (
               <Animated.Text
                 style={[
@@ -139,7 +143,7 @@ function useClassicScreenHeader({ badge, eyebrow, italicTail, onDark, style, sub
                 ]}
               >
                 {" "}
-                {italicTail}
+                {withoutFullStop(italicTail)}
               </Animated.Text>
             ) : null}
           </Animated.Text>

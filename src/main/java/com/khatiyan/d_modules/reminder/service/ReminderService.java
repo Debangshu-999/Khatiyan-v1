@@ -1,5 +1,8 @@
 package com.khatiyan.d_modules.reminder.service;
 
+import com.khatiyan.c_shared.time.AppTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -36,6 +39,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class ReminderService {
+
+    /** The app's clock (user, 2026-11-23): India time until Spring injects the bean, settable in tests. */
+    private Clock clock = AppTime.systemClock();
+
+    @Autowired
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
 
     private final ReminderRecordRepository reminderRecordRepository;
     private final NotificationModule notificationModule;
@@ -126,7 +138,7 @@ public class ReminderService {
     }
 
     public int processDueReminders() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
 
         return transactionTemplate.execute(status -> {
             List<ReminderRecord> dueReminders = reminderRecordRepository.findDueByStatus(
@@ -172,7 +184,7 @@ public class ReminderService {
                             reminder.getDeliveryMode(),
                             reminder.getAudience());
 
-                    reminder.markSent(Instant.now());
+                    reminder.markSent(Instant.now(clock));
                     processedCount = processedCount + 1;
                 } catch (RuntimeException exception) {
                     reminder.markFailed();

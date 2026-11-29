@@ -29,7 +29,7 @@ export function agreementTermIssue(fixed: boolean, months: number | null): strin
 }
 
 export function identityErrors(input: {
-  mode: "MANUAL" | "KYC" | null;
+  mode: "MANUAL" | "KYC" | "BADGE" | null;
   dob: string;
   gender: string | null;
   documentType: string | null;
@@ -38,6 +38,8 @@ export function identityErrors(input: {
   today: string;
 }) {
   if (input.mode === null) return { verification: "Choose a verification method." };
+  // The tenant's Verified tenant badge: nothing for the owner to fill in (2026-11-28).
+  if (input.mode === "BADGE") return {};
   if (input.mode === "KYC") {
     return input.verificationAttempts.length > 0
       && input.verificationAttempts.every((attempts) => Number.isInteger(attempts) && attempts >= 1 && attempts <= 5)

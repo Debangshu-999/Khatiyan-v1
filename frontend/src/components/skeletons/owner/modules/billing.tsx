@@ -1,6 +1,6 @@
 import { View } from "react-native";
 
-import { Section } from "@/components/section";
+import { InsightsSection } from "@/features/analytics/insights-section";
 import { Skeleton } from "@/components/skeletons/primitives";
 import { OwnerInsetListSkeleton, OwnerMetricGridSkeleton, OwnerSummaryCardSkeleton } from "@/components/skeletons/owner/shared";
 import { radii, spacing } from "@/theme/spacing";
@@ -110,19 +110,19 @@ export function OwnerBillingAnalyticsSkeleton({ periodTitle }: { periodTitle: st
   return (
     <View style={{ gap: spacing.lg }}>
       <View style={{ alignItems: "center" }}><Skeleton height={12} width="72%" /></View>
-      <Section title="Right now">
+      <InsightsSection title="Right now">
         <AnalyticsCardSkeleton kind="dues" />
         <AnalyticsCardSkeleton kind="ageing" />
         <AnalyticsCardSkeleton kind="claims" />
-      </Section>
-      <Section title={periodTitle}>
+      </InsightsSection>
+      <InsightsSection title={periodTitle}>
         <AnalyticsCardSkeleton kind="collections" />
         <AnalyticsCardSkeleton kind="donut" />
         <AnalyticsCardSkeleton kind="donut" />
         <AnalyticsCardSkeleton kind="segmented" />
         <AnalyticsCardSkeleton kind="timeliness" />
         <AnalyticsCardSkeleton kind="fees" />
-      </Section>
+      </InsightsSection>
     </View>
   );
 }

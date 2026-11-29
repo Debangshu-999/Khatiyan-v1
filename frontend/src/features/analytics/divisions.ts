@@ -22,12 +22,28 @@ export const DIVISIONS: Record<AnalyticsDivision, DivisionConfig> = {
   billing: {
     now: ["billing.dues", "billing.overdue_ageing", "billing.upi_claims_pending"],
     period: ["billing.collection_rate", "billing.status_mix", "billing.collections_by_mode", "billing.bill_types", "billing.payment_timeliness", "billing.late_fees_discounts"],
-    resources: ["BILLING_CYCLES"],
+    // Its own Dashboard permission (user, 2026-11-27).
+    resources: ["DASHBOARD_BILLING"],
     tail: "insights.",
     tileLabel: "Billing",
     title: "Billing",
   },
-  concerns: { now: [], period: [], resources: ["CONCERNS"], tail: "insights.", tileLabel: "Concerns", title: "Concern" },
+  // Spec §5.6: now #36, then period 42, 37, 38, 39, 41, 40 (P1.2, 2026-11-25).
+  concerns: {
+    now: ["concerns.open_ageing"],
+    period: [
+      "concerns.raised_vs_resolved",
+      "concerns.response_time",
+      "concerns.resolution_time",
+      "concerns.categories",
+      "concerns.escalations_reopens",
+      "concerns.staff_performance",
+    ],
+    resources: ["DASHBOARD_CONCERNS"],
+    tail: "insights.",
+    tileLabel: "Concerns",
+    title: "Concern",
+  },
   finance: {
     now: ["finance.deposits"],
     period: [
@@ -41,7 +57,7 @@ export const DIVISIONS: Record<AnalyticsDivision, DivisionConfig> = {
       "finance.top_payees",
       "finance.other_income",
     ],
-    resources: ["PNL", "EXPENSES", "DEPOSITS"],
+    resources: ["DASHBOARD_FINANCE"],
     tail: "insights.",
     tileLabel: "Finance",
     title: "Finance",
@@ -57,7 +73,7 @@ export const DIVISIONS: Record<AnalyticsDivision, DivisionConfig> = {
     ],
     now: [],
     period: [],
-    resources: ["ROOMS", "TENANCIES", "EXIT_REQUESTS", "FOOD"],
+    resources: ["DASHBOARD_TENANCY"],
     tail: "insights.",
     // "Tenancy", not "Tenants" (owner's call, 2026-09-27): the division is about
     // stays, rooms, agreements and food, not only the people.

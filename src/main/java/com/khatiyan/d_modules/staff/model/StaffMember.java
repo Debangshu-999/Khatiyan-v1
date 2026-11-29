@@ -1,5 +1,6 @@
 package com.khatiyan.d_modules.staff.model;
 
+import com.khatiyan.c_shared.time.AppTime;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -139,7 +140,7 @@ public class StaffMember extends BaseEntity {
      * called off by editing the record.
      */
     public void scheduleEnd(LocalDate endDate, String employmentEndReason, String employmentReview) {
-        if (endDate == null || !endDate.isAfter(LocalDate.now())) {
+        if (endDate == null || !endDate.isAfter(LocalDate.now(AppTime.ZONE))) {
             throw new ValidationException("A scheduled end date must be in the future.");
         }
         if (employmentStartDate != null && endDate.isBefore(employmentStartDate)) {
@@ -171,7 +172,7 @@ public class StaffMember extends BaseEntity {
         if (endDate == null) {
             return null;
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(AppTime.ZONE);
         return endDate.isAfter(today) ? today : endDate;
     }
     public void updateDetails(

@@ -3,7 +3,15 @@ import { Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { loadFailure, LoadFailedScreen } from "@/components/load-failed";
 import { useGuardedRouter } from "@/navigation/use-guarded-router";
-import { AlertTriangle, Check, DoorOpen, Info, LogOut, Shield } from "lucide-react-native";
+import { AlertTriangle, Check, DoorOpen, Info, LogOut, Wallet, type LucideProps } from "lucide-react-native";
+import type { ComponentType } from "react";
+import { AgreementTermArt, EndedTenancyArt, MoveOutChecklistArt, OverdueBillArt, PaidBillArt, UnpaidBillArt } from "@/components/control-art";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
+import { DepositSafeArt } from "@/features/owner/home-tool-art";
+import { UrgentArt } from "@/features/concerns/escalation-art";
+import { InitialsAvatar } from "@/features/owner/staff-sheet-parts";
+import { istToday } from "@/features/analytics/period";
+import { cardName } from "@/lib/person-name";
 
 import { AnimatedPressable } from "@/components/animated-pressable";
 import { Card } from "@/components/card";
@@ -30,6 +38,7 @@ import {
 } from "@/features/owner/owner-ui";
 import { DepositAccountDetail } from "@/features/billing/deposit-account-ui";
 import { EndTenancyConfirm } from "@/features/tenancy/end-tenancy-confirm";
+import { CheckoutElectricityCard } from "@/features/billing/checkout-electricity";
 import { CheckoutDamageRecords, CheckoutExitCharges, billedDamagesOf, depositOnBill, openDamagesOf, owedDamageBillsOf } from "@/features/damage/checkout-damage-section";
 import { HorizontalCardCarousel, type CarouselCard } from "@/components/horizontal-card-carousel";
 import { DepositCorrectionModal, type CorrectionMode } from "@/features/billing/deposit-correction-modal";
@@ -55,6 +64,7 @@ import type {
 } from "@/store/services/tenancy-api";
 import {
   useEndTenancyMutation,
+  useGetMoveInChecklistQuery,
   useListPropertyTenanciesQuery,
 } from "@/store/services/tenancy-api";
 import { radii, spacing } from "@/theme/spacing";
@@ -99,6 +109,7 @@ export default function OwnerEndTenancyScreen() {
   const opErrors = useFormErrors<never>();
   const { tenancyId: tenancyIdParam } = useLocalSearchParams<{ tenancyId?: string }>();
   const tenancyId = typeof tenancyIdParam === "string" ? tenancyIdParam : "";
+  const moveInChecklist = useGetMoveInChecklistQuery(tenancyId, { skip: !tenancyId }).data ?? null;
 
   const selectedPropertyId = useAppSelector((state) => state.ownerWorkspace.selectedPropertyId);
   const { managedProperties, ownedProperties } = useAvailableAccounts();
@@ -348,7 +359,7 @@ export default function OwnerEndTenancyScreen() {
         ? colors.successSoft
         : tone === "warning"
           ? colors.warningSoft
-          : colors.primarySoft;
+          : colors.surfaceSunken;
   const settledCount = (cyclesQuery.data ?? []).filter((cycle) => cycle.status === "PAID").length;
   const allBillsTone = duesCleared ? ("success" as const) : ("danger" as const);
   const statusCards: CarouselCard[] = !tenancy
@@ -472,7 +483,7 @@ export default function OwnerEndTenancyScreen() {
       {/* No pull-to-refresh (user, 2026-10-18): at the top of the page it took
           a downward swipe on the status carousel, so the cards would not move
           until the page was scrolled. */}
-      <ScreenScrollView safeAreaEdges={["top"]} refreshable={false} contentContainerStyle={{ paddingBottom: PINNED_FOOTER_CLEARANCE }}>
+      <ScreenScrollView safeAreaEdges={["top"]} refreshable={false} contentContainerStyle={{ paddingBottom: PINNED_FOOTER_CLEARANCE + spacing.lg, paddingTop: spacing.xs }}>
         <ScreenHeader
           title="End"
           italicTail="tenancy."
@@ -493,17 +504,36 @@ export default function OwnerEndTenancyScreen() {
           />
         ) : (
           <>
+            {/* An open checklist dispute, said first (user, 2026-11-21): what was there at
+                move-in is not settled, so no damage can be charged to this tenant yet. */}
+            {moveInChecklist?.status === "DISPUTED" || moveInChecklist?.status === "RESOLVED" ? (
+              <NoticeBar
+                message={moveInChecklist.status === "DISPUTED"
+                  ? "The tenant disputed their move-in checklist and it is not resolved. No damage can be recorded against them until it is resolved and accepted."
+                  : "The tenant has not accepted the resolved move-in checklist yet. No damage can be recorded against them until they do, or it counts as accepted."}
+                title="Move-in checklist disputed"
+                tone="danger"
+              />
+            ) : null}
             {/* Every status and warning for this exit in one sideways carousel
                 (user, 2026-10-31), read before scrolling: why the button at the
                 bottom will or will not move is all in one place. Ending before
                 the term leads when it applies, then the bills. */}
+            {/* Who is leaving, from where and when (user, 2026-11-27: the screen redesigned). */}
+            <ExitSummaryCard
+              checkoutDate={tenancy.checkoutDate}
+              isDaily={isDaily}
+              rentPaise={isDaily ? tenancy.dailyRatePaise : tenancy.rentAmountPaise}
+              referenceCode={tenancy.referenceCode}
+              roomNumber={roomsQuery.data?.find((room) => room.id === tenancy.roomId)?.roomNumber ?? null}
+              startDate={tenancy.startDate}
+              tenantName={tenancy.tenantName?.trim() || "Tenant"}
+            />
             <HorizontalCardCarousel cards={statusCards} />
 
             {showsExitCharge ? (
               <Card>
-                <Text style={[type.metric, { color: colors.ink, fontSize: 21, lineHeight: 26 }]}>
-                  {isEarlyExit ? "Leaving early" : "Leaving without notice"}
-                </Text>
+                <SectionHead art={EndedTenancyArt} title={isEarlyExit ? "Leaving early" : "Leaving without notice"} />
                 {/* The "Ending before the term" warning is the top card of the
                     deck at the top of the screen now, not repeated here. */}
                 {governingRule ? (
@@ -513,6 +543,7 @@ export default function OwnerEndTenancyScreen() {
                     onInfo={() => setRuleInfoOpen(true)}
                     title={isEarlyExit ? "Early exit policy" : "Premature exit policy"}
                     tone="info"
+                    art={AgreementTermArt}
                   />
                 ) : (
                   <ExitInfoPanel
@@ -610,61 +641,28 @@ export default function OwnerEndTenancyScreen() {
 
             {!isDaily ? (
               <Card>
-                <StepLabel index={stepOf("deposit")} of={stepCount} title="Deposit" />
+                <SectionHead art={DepositArt} step={`Step ${stepOf("deposit")} of ${stepCount}`} title="Deposit" />
                 {!deposit ? (
                   <ExitInfoPanel
                     message="This tenancy has no deposit account, so there is nothing to settle."
                     title="No deposit account"
                     tone="info"
+                    art={DepositArt}
                   />
                 ) : (
                   <>
-                    <View
-                      style={{
-                        backgroundColor: colors.primarySoft,
-                        borderColor: colors.border,
-                        borderCurve: "continuous",
-                        borderRadius: 14,
-                        borderWidth: 1,
-                        gap: 4,
-                        padding: 12,
-                      }}
-                    >
-                      <Text style={[type.eyebrow, { color: colors.muted }]}>Current balance</Text>
-                      <Text selectable style={[type.metric, { color: colors.ink, fontSize: 23, lineHeight: 28 }]}>
-                        {formatMoneyPaise(depositBalancePaise)}
-                      </Text>
-                    </View>
-
-                    {/* The payability question is asked of the remainder, so the
-                        remainder is the figure shown large. The workings stay
-                        visible underneath: an actor deciding whether to refund
-                        needs to see what reduced it, not just the result. */}
-                    {depositDemandPaise > 0 ? (
-                      <View
-                        style={{
-                          borderColor: colors.border,
-                          borderCurve: "continuous",
-                          borderRadius: 14,
-                          borderWidth: 1,
-                          gap: spacing.xs,
-                          padding: 12,
-                        }}
-                      >
-                        <Row label="Deposit held" value={formatMoneyPaise(depositBalancePaise)} />
-                        {earlyExitInstrument === "DEPOSIT" && earlyExitPaise > 0 ? (
-                          <Row label="Early exit charge" value={`− ${formatMoneyPaise(earlyExitPaise)}`} />
-                        ) : null}
-                        {damageFromDepositPaise > 0 ? (
-                          <Row label="Damage charges" value={`− ${formatMoneyPaise(damageFromDepositPaise)}`} />
-                        ) : null}
-                      </View>
-                    ) : null}
+                    {/* The balance as a tile of its own, the deductions read down under it
+                        to what remains (user, 2026-11-27). The remainder is what the
+                        refund question below is asked of. */}
+                    <DepositBalanceTile
+                      balancePaise={depositBalancePaise}
+                      damagePaise={damageFromDepositPaise}
+                      earlyExitPaise={earlyExitInstrument === "DEPOSIT" ? earlyExitPaise : 0}
+                    />
 
                     <SectionDivider />
 
-                    <ExitChoiceRow
-                      label="Settle remaining deposit as"
+                    <DepositRefundChoice
                       onChange={(value) => {
                         const refundable = value === "REFUND";
                         // A Damage bill already holds deposit money, and only moving it back undoes that.
@@ -681,29 +679,19 @@ export default function OwnerEndTenancyScreen() {
                           setInstrumentPreviewOpen(false);
                         }
                       }}
-                      options={[
-                        { label: "Refundable", value: "REFUND" },
-                        { label: "Not refundable", value: "FORFEIT" },
-                      ]}
                       value={depositPayable ? "REFUND" : "FORFEIT"}
                     />
-                    <NoticeBar
-                      message={
-                        depositPayable
-                          ? depositBalancePaise > depositDemandPaise
-                            ? `${formatMoneyPaise(depositBalancePaise - depositDemandPaise)} must be returned to the tenant when you settle the deposit. Transferring the funds to the tenant is solely your responsibility.`
-                            : "No amount remains to return after deposit deductions. If any funds are owed to the tenant, transferring them is solely your responsibility."
-                          : "No amount is returned to the tenant when you settle the deposit. A deposit you retain cannot also be used to cover charges."
-                      }
-                      title={depositPayable ? "Refund the tenant" : "Deposit not refundable"}
-                      tone="warning"
+                    <DepositSettleNotice
+                      refundable={depositPayable}
+                      returnPaise={Math.max(depositBalancePaise - depositDemandPaise, 0)}
                     />
 
                     {canManageDeposits ? (
                       <ActionButton
+                        icon={Wallet}
                         label="Open deposit manager"
                         onPress={() => setDepositSheetOpen(true)}
-                        variant="secondary"
+                        variant="gradient"
                       />
                     ) : null}
                   </>
@@ -726,8 +714,13 @@ export default function OwnerEndTenancyScreen() {
               </Card>
             ) : null}
 
+            {/* Electricity (user, 2026-11-22): a drafted share joins the dues, or the room is drafted now. */}
+            {!isDaily ? (
+              <CheckoutElectricityCard onError={opErrors.failFromServer} propertyId={propertyId} tenancyId={tenancyId} />
+            ) : null}
+
             <Card>
-              <StepLabel index={stepOf("charges")} of={stepCount} title="Exit charges" />
+              <SectionHead art={UnpaidBillArt} step={`Step ${stepOf("charges")} of ${stepCount}`} title="Exit charges" />
               <CheckoutExitCharges
                 balancePaise={depositForDamagePaise}
                 bills={damageBills}
@@ -752,9 +745,7 @@ export default function OwnerEndTenancyScreen() {
                 has already been made. */}
             {collectsMoney ? (
               <Card>
-                <Text style={[type.eyebrow, { color: colors.kicker }]}>
-                  Collection proof
-                </Text>
+                <SectionHead art={PaidBillArt} title="Collection proof" />
                 <Text style={[type.description, { color: colors.muted }]}>
                   Attach a photo of the payment you collect at move-out.
                 </Text>
@@ -769,13 +760,17 @@ export default function OwnerEndTenancyScreen() {
             ) : null}
 
             <Card>
-              <StepLabel index={stepOf("checklist")} of={stepCount} title="Move-out checklist" />
+              <SectionHead
+                art={MoveOutChecklistArt}
+                step={`Step ${stepOf("checklist")} of ${stepCount}`}
+                title="Move-out checklist"
+              />
               {checklist.length === 0 ? (
                 <Text style={[type.description, { color: colors.muted }]}>
                   No checklist configured for this property. Add items under exit policies.
                 </Text>
               ) : (
-                <>
+                <View style={{ gap: spacing.xs }}>
                   {checklist.map((item, index) => (
                     <CheckRow
                       key={`${item}-${index}`}
@@ -784,10 +779,8 @@ export default function OwnerEndTenancyScreen() {
                       onToggle={() => setChecked((current) => ({ ...current, [index]: !current[index] }))}
                     />
                   ))}
-                  <Text style={[type.description, { color: colors.muted }]}>
-                    Recorded as your assessment. It does not hold up the exit.
-                  </Text>
-                </>
+                  <InlineInfoText message="Recorded as your assessment. It does not hold up the exit and can be skipped for now." />
+                </View>
               )}
             </Card>
           </>
@@ -1303,7 +1296,12 @@ function InlineInfoText({ message }: { message: string }) {
   );
 }
 
+/**
+ * A status or policy panel (redesigned 2026-11-27): the tone's own colour art on
+ * a soft tint, title over message. Info sits on the sunken grey, never pale blue.
+ */
 function ExitInfoPanel({
+  art,
   emphasis = "title",
   message,
   onInfo,
@@ -1312,6 +1310,7 @@ function ExitInfoPanel({
   title,
   tone,
 }: {
+  art?: ComponentType<{ size?: number }>;
   emphasis?: "message" | "title";
   message: string;
   onInfo?: () => void;
@@ -1320,107 +1319,49 @@ function ExitInfoPanel({
   title: string;
   tone: "danger" | "info" | "success" | "warning";
 }) {
-  const { colors, type } = useTheme();
-  const warning = tone === "warning";
-  const danger = tone === "danger";
-  const success = tone === "success";
-  const panelBackground = danger
+  const { colors, fonts, type } = useTheme();
+  const PanelArt: ComponentType<{ size?: number }> = art
+    ?? (tone === "danger" ? OverdueBillArt : tone === "success" ? PaidBillArt : tone === "warning" ? UrgentArt : AgreementTermArt);
+  const panelBackground = tone === "danger"
     ? colors.dangerSoft
-    : success
+    : tone === "success"
       ? colors.successSoft
-      : warning
+      : tone === "warning"
         ? colors.warningSoft
-        : colors.primarySoft;
-  const iconBadge = (
-    <View
-      style={{
-        alignItems: "center",
-        alignSelf: "flex-start",
-        backgroundColor: danger
-          ? colors.danger
-          : success
-            ? colors.successText
-            : warning
-              ? "transparent"
-              : colors.surface,
-        borderRadius: 999,
-        height: danger ? 28 : 34,
-        justifyContent: "center",
-        width: danger ? 28 : 34,
-      }}
-    >
-      {danger ? (
-        <Text style={[type.bodyStrong, { color: colors.onPrimary, fontSize: 16, lineHeight: 18 }]}>!</Text>
-      ) : success ? (
-        <Check color={colors.onPrimary} size={19} strokeWidth={3} />
-      ) : warning ? (
-        <AlertTriangle color={colors.onPrimary} fill={colors.warning} size={28} strokeWidth={2.2} />
-      ) : (
-        <View style={{ alignItems: "center", justifyContent: "center" }}>
-          <Shield color={colors.primaryDeep} fill={colors.primaryDeep} size={23} strokeWidth={2.2} />
-          <Text
-            style={{
-              color: colors.onPrimary,
-              fontSize: 12,
-              fontWeight: "900",
-              lineHeight: 14,
-              position: "absolute",
-            }}
-          >
-            i
-          </Text>
-        </View>
-      )}
-    </View>
-  );
+        : colors.surfaceSunken;
+  const titleColor = tone === "danger" ? colors.danger : tone === "success" ? colors.successText : tone === "warning" ? colors.warningText : colors.ink;
+  const badge = <PanelArt size={34} />;
   return (
     <View
       style={{
+        alignItems: "flex-start",
         backgroundColor: panelBackground,
+        borderColor: tone === "info" ? colors.border : "transparent",
         borderCurve: "continuous",
         borderRadius: 14,
-        borderWidth: 0,
+        borderWidth: tone === "info" ? 1 : 0,
         flexDirection: "row",
         gap: spacing.sm,
         padding: 12,
       }}
     >
       {onInfo ? (
-        <AnimatedPressable
-          accessibilityLabel="About this policy"
-          accessibilityRole="button"
-          hitSlop={10}
-          onPress={onInfo}
-        >
-          {iconBadge}
+        <AnimatedPressable accessibilityLabel="About this policy" accessibilityRole="button" hitSlop={10} onPress={onInfo}>
+          {badge}
         </AnimatedPressable>
-      ) : iconBadge}
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text
-          style={[
-            emphasis === "message" ? type.eyebrow : type.bodyStrong,
-            {
-              color: emphasis === "message" ? colors.primaryDeep : colors.ink,
-              fontSize: emphasis === "message" ? 10 : 15,
-              lineHeight: emphasis === "message" ? 14 : 20,
-            },
-          ]}
-        >
-          {title}
-        </Text>
-        <Text
-          selectable
-          style={[
-            emphasis === "message" ? type.bodyStrong : type.body,
-            {
-              color: emphasis === "message" ? colors.ink : colors.muted,
-              fontSize: emphasis === "message" ? 15 : 13,
-              lineHeight: emphasis === "message" ? 21 : 19,
-            },
-          ]}
-        >
-          {message}
-        </Text>
+      ) : badge}
+      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+        {emphasis === "message" ? (
+          <>
+            <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 11, letterSpacing: 0.5 }}>{title.toUpperCase()}</Text>
+            <Text selectable style={[type.bodyStrong, { color: colors.ink, fontSize: 15, lineHeight: 21 }]}>{message}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={{ color: titleColor, fontFamily: fonts.sansBold, fontSize: 15, lineHeight: 20 }}>{title}</Text>
+            <Text selectable style={[type.body, { color: colors.inkSoft, fontSize: 13, lineHeight: 19 }]}>{message}</Text>
+          </>
+        )}
       </View>
       {onTrailingInfo ? (
         <AnimatedPressable
@@ -1428,17 +1369,9 @@ function ExitInfoPanel({
           accessibilityRole="button"
           hitSlop={10}
           onPress={onTrailingInfo}
-          style={{
-            alignItems: "center",
-            alignSelf: "flex-start",
-            backgroundColor: colors.surfaceSunken,
-            borderRadius: 999,
-            height: 28,
-            justifyContent: "center",
-            width: 28,
-          }}
+          style={{ alignItems: "center", alignSelf: "flex-start", borderColor: colors.border, borderRadius: 999, borderWidth: 1, height: 28, justifyContent: "center", width: 28 }}
         >
-        <CircleHelp color={colors.muted} size={16} strokeWidth={2.2} />
+          <CircleHelp color={colors.muted} size={16} strokeWidth={2.2} />
         </AnimatedPressable>
       ) : null}
     </View>
@@ -1461,9 +1394,7 @@ function ExitChoiceRow<T extends string>({
   const { colors, type } = useTheme();
   return (
     <View style={{ gap: spacing.xs }}>
-      <Text
-        style={[type.bodyStrong, { color: disabled ? colors.kicker : colors.ink, fontSize: 13, lineHeight: 18 }]}
-      >
+      <Text style={[type.label, { color: disabled ? colors.kicker : colors.muted }]}>
         {label}
       </Text>
       <View style={{ flexDirection: "row", gap: spacing.xs }}>
@@ -1479,11 +1410,12 @@ function ExitChoiceRow<T extends string>({
               onPress={() => onChange(option.value)}
               style={{
                 alignItems: "center",
-                backgroundColor: selected ? colors.primarySoft : colors.surface,
-                borderColor: colors.borderStrong,
+                // The pick wears a blue border, not a pale blue fill (2026-11-27).
+                backgroundColor: colors.surface,
+                borderColor: selected ? colors.primary : colors.border,
                 borderCurve: "continuous",
-                borderRadius: 12,
-                borderWidth: 1,
+                borderRadius: 14,
+                borderWidth: selected ? 1.5 : 1,
                 flex: 1,
                 flexDirection: "row",
                 gap: spacing.xs,
@@ -1524,30 +1456,287 @@ function ExitChoiceRow<T extends string>({
   );
 }
 
-function StepLabel({ index, of, title }: { index: number; of: number; title: string }) {
+/**
+ * A section's head (2026-11-27): its colour art, the title, the step it is, and
+ * a rule the full width of the card under it.
+ */
+function SectionHead({
+  accessory,
+  art: Art,
+  step,
+  title,
+}: {
+  accessory?: ReactNode;
+  art: ComponentType<LucideProps> | ComponentType<{ size?: number }>;
+  step?: string;
+  title: string;
+}) {
+  const { colors, fonts } = useTheme();
+  const ArtMark = Art as ComponentType<{ size?: number }>;
+  return (
+    <View style={{ gap: spacing.md }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+        <ArtMark size={30} />
+        <FitText numberOfLines={1} style={{ color: colors.ink, flex: 1, fontFamily: fonts.display, fontSize: 19 }}>{title}</FitText>
+        {accessory}
+        {step ? <CountChip label={step} /> : null}
+      </View>
+      <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.lg }} />
+    </View>
+  );
+}
+
+function CountChip({ label }: { label: string }) {
+  const { colors, fonts } = useTheme();
+  return (
+    <View style={{ backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 }}>
+      <Text numberOfLines={1} style={{ color: colors.neutralText, fontFamily: fonts.sansBold, fontSize: 11.5 }}>{label}</Text>
+    </View>
+  );
+}
+
+/** Who is leaving: their initials, name, code and room, then moved in, checkout and rent. */
+function ExitSummaryCard({
+  checkoutDate,
+  isDaily,
+  referenceCode,
+  rentPaise,
+  roomNumber,
+  startDate,
+  tenantName,
+}: {
+  checkoutDate: string | null;
+  isDaily: boolean;
+  referenceCode: string;
+  rentPaise: number | null;
+  roomNumber: string | null;
+  startDate: string;
+  tenantName: string;
+}) {
   const { colors, fonts, type } = useTheme();
   return (
-    <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" }}>
-      <Text style={[type.metric, { color: colors.ink, flexShrink: 1, fontSize: 21, lineHeight: 26 }]}>
-        {title}
-      </Text>
-      <View style={{ backgroundColor: colors.neutralSoft, borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 3 }}>
-        <Text style={{ color: colors.muted, fontFamily: fonts.sansBold, fontSize: 12, lineHeight: 16 }}>
-          {index} of {of}
-        </Text>
+    <Card style={{ gap: spacing.md, padding: spacing.md }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
+        <InitialsAvatar name={tenantName} size={48} tone="manager" />
+        <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+          <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.display, fontSize: 20 }}>{cardName(tenantName)}</FitText>
+          <Text numberOfLines={1} style={[type.caption, { color: colors.muted }]}>
+            {referenceCode}{roomNumber ? ` · Room ${roomNumber}` : ""}
+          </Text>
+        </View>
+      </View>
+      <View style={{ backgroundColor: colors.border, height: 1, marginHorizontal: -spacing.md }} />
+      <View style={{ flexDirection: "row" }}>
+        <SummaryFact label="Moved in" value={formatDate(startDate)} />
+        <View style={{ backgroundColor: colors.border, marginHorizontal: spacing.sm, width: 1 }} />
+        <SummaryFact label="Checkout" value={checkoutDate ? formatDate(checkoutDate) : "Not set"} />
+        <View style={{ backgroundColor: colors.border, marginHorizontal: spacing.sm, width: 1 }} />
+        <SummaryFact label={isDaily ? "Daily rate" : "Rent"} value={rentPaise != null ? formatMoneyPaise(rentPaise) : "–"} />
+      </View>
+    </Card>
+  );
+}
+
+function SummaryFact({ label, value }: { label: string; value: string }) {
+  const { colors, fonts, type } = useTheme();
+  return (
+    <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+      <Text style={[type.caption, { color: colors.muted }]}>{label}</Text>
+      <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{value}</FitText>
+    </View>
+  );
+}
+
+/** The deposit held, then what comes off it, down to what remains. */
+function DepositBalanceTile({ balancePaise, damagePaise, earlyExitPaise }: { balancePaise: number; damagePaise: number; earlyExitPaise: number }) {
+  const { colors, fonts, type } = useTheme();
+  const deducted = earlyExitPaise + damagePaise;
+  return (
+    <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, gap: spacing.sm, padding: spacing.md }}>
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[type.caption, { color: colors.muted }]}>Deposit held</Text>
+          <Text selectable style={[type.metric, { color: colors.ink, fontSize: 24, lineHeight: 29 }]}>{formatMoneyPaise(balancePaise)}</Text>
+        </View>
+        <DepositSafeArt size={40} />
+      </View>
+      {deducted > 0 ? (
+        <>
+          <View style={{ borderColor: colors.border, borderStyle: "dashed", borderTopWidth: 1 }} />
+          {earlyExitPaise > 0 ? <Row label="Early exit charge" tone={colors.danger} value={`− ${formatMoneyPaise(earlyExitPaise)}`} /> : null}
+          {damagePaise > 0 ? <Row label="Damage charges" tone={colors.danger} value={`− ${formatMoneyPaise(damagePaise)}`} /> : null}
+          <View style={{ alignItems: "center", flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>Remaining</Text>
+            <Text selectable style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>{formatMoneyPaise(Math.max(balancePaise - deducted, 0))}</Text>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+/** The deposit's art, at the size a section head or panel asks for. */
+function DepositArt({ size = 30 }: { size?: number }) {
+  return <RupeeSackArt size={size} />;
+}
+
+/** The deposit (user, 2026-11-27): a gold sack with the rupee on it, as on the listing. */
+function RupeeSackArt({ size }: { size: number }) {
+  return (
+    <Svg height={size} viewBox="0 0 64 64" width={size}>
+      <Path d="M23 22C12 30 6 40 6 48c0 9 9 13 26 13s26-4 26-13c0-8-6-18-17-26Z" fill="#D4952F" />
+      <Path d="M23 22C14 30 10 39 10 46c0 7 6 11 14 12-6-3-8-8-6-15 2-8 7-15 11-21Z" fill="#E8B04E" />
+      <Path d="M23 21h18l4.5-10c1-2.2-1.2-4.2-3.4-3.2L38.6 9.6l-3.4-3.4a2.6 2.6 0 0 0-3.6 0L28.4 9.4 24.9 7.8c-2.2-1-4.4 1-3.4 3.2Z" fill="#D4952F" />
+      <Rect fill="#8E5A1E" height={6} rx={3} width={24} x={20} y={19} />
+      <Path d="M25 35h14M25 40h14M28 35c7 0 7 10-.5 10l9 8" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeLinejoin="round" strokeWidth={3.2} />
+    </Svg>
+  );
+}
+
+/**
+ * Refundable or not (user, 2026-11-27): two tiles, the pick ticked in a green
+ * checkbox with a green border.
+ */
+function DepositRefundChoice({ onChange, value }: { onChange: (value: "FORFEIT" | "REFUND") => void; value: "FORFEIT" | "REFUND" }) {
+  const { colors, fonts, type } = useTheme();
+  const options = [
+    { label: "Refundable", value: "REFUND" as const },
+    { label: "Not refundable", value: "FORFEIT" as const },
+  ];
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text style={[type.label, { color: colors.muted }]}>Settle remaining deposit as</Text>
+      <View style={{ flexDirection: "row", gap: spacing.xs }}>
+        {options.map((option) => {
+          const selected = option.value === value;
+          return (
+            <AnimatedPressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: selected }}
+              key={option.value}
+              onPress={() => onChange(option.value)}
+              style={{
+                alignItems: "center",
+                backgroundColor: colors.surface,
+                borderColor: selected ? colors.successText : colors.border,
+                borderCurve: "continuous",
+                borderRadius: radii.card,
+                borderWidth: selected ? 1.5 : 1,
+                flex: 1,
+                flexDirection: "row",
+                gap: spacing.sm,
+                minHeight: 50,
+                paddingHorizontal: spacing.sm,
+              }}
+            >
+              <View
+                style={{
+                  alignItems: "center",
+                  backgroundColor: selected ? colors.successText : colors.surface,
+                  borderColor: selected ? colors.successText : colors.borderStrong,
+                  borderRadius: 6,
+                  borderWidth: 1.5,
+                  height: 22,
+                  justifyContent: "center",
+                  width: 22,
+                }}
+              >
+                {selected ? <Check color="#FFFFFF" size={14} strokeWidth={3} /> : null}
+              </View>
+              <FitText numberOfLines={1} style={{ color: colors.ink, flex: 1, fontFamily: fonts.sansBold, fontSize: 14 }}>{option.label}</FitText>
+            </AnimatedPressable>
+          );
+        })}
       </View>
     </View>
   );
 }
 
+/**
+ * What settling the deposit means for the tenant (user, 2026-11-27): a card of
+ * its own, its art and the figure on an amber head, the duty under it.
+ */
+function DepositSettleNotice({ refundable, returnPaise }: { refundable: boolean; returnPaise: number }) {
+  const { colors, fonts, type } = useTheme();
+  const owed = refundable && returnPaise > 0;
+  const title = !refundable ? "Deposit not refundable" : owed ? "Refund the tenant" : "Nothing left to return";
+  const detail = !refundable
+    ? "Nothing is returned to the tenant when you settle the deposit. A deposit you retain cannot also be used to cover charges."
+    : owed
+      ? "Return this when you settle the deposit. Transferring the funds to the tenant is solely your responsibility."
+      : "No amount remains after deposit deductions. If any funds are owed to the tenant, transferring them is solely your responsibility.";
+  return (
+    <View style={{ borderColor: colors.border, borderCurve: "continuous", borderRadius: radii.card, borderWidth: 1, overflow: "hidden" }}>
+      <View style={{ alignItems: "center", backgroundColor: colors.warningSoft, flexDirection: "row", gap: spacing.sm, padding: 12 }}>
+        {refundable ? <RefundNoteArt size={42} /> : <DepositKeptArt size={42} />}
+        <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+          <Text style={{ color: colors.warningText, fontFamily: fonts.sansBold, fontSize: 11, letterSpacing: 0.5 }}>{title.toUpperCase()}</Text>
+          {owed ? (
+            <Text selectable style={[type.metric, { color: colors.ink, fontSize: 22, lineHeight: 27 }]}>{formatMoneyPaise(returnPaise)}</Text>
+          ) : (
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, lineHeight: 20 }}>{refundable ? "Nothing to return" : "Kept by you"}</Text>
+          )}
+        </View>
+      </View>
+      <Text selectable style={[type.body, { color: colors.inkSoft, fontSize: 13, lineHeight: 19, padding: 12 }]}>{detail}</Text>
+    </View>
+  );
+}
+
+/** A blue banknote with the rupee, and an amber badge with the arrow back to the tenant. */
+function RefundNoteArt({ size }: { size: number }) {
+  return (
+    <Svg height={size} viewBox="0 0 64 64" width={size}>
+      <Rect fill="#2F6CD9" height={32} rx={6} width={48} x={4} y={12} />
+      <Rect fill="#DCE8FF" height={24} rx={4} width={40} x={8} y={16} />
+      <Circle cx={28} cy={28} fill="#2F6CD9" r={8.5} />
+      <Path d="M24.4 23.6h7.2M24.4 26.6h7.2M25.8 23.6c4.2 0 4.2 6-.2 6l4.8 4.6" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} />
+      <Circle cx={13} cy={28} fill="#9DB9EA" r={2.2} />
+      <Circle cx={43} cy={28} fill="#9DB9EA" r={2.2} />
+      <Circle cx={48} cy={48} fill="#F5A524" r={13} stroke="#FFFFFF" strokeWidth={2.4} />
+      <Path d="M54 48H42.6M47.4 42.8 42.2 48l5.2 5.2" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} />
+    </Svg>
+  );
+}
+
+/** The grey deposit safe with a red padlock badge: the deposit stays with you. */
+function DepositKeptArt({ size }: { size: number }) {
+  return (
+    <Svg height={size} viewBox="0 0 64 64" width={size}>
+      <Rect fill="#5E6678" height={44} rx={7} width={46} x={4} y={6} />
+      <Rect fill="#8B93A5" height={36} rx={5} width={38} x={8} y={10} />
+      <Circle cx={27} cy={28} fill="#5E6678" r={10} />
+      <Circle cx={27} cy={28} fill="#C3C9D6" r={6.6} />
+      <Circle cx={27} cy={28} fill="#3B4252" r={2.2} />
+      <Rect fill="#3B4252" height={11} rx={2} width={4} x={40} y={22.5} />
+      <Circle cx={48} cy={48} fill="#E5484D" r={13} stroke="#FFFFFF" strokeWidth={2.4} />
+      <Path d="M44 46v-3a4 4 0 0 1 8 0v3" fill="none" stroke="#FFFFFF" strokeLinecap="round" strokeWidth={2.4} />
+      <Rect fill="#FFFFFF" height={8.5} rx={2} width={12} x={42} y={45.5} />
+      <Circle cx={48} cy={49.6} fill="#E5484D" r={1.4} />
+    </Svg>
+  );
+}
+
+/** One checklist item as a row of its own, ticked in blue (2026-11-27). */
 function CheckRow({ checked, label, onToggle }: { checked: boolean; label: string; onToggle: () => void }) {
-  const { colors, type } = useTheme();
+  const { colors, fonts } = useTheme();
   return (
     <AnimatedPressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
       onPress={onToggle}
-      style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs }}
+      style={{
+        alignItems: "center",
+        backgroundColor: colors.surface,
+        borderColor: checked ? colors.primary : colors.border,
+        borderCurve: "continuous",
+        borderRadius: radii.card,
+        borderWidth: checked ? 1.5 : 1,
+        flexDirection: "row",
+        gap: spacing.sm,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm + 2,
+      }}
     >
       <View
         style={{
@@ -1555,16 +1744,16 @@ function CheckRow({ checked, label, onToggle }: { checked: boolean; label: strin
           backgroundColor: checked ? colors.primary : "transparent",
           borderColor: checked ? colors.primary : colors.borderStrong,
           borderCurve: "continuous",
-          borderRadius: 6,
+          borderRadius: 7,
           borderWidth: 1.5,
           height: 22,
           justifyContent: "center",
           width: 22,
         }}
       >
-        {checked ? <Check color={colors.onPrimary} size={14} strokeWidth={3} /> : null}
+        {checked ? <Check color="#FFFFFF" size={14} strokeWidth={3} /> : null}
       </View>
-      <Text style={[type.body, { color: colors.ink, flex: 1 }]}>
+      <Text style={{ color: colors.ink, flex: 1, fontFamily: checked ? fonts.sansBold : fonts.sansMedium, fontSize: 14 }}>
         {label}
       </Text>
     </AnimatedPressable>

@@ -31,6 +31,7 @@ const MODULE_CATEGORY: Record<OwnerModuleKey, WorkspaceCategoryKey> = {
   property: "propertyPeople",
   staff: "propertyPeople",
   tenancy: "propertyPeople",
+  leads: "propertyPeople",
 };
 
 export const WORKSPACE_SORT_OPTIONS: { label: string; value: WorkspaceSortMode }[] = [
@@ -62,7 +63,7 @@ export function pendingMarkKey(propertyId: string, moduleKey: string) {
  * nothing is theirs to do about them. The budget has no card here.
  */
 export function pendingByModule(dashboard: OwnerDashboard | undefined): Record<OwnerModuleKey, number> {
-  const counts: Record<OwnerModuleKey, number> = { billing: 0, concern: 0, food: 0, notice: 0, property: 0, staff: 0, tenancy: 0 };
+  const counts: Record<OwnerModuleKey, number> = { billing: 0, concern: 0, food: 0, leads: 0, notice: 0, property: 0, staff: 0, tenancy: 0 };
   if (!dashboard) return counts;
   for (const item of buildActionItems(dashboard)) {
     if (INFORMATIONAL_ITEMS.has(item.key)) continue;

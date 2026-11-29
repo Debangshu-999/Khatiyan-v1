@@ -17,7 +17,8 @@ test("the switch keeps how it works behind a ? and lives on the Meals overview",
   assert.match(ui, /<CircleHelp /);
   assert.doesNotMatch(ui, /ArrowBullet/);
   // See meal attendance is a gradient card with a gradient edge.
-  assert.match(ui, /colors=\{\[colors\.primary, "#BFD4FF"\]\}[\s\S]*?colors=\{\["#EAF2FF", "#FFFFFF"\]\}[\s\S]*?See meal attendance/);
+  // The app's gradient button, full width, with an arrow (user, 2026-11-22).
+  assert.match(ui, /<ActionButton\s+icon=\{ClipboardList\}\s+label="See meal attendance"[\s\S]*?trailingIcon=\{ArrowRight\}\s+variant="gradient"/);
   assert.doesNotMatch(ui, /Before you turn this on/);
   assert.match(food, /<MealAttendanceCard\b/);
 });
@@ -54,8 +55,11 @@ test("the visit form is saved with the version its screen loaded", () => {
 
 test("the tenancy card shows the tenant's photo, or their initials", () => {
   const list = read("src/features/owner/tenancy-list.tsx");
-  assert.match(list, /<TenantAvatar name=\{tenancy\.tenantName\} photoUrl=\{tenancy\.tenantPhotoUrl\} \/>/);
-  assert.match(list, /if \(!photoUrl \|\| failed\) \{\s+return <InitialsAvatar name=\{name\} \/>/);
+  assert.match(list, /<TenantAvatar name=\{tenancy\.tenantName\} photoUrl=\{tenancy\.tenantPhotoUrl\} ring=\{avatarRing\} \/>/);
+  assert.match(list, /const face = !photoUrl \|\| failed \? \(\s+<InitialsAvatar name=\{name\} \/>/);
+  // The state as a broken ring round the face: blue active, yellow on notice, red past due (user, 2026-11-27).
+  assert.match(list, /const avatarRing = pastDue \|\| tenancy\.status === "PENDING_EXIT"\s+\? colors\.danger/);
+  assert.match(list, /strokeDasharray=\{`\$\{RING_ARC\} \$\{RING_GAP\}`\}/);
   // The code sits under the name, and End tenancy joins View profile on its right only once it can happen.
   assert.match(list, /\{cardName\(name\)\}\s+<\/FitText>\s+<FitText[^>]*>\s+\{code\}/);
   assert.match(list, /label="View profile"[\s\S]{0,60}\{canEndTenancy && canEnd \? \(\s+<ActionButton[\s\S]{0,120}"End tenancy"/);
@@ -64,7 +68,7 @@ test("the tenancy card shows the tenant's photo, or their initials", () => {
 
 test("the tenant profile shows the tenant's photo, or their initials", () => {
   const screen = read("app/owner-active-tenancy-detail.tsx");
-  assert.match(screen, /<InitialsAvatar name=\{tenantName\} photoUrl=\{tenancy\?\.tenantPhotoUrl \?\? null\} \/>/);
+  assert.match(screen, /<InitialsAvatar name=\{tenantName\} photoUrl=\{tenancy\?\.tenantPhotoUrl \?\? mine\?\.user\?\.profilePhotoUrl \?\? null\} \/>/);
   assert.match(screen, /photoUrl && !failed \? \(\s+<Image/);
 });
 
@@ -120,7 +124,8 @@ test("the forecast is one card of dishes with lines between, under notification-
   assert.match(menu, /<SquareCheckbox checked=\{picked\} \/>/);
   assert.doesNotMatch(menu, /tap to pick as many/);
   // A short list of subscribers gets a short sheet.
-  assert.match(read("src/features/food/owner-food-subscribers.tsx"), /<SheetShell size="content"/);
+  // "Meal subscribers" after the profile's mark (user, 2026-11-22).
+  assert.match(read("src/features/food/owner-food-subscribers.tsx"), /<SheetShell[\s\S]{0,400}size="content"[\s\S]{0,60}title="Meal subscribers"/);
 });
 
 test("Meals: cards have shadows, the items search docks, and How profiles work sits behind a ?", () => {

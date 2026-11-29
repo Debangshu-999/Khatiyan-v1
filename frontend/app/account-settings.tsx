@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { ModalTitle } from "@/components/modal-title";
 import { SectionHeading } from "@/components/section-heading";
 import { formatIndianPhone } from "@/features/owner/phone-display";
@@ -12,41 +13,49 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Switch,
   Text,
   View,
+  type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppTextInput } from "@/components/app-text-input";
 import { CodeField } from "@/features/auth/auth-ui";
 import {
   AlertTriangle,
-  BellRing,
-  CalendarDays,
+  BadgeCheck,
   ChevronRight,
   Fingerprint,
-  Hash,
   Info,
-  Mail,
-  MapPin,
-  Moon,
-  ShieldCheck,
-  Smartphone,
-  User,
   X,
   type LucideProps,
 } from "lucide-react-native";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import {
+  AddressLabelArt,
+  AppMarkArt,
+  BellArt,
+  BirthdayLabelArt,
+  BugArt,
+  EnvelopeArt,
+  GenderLabelArt,
+  KeypadArt,
+  MoonArt,
+  PostcodeLabelArt,
+  ShieldKeyArt,
+} from "@/features/account/settings-art";
+import { router } from "expo-router";
+import { BADGE_EDIT_WARNING, badgeAtRisk } from "@/features/account/verified-tenant-edits";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { saveSession } from "@/auth/session-storage";
 import { AnimatedPressable } from "@/components/animated-pressable";
+import { AppSwitch } from "@/components/app-switch";
 import { BloomModalShell } from "@/components/bloom-modal-shell";
 import { useToast } from "@/components/toast";
 import { Card } from "@/components/card";
 import { Divider } from "@/components/divider";
 import { Skeleton } from "@/components/skeletons";
 import { AccountDeviceAlertSkeleton, AccountIdentityFieldsSkeleton } from "@/components/skeletons/account";
-import { SignedInDevices } from "@/features/auth/signed-in-devices";
+import { SessionCountPill, SignedInDevices } from "@/features/auth/signed-in-devices";
 import { ScreenScrollView } from "@/components/screen-scroll-view";
 import { AlertModal } from "@/components/alert-modal";
 import { classifyToast } from "@/components/toast";
@@ -76,8 +85,7 @@ import {
 import { setRegisteredDeviceTokenId, setSession } from "@/store/slices/auth-slice";
 import { DateOfBirthField } from "@/features/account/date-of-birth-field";
 import { GenderPicker } from "@/features/account/gender-picker";
-import { StatusPill } from "@/components/status-pill";
-import { ActionButton, FormInput, NoticeBar } from "@/features/owner/owner-ui";
+import { ActionButton, ConfirmDialog, FormInput, NoticeBar } from "@/features/owner/owner-ui";
 import { spacing } from "@/theme/spacing";
 import { useTheme } from "@/theme/use-theme";
 import { FitText } from "@/components/fit-text";
@@ -90,10 +98,13 @@ export default function AccountSettingsScreen() {
   const dispatch = useAppDispatch();
   const { colors, fonts, type } = useTheme();
   const auth = useAppSelector((state) => state.auth);
+  // Whether a verified ID settled the name, for the tick on the card (user, 2026-11-28).
+  const identityQuery = useGetMyIdentityQuery();
   const activeAccount = useAppSelector((state) => state.account.activeAccount);
   // The owner side, falling back to the account's own role while the active one resolves.
   const isOwnerAccount = activeAccount === "owner" || (!activeAccount && auth.user?.role === "OWNER");
   const [identityInfoOpen, setIdentityInfoOpen] = useState(false);
+  const [pushPending, setPushPending] = useState<boolean | null>(null);
   const phone = auth.user?.phone ?? "";
   const devicesQuery = useListMyDevicesQuery(undefined, { skip: !auth.accessToken });
   const [registerDevice, registerDeviceState] = useRegisterDeviceMutation();
@@ -132,11 +143,16 @@ export default function AccountSettingsScreen() {
   }
 
   async function handleNotificationToggle(enabled: boolean) {
+    // The switch holds the new position until the device list has caught up
+    // (user, 2026-11-27). Driven by the list alone, it snapped back while the
+    // call and the refetch ran, then jumped forward again.
+    setPushPending(enabled);
     try {
       if (enabled) {
         const registration = await requestNotificationDeviceRegistration();
         const response = await registerDevice(registration).unwrap();
         dispatch(setRegisteredDeviceTokenId(response.id));
+        await devicesQuery.refetch();
         toast.success("Notifications enabled on this device.");
         return;
       }
@@ -145,9 +161,12 @@ export default function AccountSettingsScreen() {
         await deactivateDevice(activeDevice.id).unwrap();
       }
       dispatch(setRegisteredDeviceTokenId(null));
+      await devicesQuery.refetch();
       toast.success("Notifications disabled on this device.");
     } catch (error) {
       opErrors.failFromServer(error instanceof Error ? error.message : "Unable to update notification settings.");
+    } finally {
+      setPushPending(null);
     }
   }
 
@@ -159,9 +178,8 @@ export default function AccountSettingsScreen() {
 
   const pinFlowBusy =
     requestPinResetState.isLoading || verifyOtpState.isLoading || confirmPinResetState.isLoading || changePinState.isLoading;
-  const notificationsBusy =
-    registerDeviceState.isLoading || deactivateDeviceState.isLoading || devicesQuery.isFetching;
-  const notificationsEnabled = Boolean(activeDevice);
+  const notificationsBusy = pushPending !== null || registerDeviceState.isLoading || deactivateDeviceState.isLoading;
+  const notificationsEnabled = pushPending ?? Boolean(activeDevice);
 
   return (
     <BloomModalShell>
@@ -175,7 +193,9 @@ export default function AccountSettingsScreen() {
             <ProfileCard
               email={emailStatus?.email ?? null}
               emailLoading={emailQuery.isLoading}
+              emailVerified={Boolean(emailStatus?.verified)}
               fullName={auth.user?.fullName ?? ""}
+              nameVerified={identityQuery.data?.identityVerified === true}
               onClose={close}
               phone={phone}
               photoUrl={auth.user?.profilePhotoUrl ?? null}
@@ -213,91 +233,72 @@ export default function AccountSettingsScreen() {
               />
             ) : null}
 
-              <PlainTitle tight title="PIN" />
-              <Card>
+              {/* PIN, alerts and display in one Account card (user, 2026-11-28). */}
+              <PlainTitle tight title="Account" />
+              <Card style={COMPACT_CARD}>
                 <SettingsRow
-                  icon={DialpadIcon}
+                  icon={KeypadArt}
                   title="Change PIN"
                   description="Use current PIN, verify OTP, then choose a new PIN."
                   onPress={() => setPinModalMode("change")}
                 />
-                <Divider />
+                <RowDivider />
                 <SettingsRow
-                  icon={ShieldCheck}
+                  icon={ShieldKeyArt}
                   title="Forgot PIN"
                   description="Recover with OTP verification and set a fresh PIN."
                   onPress={() => setPinModalMode("forgot")}
                 />
-              </Card>
-
-              <PlainTitle tight title="Signed-in devices" />
-              <SignedInDevices />
-
-              <PlainTitle tight title="Device alerts" />
-              <Card>
+                <RowDivider />
                 {devicesQuery.isLoading && !devicesQuery.data ? (
                   <AccountDeviceAlertSkeleton />
                 ) : (
-                  <>
-                    <PreferenceRow
-                      icon={BellRing}
-                      title="Push notifications"
-                      description={notificationsEnabled ? "This device is registered." : "Enable alerts on this device."}
-                      right={
-                        <Switch
-                          disabled={notificationsBusy}
-                          value={notificationsEnabled}
-                          onValueChange={(value) => void handleNotificationToggle(value)}
-                          trackColor={{ false: colors.neutralSoft, true: colors.primary }}
-                          thumbColor={colors.surface}
-                        />
-                      }
-                    />
-                    {activeDevice ? (
-                      <Text style={[type.caption, { color: colors.muted, fontFamily: fonts.mono }]}>
-                        {activeDevice.platform} / {activeDevice.provider} / last seen {formatRelativeTime(activeDevice.lastSeenAt)}
-                      </Text>
-                    ) : null}
-                  </>
+                  // One line that does not change with the switch (user, 2026-11-27).
+                  <PreferenceRow
+                    icon={BellArt}
+                    title="Push notifications"
+                    description="Receive alerts for your account on this phone."
+                    right={
+                      <AppSwitch
+                        accessibilityLabel="Push notifications"
+                        disabled={notificationsBusy}
+                        onChange={(value) => void handleNotificationToggle(value)}
+                        value={notificationsEnabled}
+                      />
+                    }
+                  />
                 )}
-              </Card>
-
-              <PlainTitle tight title="Display" />
-              <Card>
+                <RowDivider />
                 <PreferenceRow
-                  icon={Moon}
+                  icon={MoonArt}
                   title="Dark mode"
                   description="Paused while we polish the new UI."
-                  right={
-                    <Switch
-                      value={false}
-                      onValueChange={handleThemeToggle}
-                      trackColor={{ false: colors.neutralSoft, true: colors.primary }}
-                      thumbColor={colors.surface}
-                    />
-                  }
-                />
-
-                <Divider />
-
-                <PreferenceRow
-                  icon={Smartphone}
-                  title="App version"
-                  description="Khatiyan mobile demo"
-                  right={
-                    <Text
-                      style={{
-                        color: colors.ink,
-                        fontFamily: fonts.mono,
-                        fontSize: 13,
-                        fontWeight: "800",
-                      }}
-                    >
-                      v1
-                    </Text>
-                  }
+                  right={<AppSwitch accessibilityLabel="Dark mode" onChange={handleThemeToggle} value={false} />}
                 />
               </Card>
+
+              <PlainTitle tight title="Active sessions" trailing={<SessionCountPill />} />
+              <SignedInDevices />
+
+              {/* Report a problem (2026-11-28): straight to us, not to the property. */}
+              <PlainTitle tight title="Help & support" />
+              <Card style={COMPACT_CARD}>
+                <SettingsRow
+                  icon={BugArt}
+                  title="Report a problem"
+                  description="Tell us what went wrong. We read every report."
+                  onPress={() => router.push("/report-problem")}
+                />
+              </Card>
+
+              {/* The version as most apps show it: a quiet line at the foot, not a card (user, 2026-11-28). */}
+              <View style={{ alignItems: "center", gap: 4, paddingBottom: spacing.md, paddingTop: spacing.lg }}>
+                <AppMarkArt size={30} />
+                <Text style={{ color: colors.inkSoft, fontFamily: fonts.sansBold, fontSize: 13 }}>Khatiyan</Text>
+                <Text style={[type.caption, { color: colors.muted }]}>
+                  Version {Constants.expoConfig?.version ?? "1.0.0"}
+                </Text>
+              </View>
 
             {opErrors.serverError ? <AlertModal message={opErrors.serverError} onClose={opErrors.dismissServerError} /> : null}
           </ScreenScrollView>
@@ -335,21 +336,22 @@ export default function AccountSettingsScreen() {
  * change about it. Phone is deliberately read-only — changing it needs its own
  * OTP re-verification flow, which the backend does not expose.
  */
-function DialpadIcon({ color, size }: LucideProps) {
-  return <MaterialCommunityIcons color={typeof color === "string" ? color : undefined} name="dialpad" size={typeof size === "number" ? size : 18} />;
-}
-
 function ProfileCard({
   email,
   emailLoading,
+  emailVerified,
   fullName,
+  nameVerified,
   onClose,
   phone,
   photoUrl,
 }: {
   email: string | null;
   emailLoading: boolean;
+  emailVerified: boolean;
   fullName: string;
+  /** The name came from a verified ID: a tick beside it, no word (user, 2026-11-28). */
+  nameVerified: boolean;
   onClose: () => void;
   phone: string;
   photoUrl: string | null;
@@ -363,7 +365,30 @@ function ProfileCard({
     .join("");
 
   return (
-    <Card>
+    // The brand navy, as the app icon's tile (user, 2026-11-27): the one card on
+    // the screen about the person, so it is the one in colour. Fixed colours,
+    // the same in light and dark.
+    <Card style={{ backgroundColor: PROFILE_NAVY, borderColor: PROFILE_NAVY, overflow: "hidden" }}>
+      <LinearGradient
+        colors={[PROFILE_NAVY, "#24497F"]}
+        end={{ x: 1, y: 1 }}
+        start={{ x: 0, y: 0 }}
+        style={{ bottom: 0, left: 0, position: "absolute", right: 0, top: 0 }}
+      />
+      {/* A soft disc of light behind the close, so the colour is not a flat slab. */}
+      <View
+        pointerEvents="none"
+        style={{
+          backgroundColor: "rgba(255, 255, 255, 0.06)",
+          borderRadius: 999,
+          height: 180,
+          position: "absolute",
+          right: -60,
+          top: -70,
+          width: 180,
+        }}
+      />
+
       {/* The close sits in the card's top-right, absolutely positioned so it
           does not push the avatar off centre. This card is the top of the screen
           now that the headers are gone, so it carries the way out. */}
@@ -374,7 +399,7 @@ function ProfileCard({
         onPress={onClose}
         style={{
           alignItems: "center",
-          backgroundColor: colors.surfaceSunken,
+          backgroundColor: "rgba(255, 255, 255, 0.16)",
           borderRadius: 999,
           height: 32,
           justifyContent: "center",
@@ -385,68 +410,74 @@ function ProfileCard({
           zIndex: 1,
         }}
       >
-        <X color={colors.ink} size={16} strokeWidth={2.4} />
+        <X color="#FFFFFF" size={16} strokeWidth={2.4} />
       </AnimatedPressable>
 
-      {/* A row, not a centred column. Stacked and centred, the avatar and two
-          lines of text took the whole first screen before a single control —
-          this card is a reminder of whose settings these are, not a portrait. */}
+      {/* A row, not a centred column: this card is a reminder of whose settings
+          these are, not a portrait. A grey ring round the photo or the initials
+          (user, 2026-11-27). */}
       <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md, paddingRight: 40 }}>
-        {photoUrl ? (
-          <Image source={{ uri: photoUrl }} style={{ borderRadius: 999, height: 60, width: 60 }} />
-        ) : (
-          // Same treatment as the profile screen's avatar: an outlined ring
-          // with ink initials. The tinted disc read as a coloured tile behind a
-          // glyph, which is the one thing the icon rule rules out.
-          <View
-            style={{
-              alignItems: "center",
-              borderColor: colors.border,
-              borderRadius: 999,
-              borderWidth: 1,
-              height: 60,
-              justifyContent: "center",
-              width: 60,
-            }}
-          >
-            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 22, letterSpacing: 0.5 }}>
+        <View
+          style={{
+            alignItems: "center",
+            borderColor: PROFILE_RING,
+            borderRadius: 999,
+            borderWidth: 2,
+            height: 68,
+            justifyContent: "center",
+            width: 68,
+          }}
+        >
+          {photoUrl ? (
+            <Image source={{ uri: photoUrl }} style={{ borderRadius: 999, height: 58, width: 58 }} />
+          ) : (
+            <Text style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 22, letterSpacing: 0.5 }}>
               {initials || "?"}
             </Text>
-          </View>
-        )}
+          )}
+        </View>
 
-        {/* Read-only. This card is an identity reminder at the top of settings;
-            the name, photo and email are all edited on the profile screen,
-            where they are the subject rather than a header. */}
-        <View style={{ flex: 1, gap: 2 }}>
-          <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 19 }}>
-            {cardName(fullName || "Add your name")}
-          </FitText>
+        {/* Read-only. The name, photo and email are edited on the profile screen. */}
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ alignItems: "center", flexDirection: "row", gap: 6 }}>
+            <FitText numberOfLines={1} style={{ color: "#FFFFFF", flexShrink: 1, fontFamily: fonts.sansBold, fontSize: 20 }}>
+              {cardName(fullName || "Add your name")}
+            </FitText>
+            {nameVerified ? (
+              <BadgeCheck color={PROFILE_NAVY} fill="#4ADE80" size={20} strokeWidth={2.2} />
+            ) : null}
+          </View>
           {/* The app's own type, not mono, and the ten digits unbroken (user, 2026-11-08). */}
-          <Text style={[type.caption, { color: colors.muted, fontFamily: fonts.sansMedium }]}>
+          <Text style={[type.description, { color: PROFILE_SOFT_TEXT, fontFamily: fonts.sansMedium }]}>
             {formatIndianPhone(phone).replace(/^(\+91) (\d{5}) (\d{5})$/, "$1 $2$3")}
           </Text>
         </View>
       </View>
 
-      <Divider />
+      <Divider style={{ backgroundColor: "rgba(255, 255, 255, 0.16)" }} />
 
-      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.sm }}>
-        <Mail color={colors.kicker} size={16} strokeWidth={2.2} />
+      <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
+        <EnvelopeArt size={ROW_ART} />
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[type.eyebrow, { color: colors.kicker }]}>Email</Text>
+          <Text style={[type.caption, { color: PROFILE_SOFT_TEXT }]}>Email</Text>
           {emailLoading ? (
             <Skeleton height={14} width="58%" />
           ) : (
-            <FitText numberOfLines={1} style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 14 }}>
+            <FitText numberOfLines={1} style={{ color: "#FFFFFF", fontFamily: fonts.sansBold, fontSize: 15 }}>
               {email ?? "Not added"}
             </FitText>
           )}
         </View>
+        {email && emailVerified ? <VerifiedMark onDark /> : null}
       </View>
     </Card>
   );
 }
+
+/** The profile card's colours: the app icon's navy, a grey ring, and the soft text on it. */
+const PROFILE_NAVY = "#14315F";
+const PROFILE_RING = "#AEB9CC";
+const PROFILE_SOFT_TEXT = "#C8D3E6";
 
 function PinVerificationModal({
   busy,
@@ -663,6 +694,17 @@ function PlainTitle({ tight = false, title, trailing }: { tight?: boolean; title
   );
 }
 
+/** Every settings row's icon size: the colour art reads at 36, not at a glyph's 19. */
+const ROW_ART = 30;
+
+/** The settings cards, a little tighter than the default (user, 2026-11-28). */
+const COMPACT_CARD = { gap: spacing.sm + 2, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 4 } as const;
+
+/** A hairline between rows that starts under the text, not under the icon. */
+function RowDivider() {
+  return <Divider style={{ marginLeft: ROW_ART + spacing.md }} />;
+}
+
 function SettingsRow({
   description,
   icon: Icon,
@@ -677,17 +719,13 @@ function SettingsRow({
   const { colors, fonts, type } = useTheme();
 
   return (
-    // A row, not a card. Two of these are one decision ("the PIN") and used to
-    // be two bordered panels stacked with a gap between them, which read as two
-    // unrelated screens. They live in a single Card now, split by a hairline.
+    // Rows of one decision ("the PIN") share a card, split by an inset hairline.
     <AnimatedPressable
       accessibilityRole="button"
       onPress={onPress}
       style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}
     >
-      <View style={{ alignItems: "center", width: 24 }}>
-        <Icon color={colors.ink} size={19} strokeWidth={2} />
-      </View>
+      <Icon size={ROW_ART} />
       <View style={{ flex: 1, gap: spacing.xxs }}>
         <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
           {title}
@@ -696,8 +734,7 @@ function SettingsRow({
           {description}
         </Text>
       </View>
-      {/* The row opens something. Without a chevron it looked identical to the
-          preference rows beside it, which do not go anywhere. */}
+      {/* The row opens something, the preference rows beside it do not. */}
       <ChevronRight color={colors.muted} size={18} strokeWidth={2.2} />
     </AnimatedPressable>
   );
@@ -710,7 +747,7 @@ function PreferenceRow({
   title,
 }: {
   description: string;
-  icon: typeof BellRing;
+  icon: ComponentType<LucideProps>;
   right: ReactNode;
   title: string;
 }) {
@@ -718,12 +755,7 @@ function PreferenceRow({
 
   return (
     <View style={{ alignItems: "center", flexDirection: "row", gap: spacing.md }}>
-      {/* Bare glyph. The outlined 40px box made every row look like a button,
-          on a screen where the only thing you can press is the control on the
-          right. */}
-      <View style={{ alignItems: "center", width: 24 }}>
-        <Icon color={colors.ink} size={19} strokeWidth={2} />
-      </View>
+      <Icon size={ROW_ART} />
       <View style={{ flex: 1, gap: spacing.xxs }}>
         <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
           {title}
@@ -862,19 +894,6 @@ function isValidCode(value: string) {
   return /^\d{6}$/.test(value);
 }
 
-function formatRelativeTime(iso: string) {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const minute = 60_000;
-  const hour = 60 * minute;
-  const day = 24 * hour;
-
-  if (diffMs < minute) return "just now";
-  if (diffMs < hour) return `${Math.floor(diffMs / minute)}m ago`;
-  if (diffMs < day) return `${Math.floor(diffMs / hour)}h ago`;
-  return `${Math.floor(diffMs / day)}d ago`;
-}
-
-
 /**
  * The particulars an agreement names you by.
  *
@@ -907,9 +926,26 @@ const TENANT_IDENTITY_STEPS: HowItWorksStep[] = [
   { title: "Age and gender are optional", body: "They are left off your agreement when blank." },
 ];
 
-/** Beside a field whose value comes from a verified ID and is locked. */
+/** Beside a field whose value comes from a verified ID, locked or not yet (2026-11-28). */
+/** At the right end of the field's label row (user, 2026-11-27). */
 function VerifiedFlag() {
-  return <StatusPill label="Verified" tone="success" />;
+  return <VerifiedMark style={{ marginLeft: "auto" }} />;
+}
+
+/**
+ * "Verified" as a filled tick badge and bold green words, no chip behind them
+ * (user, 2026-11-27). `onDark` for the navy profile card, where the app's
+ * green is too dark to read.
+ */
+function VerifiedMark({ onDark = false, style }: { onDark?: boolean; style?: ViewStyle }) {
+  const { colors, fonts } = useTheme();
+  const green = onDark ? "#4ADE80" : colors.jade;
+  return (
+    <View style={[{ alignItems: "center", flexDirection: "row", gap: 2 }, style]}>
+      <BadgeCheck color={onDark ? PROFILE_NAVY : "#FFFFFF"} fill={green} size={17} strokeWidth={2.2} />
+      <Text style={{ color: green, fontFamily: fonts.sansBold, fontSize: 13.5 }}>Verified</Text>
+    </View>
+  );
 }
 
 function IdentityCard() {
@@ -968,20 +1004,29 @@ function IdentityCard() {
   // Locked by a verified ID: shown, not editable. The server refuses a change
   // too, rather than quietly dropping it as it once did. Only the date of birth
   // and gender: the address is not part of verification (2026-09-27).
-  const locked = held?.identityVerified === true;
-  const genderLocked = held?.genderVerified === true;
+  // Since 2026-11-28 they lock at signing the agreement, not at verification.
+  const locked = held?.detailsLocked === true;
+  // During a tenancy the gender is fixed whatever its source (user, 2026-11-28).
+  const genderLocked = held?.detailsLocked === true;
+  // A change that would remove the Verified tenant badge, waiting for a yes (2026-11-28).
+  const [confirmBadgeLoss, setConfirmBadgeLoss] = useState(false);
   const isDirty =
     address.trim() !== (held?.permanentAddress ?? "") ||
     pincode.trim() !== (held?.permanentAddressPincode ?? "") ||
     dob.trim() !== (held?.dateOfBirth ?? "") ||
     gender !== (held?.gender ?? null);
 
-  const save = async () => {
+  const save = async (confirmed = false) => {
     // A PIN code is either six digits or absent. Half of one is neither, and it
     // is the only field here the server will refuse.
     if (!form.validate(pincode.trim() && !/^\d{6}$/.test(pincode.trim())
       ? { pincode: "A PIN code is 6 digits." }
       : {})) {
+      return;
+    }
+
+    if (!confirmed && badgeAtRisk(held, { dateOfBirth: dob.trim() ? dob.trim() : null, gender })) {
+      setConfirmBadgeLoss(true);
       return;
     }
 
@@ -1000,6 +1045,19 @@ function IdentityCard() {
 
   return (
     <Card>
+      {confirmBadgeLoss ? (
+        <ConfirmDialog
+          confirmLabel="Save"
+          destructive
+          message={BADGE_EDIT_WARNING}
+          onCancel={() => setConfirmBadgeLoss(false)}
+          onConfirm={() => {
+            setConfirmBadgeLoss(false);
+            void save(true);
+          }}
+          title="Remove your badge?"
+        />
+      ) : null}
       {/* The icon rides on each field's LABEL rather than in a column beside
           it. Wrapped in a row, every input started where its icon ended, so the
           boxes sat indented from the paragraph above and from each other's
@@ -1010,7 +1068,7 @@ function IdentityCard() {
       ) : (
         <>
           <FormInput
-            icon={MapPin}
+            icon={AddressLabelArt}
             label="Permanent address"
             multiline
             onChangeText={setAddress}
@@ -1019,7 +1077,7 @@ function IdentityCard() {
           />
           <FormInput
             error={form.errors.pincode}
-            icon={Hash}
+            icon={PostcodeLabelArt}
             keyboardType="number-pad"
             label="PIN code"
             maxLength={6}
@@ -1035,16 +1093,17 @@ function IdentityCard() {
               look like an oversight rather than a rule. */}
           <DateOfBirthField
             disabled={locked}
-            icon={CalendarDays}
-            labelAccessory={locked ? <VerifiedFlag /> : undefined}
+            icon={BirthdayLabelArt}
+            // Verified shows once verified, before the lock at signing (user, 2026-11-28).
+            labelAccessory={held?.identityVerified ? <VerifiedFlag /> : undefined}
             onChange={setDob}
             value={dob}
           />
 
           <GenderPicker
             disabled={genderLocked}
-            icon={User}
-            labelAccessory={genderLocked ? <VerifiedFlag /> : undefined}
+            icon={GenderLabelArt}
+            labelAccessory={held?.genderVerified ? <VerifiedFlag /> : undefined}
             onChange={setGender}
             value={gender}
           />
